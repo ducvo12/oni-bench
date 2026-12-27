@@ -35,7 +35,7 @@ The 50% usage-window guard, the subscription check and the approvals cannot be c
 
 ## The profile `map-v1`
 
-The six tools of `baseline-v1`, unchanged, and `get_map` as designed in `docs/mcp-design.md`. Choose it with `--set profile=map-v1`. The default stays
+The six tools of `baseline-v1`, unchanged, and `get_map` as designed in [`research/mcp-design.md`](../../research/mcp-design.md). Choose it with `--set profile=map-v1`. The default stays
 `baseline-v1`. **It has only been tested offline. Its first live run should be watched, and compared with the screen.**
 
 - `game/MapReader.cs` reads one rectangle inside ONI, only cells and objects the player can see. Partly adapted from an MIT project: `game/THIRD_PARTY_NOTICES.md`.
@@ -45,6 +45,9 @@ The six tools of `baseline-v1`, unchanged, and `get_map` as designed in `docs/mc
 - Not there yet: `get_status`, which would list the worlds and their limits. Radiation is only offered when the game has it.
 - `answer_tokens` in a profile (optional, 200000 here) lets long answers reach the model whole. Without it Codex cuts the middle out of answers over about 10000
   tokens. All boards at 80 x 60 are about 220 kB, so mind the `tokens` limit of the run.
+
+`docs/` is generated. The only copies to edit are `research/mcp-design.md` and `research/materials.csv` at the top of the repository. `game\build.ps1` copies them here, because
+a run records the hash of every file it uses. Build again after a change there. A test fails if the copies are old.
 
 ## What needs game-side support first
 

@@ -2,6 +2,7 @@
 *.exe
 *.dll
 bench-runner/game/expected.txt
+bench-runner/docs/
 dashboard/src/app.ico
 dashboard/fixtures/
 dashboard/example/map-final.json

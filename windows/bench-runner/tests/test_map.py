@@ -19,7 +19,8 @@ import map_boards       # noqa: E402  from agent/, which test_run added
 import map_server       # noqa: E402
 import server           # noqa: E402
 
-DESIGN = (HERE.parent / 'docs/mcp-design.md').read_text(encoding='utf-8')
+RESEARCH = HERE.parents[2] / 'research'
+DESIGN = (RESEARCH / 'mcp-design.md').read_text(encoding='utf-8')
 WORKED = json.loads(re.search(r'### Worked First Night example.*?```json\n(.*?)```', DESIGN, re.S).group(1))
 EVERY = map_boards.boards_available(True)
 
@@ -695,6 +696,11 @@ class MapTest(unittest.TestCase):
         self.assertEqual(s.raw('dig', dict(x=3))['content'][0]['text'], 'Error')
         unknown = s.server.handle(dict(jsonrpc='2.0', id=1, method='tools/call', params=dict(name='get_status', arguments={})))
         self.assertIn('error', unknown)
+
+    def test_generated_copies(self):
+        """bench-runner/docs is made by game/build.ps1. research/ has the only files to edit, so build again after a change there."""
+        for name in 'mcp-design.md', 'materials.csv':
+            self.assertEqual((HERE.parent / 'docs' / name).read_bytes(), (RESEARCH / name).read_bytes().replace(b'\r\n', b'\n'), name)
 
     def test_dictionary(self):
         counts = dict(metal=54, mineral=17, filtration_medium=2, consumable_ore=12, organic=14, cultivable_soil=4, liquefiable=21, gas=29, liquid=50, miscellaneous=7)

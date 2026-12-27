@@ -22,7 +22,7 @@ UNAVAILABLE = 'The map is unavailable.'     # The reason goes to server.jsonl, n
 
 
 def describe(available):
-    """The wording of docs/mcp-design.md, without what this run does not have: get_status and inspect."""
+    """The wording of research/mcp-design.md, without what this run does not have: get_status and inspect."""
     groups = [g for g in map_boards.GROUPS if set(map_boards.GROUPS[g]) <= set(available)]
     text = [
         'Shows the colony as character grids. You start each run with an 80 × 60 view centered on the Printing Pod. You can request smaller views. The maximum '

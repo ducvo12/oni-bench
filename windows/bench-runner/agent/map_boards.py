@@ -1,7 +1,8 @@
-"""The boards of get_map, from one snapshot of the visible cells. The contract is docs/mcp-design.md.
+"""The boards of get_map, from one snapshot of the visible cells. The contract is research/mcp-design.md.
 
 The game side (game/MapReader.cs) has already left out everything the player cannot see. This module never asks for more: it validates
-a request, assigns the run's short IDs to the records it returns, and draws. It reads no files except docs/materials.csv.
+a request, assigns the run's short IDs to the records it returns, and draws. It reads no files except docs/materials.csv,
+which game/build.ps1 copies from research/.
 """
 import csv
 from decimal import Decimal, ROUND_FLOOR, ROUND_HALF_UP

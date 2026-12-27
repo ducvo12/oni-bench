@@ -117,7 +117,7 @@ class World:
 
 
 def worked():
-    """The worked First Night example of docs/mcp-design.md, with the numeric IDs it uses."""
+    """The worked First Night example of research/mcp-design.md, with the numeric IDs it uses."""
     world = World()
     world.pod = 106, 51
     world.fog = {(110, 53), (111, 53), (111, 52)}

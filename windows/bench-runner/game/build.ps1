@@ -1,4 +1,4 @@
-# Builds the in-game helper and BenchRunner.exe. Installs nothing, reads game files only, never starts Steam or ONI.
+# Copies the MCP design, then builds the in-game helper and BenchRunner.exe. Installs nothing, reads game files only, never starts Steam or ONI.
 #   .\build.ps1            compile and check the contract with the installed game
 #   .\build.ps1 -Check     also check the start save and the installed bridge, which SETUP.md sets up
 param([switch]$Check)
@@ -7,6 +7,13 @@ Set-Location $PSScriptRoot
 # ONI_GAME_DIR names the game folder if it is not Steam's default. See SETUP.md.
 $m=Join-Path $(if($env:ONI_GAME_DIR){$env:ONI_GAME_DIR}else{'C:\Program Files (x86)\Steam\steamapps\common\OxygenNotIncluded'}) 'OxygenNotIncluded_Data\Managed'
 if(!(Test-Path "$m\Assembly-CSharp.dll")){throw "ONI not found at $m. Set ONI_GAME_DIR, see SETUP.md"}
+# ..\docs is generated. research\ at the top of the repository has the only files to edit. Fixed line endings give a run the same hashes on every computer.
+$null=New-Item -ItemType Directory -Force ..\docs
+foreach($f in 'mcp-design.md','materials.csv'){
+    $source=Join-Path '..\..\..\research' $f
+    if(!(Test-Path $source)){throw "research\$f not found. Build from a full checkout of the repository"}
+    [IO.File]::WriteAllText((Join-Path (Resolve-Path ..\docs) $f),[IO.File]::ReadAllText((Resolve-Path $source)).Replace("`r`n","`n"))
+}
 $c="$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 $base='..\..\headless\v0.6'
 $bridge="$base\BenchHeadless\BenchHeadless.dll"
