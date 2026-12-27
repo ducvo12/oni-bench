@@ -1,5 +1,18 @@
 # ONI Bench MCP design record
 
+## Session recap — December 27, 2026
+
+**Resume at review 3, inspection.** Start with the [remaining inspection decisions](#inspection-proposals-for-review). Present them together so Duc can reply with exceptions. Next discuss [agent-written scripts](#agent-written-scripts-for-review), then return to the [tool order](#wider-review) with `get_resources`. No inspection or scripting work has been dispatched.
+
+- **Working offline.** `get_map` has 41 boards including conditional radiation. `get_status` has eight sections. The two tools share world and object IDs. Live verification is outstanding. Keep the six-tool baseline as the default.
+- **Approved, awaiting implementation.** `get_reports` covers current and historical Daily Reports, metric selection and optional expansions per metric.
+- **Inspection decisions.** Use `inspect_cell` to select by tile and category, `inspect_id` for complete object records and `inspect_dupe` for detailed duplicant records. Only cell inspection accepts filters. Both general tools include storage and configuration with buildings. Return each object once, grouped by type.
+- **New idea.** An agent could process a full inventory locally and send only matching items to the model. The proposed `run_script` interface is outside the 40 planned tool names pending review.
+
+Mac maintains this record and `research/materials.csv`. Windows owns implementation, builds and offline verification in the full checkout. Keep conversations in place and hand off approved scope by commit ID. Live game or model runs require separate approval.
+
+## Implementation status
+
 `get_map` and `get_status` passed offline tests on Windows. Tool 38, `get_reports`, is approved for First Night and awaits implementation.
 
 Duc is reviewing tools in order and decides keep, defer or remove. The reviewed `get_map` example is the working JSON shape for implementation. Other tools remain in planning.
@@ -216,7 +229,43 @@ Silently skip each expansion whose metric is absent from the selected summary. K
 
 Use `inspect_cell` for detailed readings such as terrain material, mass in kilograms, temperature in °C, germs by type and count, light in lux, decor and radiation in rads per cycle where available. Include pipe packet details when visible to the player. For plants, report player-visible growth progress and causes of wilting or stifling even when the Farming board shows only the health state.
 
-**Open for review.** Settle individual debris ID allocation, limits, mixed request errors, room details and the detailed duplicant contract. The current debris board groups by cell and item type without exposing individual pile IDs.
+### Inspection proposals for review
+
+The following recommendations are still open. They supplement the agreed split, filters and grouping above.
+
+1. **Targets and limits.** Default `inspect_cell` to the current map world. Allow an explicit integer `world` without moving the viewport. Omitted filters select all categories. Accept explicit coordinate lists only. Resolve IDs across viewable worlds and check visibility again on each call. Deduplicate repeated targets. Start without a fixed target count and revisit after measuring compute and output size.
+2. **Debris identity.** Keep `get_map` totals grouped by cell and exact item type. Assign a public ID to each visible loose stack when first returned individually. Respect game-side merging. Retire IDs for stacks that cease to exist. Include applicable mass, count, temperature, germs, calories, freshness and egg incubation. Verify with two separate stacks of one type, then a merged stack.
+3. **Mixed requests.** Reject invalid types, empty target lists, unknown filters and unavailable worlds before reading any targets. For a valid batch, preserve successes and identify failures by requested coordinate or ID. Use `unrevealed` and `out_of_bounds` for cells. Use the same `object_unavailable` for unknown, destroyed or inaccessible IDs. Settle the exact error table and behavior for non-duplicant IDs passed to `inspect_dupe`.
+4. **Rooms and environment.** Return recognized room type, displayed size, bonuses and requirements, or `null` outside a recognized room. Omit derived geometry. Consider native breathability, hardness and digging requirements alongside the agreed readings. Vacuum has no temperature.
+5. **Object details.** Confirm the field sets below, how detailed tables refer to their owning ID and First Night inclusion. Use only player-visible readings. Keep all incomplete and unverified behavior explicit.
+
+| Record | Proposed details to review |
+|---|---|
+| Buildings and features | Footprint, orientation, material, temperature, health, enabled and operational state, priority, status, assigned and current users, production and unlocked feature readings. Respect geyser analysis state. |
+| Building inventory and settings | Capacity, contents, accepted materials, thresholds, assignments, recipe inputs and outputs, queue, crop selection, automation and rocket settings where applicable. |
+| Utilities | Connections, ports, bridges, variants, visible packet or rail contents, circuit readings and automation signals. Omit hidden topology and flow predictions. |
+| Orders | Action, target, footprint, priority, materials requested and delivered, progress, native blocking status and reachability. Use `null` when reachability is unknown. |
+| Plants and critters | Growth, harvest, yield, care and environmental needs for plants. Species, age, health, wildness, happiness, hunger, reproduction, egg chances, grooming, comfort, effects, diet and products for critters. |
+| Detailed duplicants | Review `inspect_dupe({"ids":[1,2]})` for identity, location, current chore and visible destination, vitals, morale, health, attributes, traits, interests, skills, equipment, schedule and effects. Exclude hidden AI scores, pathfinding and predictions. |
+
+**Reuse and checks.** The pinned [inspection reader](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api/ApiInspectReader.cs#L11-L69) checks one cell and traverses building layers. Review its limits of 12 statuses, 20 stored items and 20 loose items. The [room helper](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api/ApiLogic.cs#L76-L93) also reads bounds. Apply native visibility before returning data. Compare cell and ID results for the same building, including its inventory, and verify that hidden or filtered objects consume no public IDs.
+
+### Agent-written scripts for review
+
+**Established constraint.** The agent may write scripts and explicitly invoke its own blueprints while awake. The game stays paused during thinking. No agent code runs during `advance` or while asleep. The runner owns timing, evaluation and budget. The benchmark supplies no strategic helpers.
+
+**Proposed interface.** A standalone `run_script` tool would let the agent call permitted tools and transform their responses locally before the model receives them. Keep ordinary MCP calls unchanged. Compare a general scripting tool with a single-call result transformation before approving the interface. JavaScript was illustrative. The language, sandbox, arguments and First Night scope remain open.
+
+**Example.** The agent asks its script to inspect storage bin 42, read the returned inventory and select Copper Ore. Only the script’s final result, for example `[{"type":"Copper Ore","kg":1250}]`, would enter model context. The script sees the same benchmark-visible records as a direct call. Other possible agent-written routines compare maps, combine reports, search visible orders or reuse a blueprint. None are built-in shortcuts.
+
+**Proposed execution rules.**
+
+- Permit reusable functions and data within one run. Reset them between runs. Decide how the agent saves and invokes them and which read and action tools are callable.
+- Apply normal profile permissions, validation, visibility and call accounting to every inner call. Keep raw game state, files, network and credentials inaccessible. Restrict libraries, bound time, memory and output, and prohibit background tasks.
+- Charge the normal model tokens for authoring and invoking scripts and reading their results. Intermediate records stay local. Measure computation separately before choosing a compute charge. Token savings remain unmeasured.
+- Decide how partial failures affect actions, viewport state and informational alerts. In particular, does an alert count as viewed when a script reads and discards it? Decide how errors reach the agent without exposing discarded output.
+
+**Verification if approved.** The current runner disables contestant shell execution. The MCP server prepares the response and next state before serializing and saving them in `windows/bench-runner/agent/map_server.py`. Verify the model receives only the intended output, compare total token usage with direct calls, and test timeouts, isolation, run resets, alert handling and interruption during attempted time advancement. Keep raw intermediate data out of model-facing errors and logs accessible to the agent.
 
 ## Decision for tool 6 — `get_events`
 
