@@ -1,6 +1,6 @@
 # ONI Bench MCP design record
 
-Tools 1 and 2 of 38, `get_map` and `get_status`, passed offline tests on Windows. Tool 38, `get_reports`, is approved for First Night and awaits implementation.
+`get_map` and `get_status` passed offline tests on Windows. Tool 38, `get_reports`, is approved for First Night and awaits implementation.
 
 Duc is reviewing tools in order and decides keep, defer or remove. The reviewed `get_map` example is the working JSON shape for implementation. Other tools remain in planning.
 
@@ -34,7 +34,7 @@ For each tool, start with the pinned schema and the actual C# handler. Identify 
 
 Use the game's player-visible state for every observation, query and action response. Previously revealed areas remain available as allowed by native visibility, even outside the current viewport. Exclude hidden objects and cells before computing totals, counts, search results, legends, room boundaries or network connections. Never expose hidden identities, measurements or diagnostics through structured data, events, validation errors or individual batch results.
 
-Check each tool against two states with identical player-visible information and different contents behind fog. For example, a hidden resource must not change `find` results or `get_resources` totals. Neither `inspect` nor a placement response may reveal what occupies an unrevealed cell.
+Check each tool against two states with identical player-visible information and different contents behind fog. For example, a hidden resource must not change `find` results or `get_resources` totals. Neither inspection nor a placement response may reveal what occupies an unrevealed cell.
 
 ## Shared record format across MCP tools
 
@@ -62,7 +62,7 @@ This example shows building identities and rectangular footprints. Additional fi
 
 ## Persistent numeric IDs across MCP tools
 
-Use one run-wide numeric ID space for individual buildings, plants, duplicants, critters and orders. Keep the same ID for the same individual across calls, viewport changes and tools such as `get_map` and `inspect`. Never reassign a retired ID to another object or order during the run. An ID alone grants no visibility.
+Use one run-wide numeric ID space for individual buildings, plants, duplicants, critters and orders. Keep the same ID for the same individual across calls, viewport changes and tools such as `get_map` and `inspect_id`. Never reassign a retired ID to another object or order during the run. An ID alone grants no visibility.
 
 **Benchmark ID mapping.** Assign short sequential integers when the agent first observes an individual object or order through any tool. Apply visibility and request filters before allocation. Hidden objects and unreturned records consume no IDs. Keep native instance IDs internal. Preserve the mapping when an object leaves the viewport and returns. Track each order separately from its target so a canceled and reissued order receives a fresh ID.
 
@@ -120,7 +120,7 @@ Use one run-wide numeric ID space for individual buildings, plants, duplicants, 
 
 **Clear informational alerts on view.** A successful response acknowledges only the informational occurrences it includes. Suppress those on subsequent status reads in the same run, including after an MCP restart. Track this in the benchmark without dismissing native notifications or consuming events. Omitted sections, filtered-out worlds and failed requests leave unseen alerts pending. A new occurrence with the same title is eligible again. Continue reporting other severities while active. Apart from acknowledged information, repeated reads of the same paused snapshot should be stable.
 
-**Excluded sections.** Skip the upstream calculated breathable gas, power and work aggregates, including unreachable counts and coordinates. Keep native alerts. Use `inspect` on an order for reachability. Daily reports and breakdowns belong to `get_reports`. Never silently replace a missing native reading with a calculation. Flag gaps in the implementation report.
+**Excluded sections.** Skip the upstream calculated breathable gas, power and work aggregates, including unreachable counts and coordinates. Keep native alerts. Use `inspect_id` on an order for reachability. Daily reports and breakdowns belong to `get_reports`. Never silently replace a missing native reading with a calculation. Flag gaps in the implementation report.
 
 **Default world scope.** Return colony-wide information once. List local records by world in the shared tables. Reading status leaves the game, active map world and all saved viewports unchanged.
 
@@ -200,13 +200,21 @@ Silently skip each expansion whose metric is absent from the selected summary. K
 
 **Stress Change check.** Read the native `StressDelta` entry. Duc’s Cycle 34 screenshot shows 44% added, 118% removed and −74% net. Preserve the positive Removed value and signed Net. Keep the report separate from individual duplicants’ current stress levels. Compare the expanded response with the native expanded view during verification.
 
-## Decision for tool 3 — `inspect`
+## Review 3 — inspection (design in progress)
 
-Accept a single tile or an explicit list of tile coordinates. For each tile, identify all objects the player can see there and provide player-visible details. Bulk inspection follows the same visibility rules as inspecting each tile individually.
+**Agreed split.** Replace upstream `inspect` with three tools. Use arrays for both single and multiple targets.
 
-Use `inspect` for detailed readings such as terrain material, mass in kilograms, temperature in °C, germs by type and count, light in lux, decor and radiation in rads per cycle where available. Include pipe packet details when visible to the player. For plants, report player-visible growth progress and causes of wilting or stifling even when the Farming board shows only the health state.
+- `inspect_cell` accepts `cells` and filters the visible contents of the requested cells. For example, `{"cells":[[100,98]],"filters":["debris"]}` returns only loose debris at that tile, even if a duplicant and gas also occupy it. Apply the same visibility rules to every cell in a bulk request.
+- `inspect_id` accepts `ids` such as `[42,57]` and inspects those exact objects or orders. Both tools use the same internal object reader. Cell inspection reads environmental and room data directly by coordinate.
+- `inspect_dupe` handles detailed duplicant inspection. Both general tools return only the seven `get_status` duplicant columns in order, `id`, `name`, `world`, `status`, `stress_pct`, `health`, `morale`.
 
-**Revisit at tool 3.** Set the tile limit, decide how to select fields, and define result format and error handling for mixed requests. Apply the shared measurement precision rule. Review inspection by order ID. Decide which player-visible room details to return when inspecting a tile.
+**Agreed grouping.** Group object records by type in the shared `fields` and `rows` format. Collect matching visible object IDs across all requested cells and inspect each distinct object once. Omit a separate cell-to-ID table. Four selected cells occupied by the same building yield one building record and at most one copy of its inventory. Different objects on the same cell remain distinct. The compact duplicant row alone cannot identify which requested tile contained the duplicant.
+
+**Agreed categories.** Environment, buildings, storage, configuration, utilities, duplicants, critters, plants, debris, orders and room. Preserve individual critter identities and omit their current activity. For replacement construction, keep the current building and the pending replacement order separate. Inspecting an order omits the assigned duplicant.
+
+Use `inspect_cell` for detailed readings such as terrain material, mass in kilograms, temperature in °C, germs by type and count, light in lux, decor and radiation in rads per cycle where available. Include pipe packet details when visible to the player. For plants, report player-visible growth progress and causes of wilting or stifling even when the Farming board shows only the health state.
+
+**Open for review.** Settle how storage and configuration relate to building filters, whether ID inspection accepts filters, individual debris ID allocation, limits, mixed request errors, room details and the detailed duplicant contract. The current debris board groups by cell and item type without exposing individual pile IDs.
 
 ## Decision for tool 6 — `get_events`
 
@@ -258,7 +266,7 @@ Static audit of macOS Steam build 27244950, from `Data/StreamingAssets/elements/
 
 The Windows worker implemented all 20 First Night boards and the other 21 planned boards in `map-v1`. Radiation is conditional on game support. Implementation is verified offline only.
 
-**Open integration work.** Add references to `inspect` when supported. Wrangle, attack, disinfect and empty-pipe orders lack symbols and are absent. Critters currently receive new IDs on maturation. Reconcile this with persistent identity.
+**Open integration work.** Add references to `inspect_cell` when supported. Wrangle, attack, disinfect and empty-pipe orders lack symbols and are absent. Critters currently receive new IDs on maturation. Reconcile this with persistent identity.
 
 **Worker choices for review.** Utility lines appear on their own boards, Materials, Germs and Priorities, and are omitted from Structures. Bridges show only visible parts. Unassigned plants and room types use `@`. Critter variants use their family initial. Verify power states, plant growth, ports, room names and displayed precision against the game during a separately authorized live check.
 
@@ -329,7 +337,7 @@ Use the following wording for First Night. Omit references to any unavailable ov
 >
 > Use `get_status` for world size and coordinate limits. Outside the world, cells show `~`. Inside the world, unrevealed cells show `?`. A view entirely outside the world returns only `~` cells and becomes your current viewport.
 >
-> Seeing one occupied tile of a building, plant or construction order gives you its full bottom-left coordinates and dimensions, even if the footprint extends outside the viewport or into fog. A plant’s tip is enough even if its root is out of view. Boards keep the requested dimensions and unrevealed cells still show `?`. The Rooms overlay shows only room types and their legend. Use `inspect` on a tile for room details.
+> Seeing one occupied tile of a building, plant or construction order gives you its full bottom-left coordinates and dimensions, even if the footprint extends outside the viewport or into fog. A plant’s tip is enough even if its root is out of view. Boards keep the requested dimensions and unrevealed cells still show `?`. The Rooms overlay shows only room types and their legend. Use `inspect_cell` on a tile for room details.
 >
 > Omit `overlays` to receive the five default boards. If you supply `overlays`, you receive only the boards and groups listed for that call. Request any combination of `"structures"`, `"fluids"`, `"entities"`, `"orders"` and `"debris"` individually or alongside other overlays. Use `"defaults"` as shorthand for all five.
 >
@@ -337,7 +345,7 @@ Use the following wording for First Night. Omit references to any unavailable ov
 >
 > If supplied, `overlays` must contain at least one selector and every selector must be valid. You can request all supported boards in one call. Repeated selectors and overlapping groups are allowed. Each board appears once, in order of first occurrence after expanding groups. Invalid requests return an error without any boards or changes to your saved views.
 >
-> Use `inspect` for detailed measurements at one tile or an explicit list of tiles.
+> Use `inspect_cell` for detailed measurements at one tile or an explicit list of tiles.
 >
 > Use a group name such as `"priorities"` for all its boards or a dotted name such as `"priorities.orders"` for one board. You can mix individual boards and groups in the same request. Only `materials` requires a dotted category, such as `"materials.metal"`.
 
@@ -345,7 +353,7 @@ Use the following wording for First Night. Omit references to any unavailable ov
 
 **Deduplication.** Validate the entire request, then expand selectors from left to right using the group order below. Keep the first occurrence of each individual board selector. Return its grid, legend and associated records once.
 
-**Detailed measurements.** `get_map` has no `include` parameter or data-only mode. Keep each selected board’s agreed records, including identities, collisions, debris totals and utility data. Use `inspect` for additional readings at selected tiles.
+**Detailed measurements.** `get_map` has no `include` parameter or data-only mode. Keep each selected board’s agreed records, including identities, collisions, debris totals and utility data. Use `inspect_cell` for additional readings at selected tiles.
 
 Use the ten selectors in the materials dictionary directly in `overlays`. There is no separate `material_categories` parameter. Reject bare `"materials"` with an error explaining that a category is required and giving an example such as `"materials.metal"`. Reject `"materials.all"` as well.
 
@@ -559,21 +567,21 @@ Uppercase buildings, lowercase plants, digits for natural solids. Include compre
 | t u v w y z | Saturn Critter Trap, Gas Grass, Dasha Saltvine, Wheezewort, Waterweed, Sporechid |
 | q x | reserved |
 
-The decorative group combines Bluff Briar, Mirth Leaf, Jumping Joya, Bliss Burst, Mellow Mallow and Tranquil Toes. Keep Buddy Bud and Sporechid distinct. The plant scope is base game plus Spaced Out. Use `inspect` for exact terrain material, mass and temperature at a tile.
+The decorative group combines Bluff Briar, Mirth Leaf, Jumping Joya, Bliss Burst, Mellow Mallow and Tranquil Toes. Keep Buddy Bud and Sporechid distinct. The plant scope is base game plus Spaced Out. Use `inspect_cell` for exact terrain material, mass and temperature at a tile.
 
 ### Fluids, entities and orders
 
-- Fluids use lowercase gases and uppercase liquids. `_` vacuum, `.` solid. Include exact identities and positions for grouped fluids. Use `inspect` for cell mass and temperature.
+- Fluids use lowercase gases and uppercase liquids. `_` vacuum, `.` solid. Include exact identities and positions for grouped fluids. Use `inspect_cell` for cell mass and temperature.
 - Gas working legend — `o` oxygen, `p` polluted oxygen, `c` CO₂, `h` hydrogen, `n` natural gas, `l` chlorine, `s` steam, `y` sour gas, `e` ethanol gas, `r` rock gas, `f` nuclear fallout, `m` metal vapors, `x` other rare gases.
 - Liquid working legend — `W` water, `P` polluted water, `S` salt water, `B` brine, `O` crude oil, `E` petroleum, `N` naphtha, `A` ethanol, `M` magma, `G` molten glass, `T` liquid sulfur, `R` molten metals, `H` hydrogen, `L` oxygen, `C` CO₂, `K` chlorine, `Y` methane, `U` nuclear waste, `V` visco-gel, `Q` super coolant, `X` other rare liquids including molten salt. Exhaustive rare-group membership remains to check.
 - Entities use `D` for any duplicant and uppercase species initial for critters. Shared initials allowed. Mark any co-occupancy `*`. Always include all visible individual identities and positions, including solitary critters.
-- Orders show all pending states, including blocked or unreachable. Use the lowercase building category across the visible portion of the planned footprint. Keep the actual structure intact until replacement. `X` dig, `D` deconstruct, `S` sweep, `M` mop, `H` harvest, `U` uproot, `*` overlaps. Include IDs, action, target, location, priority and all colliding orders. Leave detailed causes, reachability, progress and assignment to `inspect` by order ID. Exclude utility orders from the default Orders board. Show them in their respective utility overlays and in `priorities.orders` when requested.
+- Orders show all pending states, including blocked or unreachable. Use the lowercase building category across the visible portion of the planned footprint. Keep the actual structure intact until replacement. `X` dig, `D` deconstruct, `S` sweep, `M` mop, `H` harvest, `U` uproot, `*` overlaps. Include IDs, action, target, location, priority and all colliding orders. Leave detailed causes, reachability and progress to `inspect_id` by order ID. Omit the assigned duplicant. Exclude utility orders from the default Orders board. Show them in their respective utility overlays and in `priorities.orders` when requested.
 
 ### Debris
 
 Show visible loose items on a dedicated fifth board, including excavated resources, food, seeds, eggs and manufactured items. Keep loose items distinct from terrain and buildings at the same coordinates. Matching debris also appears in requested material filters. Keep the agent-facing description limited to observable state and how to read it.
 
-Group visible debris by cell and exact item type. Always include the total mass in kilograms for each type in that cell, even when the game has already merged the items. Leave individual pile details to `inspect`. Use `*` when two or more distinct types share a cell, even if they share a category. A single type keeps its normal symbol regardless of mass.
+Group visible debris by cell and exact item type. Always include the total mass in kilograms for each type in that cell, even when the game has already merged the items. Leave individual pile details to `inspect_cell`. Use `*` when two or more distinct types share a cell, even if they share a category. A single type keeps its normal symbol regardless of mass.
 
 For example, 10,000 kg of sandstone at (12, 8) gives one sandstone entry. Adding 600 kg of copper ore there changes the symbol to `*` and adds a separate copper ore entry. Sandstone at (13, 8) has its own total.
 
@@ -605,13 +613,13 @@ Each full utility group includes three boards for existing infrastructure, utili
 | Power | Wire ╌, Conductive ─, Insulated Conductive ═, Heavi-Watt ╍, Heavi-Watt Conductive ━ | I idle, A active, S strained, X overloaded using native states |
 
 - Conveyor working symbols — `r` metal ore, `R` refined metal, `m` mineral, `f` filtration medium, `c` consumable ore, `o` organic, `s` soil, `F` food, `S` seeds, `E` eggs, `P` plastic, `I` industrial ingredients, `X` other.
-- Structured power records carry circuit identity, current and potential loads, capacity, generation and battery data where visible. No assumed 80% threshold. Include essential operational data with the overlay. Use `inspect` for packet mass, temperature and germs.
+- Structured power records carry circuit identity, current and potential loads, capacity, generation and battery data where visible. No assumed 80% threshold. Include essential operational data with the overlay. Use `inspect_cell` for packet mass, temperature and germs.
 - Bridge markers replace only their endpoint glyphs. Hollow input and filled output point along flow (▷ ▶, ◁ ◀, △ ▲, ▽ ▼). Both nondirectional ends use ◆. Show the independent crossing between ends. A marker alone never creates a utility connection. Keep it when disconnected, with any adjacent uncovered segment ending at its own center. Preserve visible underlying segments. Pair endpoints in the data only when both are visible.
 - Building ports use ○ input or consumer, ● output or producer, ■ bidirectional. Transformers show both directions. Show disconnected ports too. Planned building ports appear immediately on utility orders boards. Supply owning building, coordinates, role and connections.
 
 ### Other requested overlays
 
-Numbers in a list of lower bounds are inclusive, with the last band open-ended. Preserve the listed special cases. Use `inspect` for individual readings. These are board conventions, and custom bands need not be exact game thresholds.
+Numbers in a list of lower bounds are inclusive, with the last band open-ended. Preserve the listed special cases. Use `inspect_cell` for individual readings. These are board conventions, and custom bands need not be exact game thresholds.
 
 | Overlay | Agreed representation |
 |---|---|
@@ -622,7 +630,7 @@ Numbers in a list of lower bounds are inclusive, with the last band open-ended. 
 | Decor | 0 neutral, a–e negative, A–E positive. Magnitudes start at 1, 30, 60, 90, 120. |
 | Radiation | Spaced Out when enabled. 0 none, 1 above zero and below 25. 2 through 9 then A start at 25, 50, 100, 200, 500, 1000, 2000, 5000, 10000 rads per cycle. |
 | Rooms | One classification board and its visible-symbol legend only. Use one permanent symbol per specialized room type and `.` for outside or miscellaneous. Omit room IDs, sizes, coordinates, footprints and all other per-room records. |
-| Farming | One board for all visible plants. Show `W` for wilted or `S` for stifled before showing growth or activity. Otherwise use `0`–`9` for tenths of growth, `H` for harvest ready and `A` for healthy plants without a harvestable growth cycle. Use `.` for a revealed cell with no plant. Use `inspect` for player-visible growth progress and causes. |
+| Farming | One board for all visible plants. Show `W` for wilted or `S` for stifled before showing growth or activity. Otherwise use `0`–`9` for tenths of growth, `H` for harvest ready and `A` for healthy plants without a harvestable growth cycle. Use `.` for a revealed cell with no plant. Use `inspect_cell` for player-visible growth progress and causes. |
 | Priorities | Separate existing-building and pending-order boards. `priorities.orders` includes all visible pending orders, including utilities, even when no utility overlay is selected. 1–9 standard, ! yellow alert, * overlaps with individual details, dot inapplicable. |
 | Materials | One board per requested category, each with its own dictionary. Ten categories available. No `All` option. |
 
@@ -637,7 +645,7 @@ Room legend — B Barracks, U Luxury Barracks, P Private Bedroom, L Latrine, W W
 1. Test a visible material with its symbol omitted from one matching filter. Verify `@` and its identity there, its usual symbol in another assigned filter, and `*` with both identities when a second matching source shares the cell. Behind fog, verify `?` and no identity or legend entry for the hidden material.
 2. Settle fields for each record type, precision for aggregates with no native total and fog edges. Compare readings against the player display across unit changes. Verify that requesting all supported boards at 80 × 60 returns every board once. Verify viewport alignment, world switching, boundary behavior, preservation after failed requests and reset on a fresh run. Finalize the input, output and error schemas. Avoid exposing hidden identifiers or aggregate data. Upstream defaults are reference only.
 3. Test against visible examples including shared initials, conflicting orders, replacement tiles, missing bridge segments, crossed networks, blueprint ports, adjacent same-type rooms and mixed contamination. Validate equal character counts per row across boards and no reconstruction of hidden information. Test a bridge with just one endpoint in view and a room spanning the viewport edge. Verify that the hidden endpoint is absent and that Rooms returns only the viewport grid and its legend, with no per-room records even when the game shows a total size. Check the same visible area before and after changes behind fog.
-4. At #8 revisit material search, how it relates to the Materials boards and bulk `inspect`, and what information the player can access. No direct material search decision yet.
+4. At #8 revisit material search, how it relates to the Materials boards and bulk `inspect_cell`, and what information the player can access. No direct material search decision yet.
 
 ## Wider review
 
@@ -645,7 +653,7 @@ Reference [upstream schema](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/bl
 
 | Positions | Tools in order |
 |---|---|
-| 1–7 | get_map, get_status, inspect, get_resources, get_buildable, get_events, get_orders |
+| 1–7 | get_map, get_status, inspection (inspect_cell, inspect_id, inspect_dupe), get_resources, get_buildable, get_events, get_orders |
 | 8–13 | find, list_buildings, get_research, get_progress, get_skills, get_printables |
 | 14–18 | dig, build, cancel, build_path, deconstruct |
 | 19–23 | set_priority, harvest, sweep, mop, configure |
@@ -655,6 +663,6 @@ Reference [upstream schema](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/bl
 | 35–37 | get_lifecycle, load_save, save_checkpoint |
 | 38 | get_reports (reviewed alongside get_status) |
 
-Current inventory — 34 upstream tools plus get_orders, batch, advance and get_reports. First Night includes tools 2 and 38. Tools 1, 3–7, 14–16 and 31–32 are also in the provisional First Night set. Keep planned, deferred, excluded and runner-only tools separate. Verify actual dispatch restrictions as well as the published schema.
+The 38 review positions cover 40 planned tool names. Review 3 splits the upstream inspection tool into three. First Night includes positions 2 and 38. Positions 1, 3–7, 14–16 and 31–32 are also in the provisional First Night set. Keep planned, deferred, excluded and runner-only tools separate. Verify actual dispatch restrictions as well as the published schema.
 
 First Night context — Windows headless, 3× simulation, build three cots before night and check the original duplicants sleeping at second 599. Pause while thinking. Bounded game-time advances with interrupts, no agent code while asleep. While awake the agent can script and explicitly invoke its own blueprints. Native placement, ordered partial batches, no strategic helpers. Runner owns lifecycle, speed, evaluation and budget. These constraints come from the original brief. The remaining tools have no final contracts yet.
