@@ -25,6 +25,7 @@ public sealed class Cells<T> {
 namespace UnityEngine {
     public enum FindObjectsSortMode {None}
     public struct Color {}
+    public struct Vector2 {public float x,y;public Vector2(float a,float b){x=a;y=b;}}
     public static class Mathf {
         public static float Max(float a,float b){return Math.Max(a,b);}
         public static int Clamp(int v,int a,int b){return Math.Min(b,Math.Max(a,v));}
@@ -109,7 +110,7 @@ public static class ElementLoader {
     public static Element FindElementByHash(SimHashes id){return All[id];}
 }
 public static class Grid {
-    public static readonly int WidthInCells=64,HeightInCells=64;
+    public static readonly int WidthInCells=140,HeightInCells=64;
     public static readonly Cells<byte> Visible=new Cells<byte>(null);
     public static readonly Cells<byte> WorldIdx=new Cells<byte>(null);
     public static readonly Cells<Element> Element=new Cells<Element>("Element");
@@ -127,11 +128,14 @@ public static class Grid {
     public static int CellAbove(int c){return c+WidthInCells;}
     public static int CellBelow(int c){return c-WidthInCells;}
 }
-public sealed class WorldContainer:KMonoBehaviour {public int id;public bool IsStartWorld=true,IsDiscovered=true;}
+public sealed class WorldContainer:KMonoBehaviour {
+    public int id;public string worldName="";public bool IsDiscovered,IsModuleInterior;public float DiscoveryTimestamp;public Vector2 minimumBounds,maximumBounds;
+}
+// Without activeWorld: the reader must not depend on what the game shows.
 public sealed class ClusterManager {
     public static readonly ClusterManager Instance=new ClusterManager();
-    public WorldContainer activeWorld=new WorldContainer();
-    public WorldContainer GetStartWorld(){return activeWorld;}
+    public List<WorldContainer> WorldContainers=new List<WorldContainer>();
+    public WorldContainer GetStartWorld(){return WorldContainers.First(w=>w.id==0);}
 }
 public static class DlcManager {public static bool IsExpansion1Active(){return true;}public static bool FeatureRadiationEnabled(){return true;}}
 public static class GameUtil {
@@ -142,7 +146,7 @@ public static class GameUtil {
 public sealed class RoomType {public string Id;}
 public sealed class Room {public RoomType roomType;}
 public sealed class CavityInfo {public Room room;}
-public sealed class RoomProber {public CavityInfo GetCavityForCell(int c){Watch.Cell(c,"room");return c%WidthOf==20?new CavityInfo{room=new Room{roomType=new RoomType{Id="Barracks"}}}:null;}const int WidthOf=64;}
+public sealed class RoomProber {public CavityInfo GetCavityForCell(int c){Watch.Cell(c,"room");return c%Grid.WidthInCells==20?new CavityInfo{room=new Room{roomType=new RoomType{Id="Barracks"}}}:null;}}
 public sealed class Disease {public string Name;}
 public sealed class Diseases {
     public Disease FoodGerms=new Disease{Name="Food Poisoning"},SlimeGerms=new Disease{Name="Slimelung"},PollenGerms=new Disease(),ZombieSpores=new Disease(),RadiationPoisoning=new Disease();
@@ -277,7 +281,28 @@ public static class Components {
 }
 
 // The colony: a strip of floor with one of most things. "hidden" adds other things behind the fog, which starts at x=30.
+// To its right, without a gap, a planetoid (7, whose top four rows the game still hides), a small one (5) and the inside of a rocket (3).
 public static class Program {
+    static void World(int id,int left,int right,int top,int hidden){
+        var w=new WorldContainer{id=id,IsDiscovered=id==0,minimumBounds=new Vector2(left,0),maximumBounds=new Vector2(right,top-hidden)};
+        ClusterManager.Instance.WorldContainers.Insert(0,w);                // home is not the first in the list
+        for(int x=left;x<=right;x++)for(int y=0;y<=top;y++)Grid.WorldIdx[Grid.XYToCell(x,y)]=(byte)id;
+    }
+    // Things that happen between two readings: discover=<world>@<cycle>, rename=<world>, board=<world>, leave=<world>, reveal=<x>,<y>,<w>,<h>
+    static bool Happens(string what){
+        var p=what.Split('=');
+        if(p.Length==1)return false;
+        var n=p[1].Split(',','@');
+        if(p[0]=="reveal"){
+            for(int x=0;x<Int32.Parse(n[2]);x++)for(int y=0;y<Int32.Parse(n[3]);y++)Grid.Visible[Grid.XYToCell(Int32.Parse(n[0])+x,Int32.Parse(n[1])+y)]=255;
+            return true;
+        }
+        var w=ClusterManager.Instance.WorldContainers.First(o=>o.id==Int32.Parse(n[0]));
+        if(p[0]=="rename")w.worldName=w.name="Renamed";
+        else if(p[0]=="leave")w.IsDiscovered=false;
+        else{w.IsDiscovered=true;w.IsModuleInterior=p[0]=="board";if(n.Length>1)w.DiscoveryTimestamp=Single.Parse(n[1]);}
+        return true;
+    }
     static readonly CellOffset one=new CellOffset(0,0);
     static CellOffset[] Box(int w,int h){return Enumerable.Range(0,w*h).Select(i=>new CellOffset(i%w,i/w)).ToArray();}
     static GameObject Thing(string id,string name,int x,int y,CellOffset[] shape){
@@ -335,20 +360,25 @@ public static class Program {
         TUNING.BUILDINGS.Menu("Base","Tile","InsulationTile");TUNING.BUILDINGS.Menu("Furniture","Bed");
         TUNING.BUILDINGS.Menu("Power","Battery","Wire","WireBridge");TUNING.BUILDINGS.Menu("Plumbing","LiquidPump","LiquidConduit","LiquidConduitBridge");
         for(int c=0;c<Grid.WidthInCells*Grid.HeightInCells;c++){
-            var at=Grid.CellToXY(c);bool floor=at.y<11,secret=a[0]=="hidden" && at.x>=30;
+            var at=Grid.CellToXY(c);bool floor=at.y<11,secret=a[0]=="hidden" && at.x>=30 && at.x<64;
             Grid.Element[c]=ElementLoader.All[floor || secret?SimHashes.SandStone:SimHashes.Oxygen];
             Grid.Solid[c]=floor || secret;Grid.Mass[c]=1;Grid.Temperature[c]=secret?900:300;Grid.DiseaseIdx[c]=255;
-            Grid.Visible[c]=(byte)(at.x<30?255:0);Grid.WorldIdx[c]=(byte)(at.y>=60?1:0);
+            Grid.Visible[c]=(byte)(at.x<30?255:0);Grid.WorldIdx[c]=255;
         }
+        World(0,0,63,59,0);World(7,64,103,63,4);World(5,104,123,20,0);World(3,124,131,20,0);
         Thing("Headquarters","Printing Pod",25,30,Box(1,1));
         Colony(20,true);
         Colony(28,false);                                                 // reaches one or two columns into the fog
         if(a[0]=="hidden")Colony(32,true);
+        Build("Bed","Cot",63,30,2,2,false,null);                          // at home, but as wide as if it reached into the next planetoid
+        Build("Bed","Cot",80,20,2,2,false,null);
+        Thing("Cuprite","Copper Ore",110,5,Box(1,1)).Add(new Pickupable());
         var reader=new BenchRun.MapReader();
         Console.OutputEncoding=new System.Text.UTF8Encoding(false);
         string start=reader.Start();
         Console.WriteLine(start);
         foreach(var q in a.Skip(1)){
+            if(Happens(q))continue;
             Watch.On=true;string text=reader.Read(("s|get_map|"+q.Replace(',','|')).Split('|'));Watch.On=false;
             Console.WriteLine(text);
         }

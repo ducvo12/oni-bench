@@ -28,14 +28,15 @@ class Session:
     """A session folder, and servers on it whose calls the made-up colony answers."""
 
     def __init__(self, world, ids=None):
-        self.world, self.asked = world, []
+        self.world, self.worlds, self.asked = world, {'1': world}, []       # worlds: the ones that can be viewed, by number
         self.room = tempfile.TemporaryDirectory()
         self.folder = Path(self.room.name) / ('a' * 32)
         self.folder.mkdir()
         (self.folder / 'map.start').write_text(world.start())
         if ids:
             x, y = world.pod
-            (self.folder / 'map.state').write_text(json.dumps(dict(view=dict(x=x, y=y, w=80, h=60, anchor='center'), ids=ids, last=max(ids.values()))))
+            (self.folder / 'map.state').write_text(json.dumps(dict(
+                world=1, views={'1': dict(x=x, y=y, w=80, h=60, anchor='center')}, ids=ids, last=max(ids.values()))))
         self.restart()
 
     def restart(self):
@@ -46,9 +47,9 @@ class Session:
 
     def answer(self, line):
         self.asked.append(line)
-        name, *numbers = line.split('|')
+        name, number, *place = line.split('|')
         assert name == 'get_map', line
-        (self.folder / f'map.{len(self.asked) + 1}').write_text(json.dumps(self.world.snapshot(*map(int, numbers))))
+        (self.folder / f'map.{len(self.asked) + 1}').write_text(json.dumps(self.worlds[number].answer(*place) if number in self.worlds else {}))
         return f'map.{len(self.asked) + 1}'
 
     def raw(self, name='get_map', given=None):
@@ -126,7 +127,7 @@ class MapTest(unittest.TestCase):
         def bounds(**given):
             grid = s('oxygen', **given)['oxygen']['grid']
             self.assertEqual(set(s.view), {'x', 'y', 'w', 'h', 'anchor'})
-            left, bottom, w, h = map(int, s.asked[-1].split('|')[1:])
+            left, bottom, w, h = map(int, s.asked[-1].split('|')[2:])
             self.assertEqual((int(grid[1].split()[0]), int(grid[-1].split()[0]), len(grid)), (bottom + h - 1, bottom, h + 1))
             self.assertEqual((s.view['w'], s.view['h'], len(rows(dict(grid=grid))[0])), (w, h, w))
             return left, left + w - 1, bottom, bottom + h - 1
@@ -156,7 +157,8 @@ class MapTest(unittest.TestCase):
             (dict(anchor='top'), 'anchor must be'), (dict(overlays=[]), 'at least one'), (dict(overlays='oxygen'), 'must be a list'),
             (dict(x=20, y=20, overlays=['priorities', 'unknown']), "'unknown'"), (dict(overlays=['materials']), 'materials.metal'),
             (dict(overlays=['materials.all']), "'materials.all'"), (dict(overlays=['radiation']), "'radiation'"), (dict(overlays=[['x']]), 'available selector'),
-            (dict(world=1), 'World unavailable'), (dict(world='nowhere', x=1), 'World unavailable'), (dict(include=[]), "Unknown parameter 'include'")]
+            (dict(world=2, y=1), 'x is missing'),
+            *((dict(world=wrong), 'world must be an integer') for wrong in (True, False, '1', 'Home', 1.0, None, [1])), (dict(include=[]), "Unknown parameter 'include'")]
         for given, why in cases:
             with self.subTest(given):
                 error = s.refused(**given)
@@ -199,8 +201,9 @@ class MapTest(unittest.TestCase):
             text, schema = tools['get_map']['description'], tools['get_map']['inputSchema']['properties']
             listed = schema['overlays']['items']['enum']
             self.assertEqual('radiation' in listed, radiation)
-            self.assertNotIn('world', schema)
-            for absent in 'get_status', '`inspect`', '`world`', *['radiation'] * (not radiation):
+            self.assertEqual(schema['world']['type'], 'integer')
+            self.assertIn('`world`', text)
+            for absent in 'get_status', '`inspect`', *['radiation'] * (not radiation):
                 self.assertNotIn(absent, text)
             for quoted in re.findall(r'"([a-z_]+(?:\.[a-z_]+)?)"', text):
                 self.assertIn(quoted, [*listed, 'x', 'y', 'w', 'h', 'anchor', 'center', 'bottom_left'])
@@ -242,6 +245,115 @@ class MapTest(unittest.TestCase):
             for board in s(*overlays, **given).values():
                 self.assertEqual((rows(board), board['legend']), (['~~~~'] * 2, {'~': 'outside the world'}))
             self.assertEqual(s.view, dict(x=110, y=20, w=4, h=2, anchor='bottom_left'))
+
+    # ---- worlds
+
+    def two(self):
+        """Home and a second planetoid whose revealed cells are x = 320-359 and y = 90-110."""
+        s = self.open(*mapworld.worked())
+        other = s.worlds['2'] = World(300, 0, 200, 180)
+        other.fog = other.inside - set(area(320, 90, 40, 21))
+        return s, other
+
+    def test_first_view(self):
+        s, other = self.two()
+        first = s()
+        self.assertEqual((s.view, s.asked), (dict(x=106, y=51, w=80, h=60, anchor='center'), ['get_map|1|66|21|80|60']))
+        got = s(world=2)
+        self.assertEqual((list(json.loads(s.text)), s.view), (['viewport', 'boards'], dict(x=340, y=100, w=80, h=60, anchor='center')))
+        self.assertEqual(got['structures']['grid'][0].split()[0], '300')
+        self.assertEqual((len(rows(got['structures'])), rows(got['structures'])[29]), (60, '?' * 20 + '.' * 40 + '?' * 20))
+        self.assertEqual((s(), s.view['x']), (got, 340), 'the current world is now 2')
+        self.assertEqual(s(world=1), first)
+
+    def test_middle_of_the_revealed_cells(self):
+        """The whole numbers of the contract's example, and a half on either axis goes up."""
+        for x, y, w, h, middle in (20, 90, 40, 21, (40, 100)), (20, 90, 41, 20, (40, 100)), (7, 5, 1, 1, (7, 5)), (7, 5, 2, 2, (8, 6)):
+            s = self.open(World())
+            s.worlds['2'] = World()
+            s.worlds['2'].fog = s.worlds['2'].inside - {(x, y), (x + w - 1, y + h - 1)}
+            s(world=2)
+            self.assertEqual((s.view['x'], s.view['y']), middle)
+
+    def test_overrides_on_a_first_view(self):
+        for given, view, asked in (
+                (dict(w=10, h=10), (340, 100, 10, 10, 'center'), '~-5|~-5|10|10'), (dict(anchor='bottom_left'), (340, 100, 80, 60, 'bottom_left'), '~0|~0|80|60'),
+                (dict(x=305, y=7), (305, 7, 80, 60, 'center'), '265|-23|80|60'), (dict(x=305, y=7, w=4, h=2, anchor='bottom_left'), (305, 7, 4, 2, 'bottom_left'), '305|7|4|2')):
+            with self.subTest(given):
+                s, _ = self.two()
+                s(world=2, **given)
+                self.assertEqual((s.view, s.asked), (dict(zip(('x', 'y', 'w', 'h', 'anchor'), view)), ['get_map|2|' + asked]))
+
+    def test_switching_worlds(self):
+        s, other = self.two()
+        one, two = dict(x=100, y=49, w=10, h=10, anchor='bottom_left'), dict(x=330, y=95, w=30, h=20, anchor='center')
+        s(**one)
+        s('oxygen', world=2, **two)
+        for given, view in ((), two), (dict(world=1), one), ((), one), (dict(world=2), two), (dict(world=1), one):
+            s('temperature', 'liquid', **dict(given))
+            self.assertEqual(s.view, view)
+            s.restart()                     # Codex can start the server again in the middle of a run
+        s('oxygen', world=2, anchor='bottom_left')
+        self.assertEqual(s.view, dict(two, anchor='bottom_left'), 'the saved coordinates as a corner')
+        s(world=1)
+        self.assertEqual(s.view, one)
+        other.fog = set()
+        s(world=2)
+        self.assertEqual(s.view, dict(two, anchor='bottom_left'))
+
+    def test_a_saved_view_is_never_centered_again(self):
+        s, other = self.two()
+        s(world=2)
+        s(world=1)
+        s.restart()
+        other.fog = set()
+        got = s('oxygen', world=2)
+        self.assertEqual((s.view['x'], s.view['y']), (340, 100))
+        self.assertNotIn('?', got['oxygen']['legend'])
+
+    def test_unavailable_worlds(self):
+        """Hidden and unknown planetoids give the same bytes, before and after either view, and change nothing."""
+        s, other = self.two()
+        s(world=2, w=12, h=6)
+        s('oxygen', world=1, x=100, y=49, w=10, h=10, anchor='bottom_left')
+        saved, errors = s.saved(), set()
+        for world in 3, 4, 9999, 10000, 10 ** 30, 0, -1:
+            for given in {}, dict(x=1000, y=1000), dict(x=1, y=1, w=5, h=5, anchor='center', overlays=['oxygen']):
+                errors.add(json.dumps(s.raw(given=dict(given, world=world))))
+                self.assertEqual(s.saved(), saved)
+        self.assertEqual(errors, {json.dumps(dict(content=[dict(type='text', text='{"error": "World unavailable"}')], isError=True))})
+        for given in dict(world=2, w=81, h=5), dict(world=2, overlays=['nothing']), dict(world=2, x=1):
+            s.refused(**given)
+            self.assertEqual(s.saved(), saved)
+        s.server.mail.ask = lambda line: 'Error'
+        self.assertEqual(s.refused(world=2), dict(error='The map is unavailable.'))
+        s.restart()
+        s('light')
+        self.assertEqual(s.view, dict(x=100, y=49, w=10, h=10, anchor='bottom_left'))
+        s(world=2)
+        self.assertEqual(s.view, dict(x=340, y=100, w=12, h=6, anchor='center'))
+        del s.worlds['2']
+        saved = s.saved()
+        self.assertEqual((s.refused(), s.refused(world=2)), (dict(error='World unavailable'),) * 2, 'it was the current one')
+        self.assertEqual(s.saved(), saved)
+
+    def test_a_world_with_nothing_revealed(self):
+        s, other = self.two()
+        other.fog = other.inside
+        s(w=5, h=5)
+        saved = s.saved()
+        for given in {}, dict(w=4, h=4), dict(anchor='bottom_left'):
+            self.assertIn('Supply x and y', s.refused(world=2, **given)['error'])
+            self.assertEqual(s.saved(), saved)
+        self.assertEqual(rows(s('oxygen', world=2, x=299, y=0, w=3, h=1, anchor='bottom_left')['oxygen']), ['~??'])
+
+    def test_ids_across_worlds(self):
+        """Object IDs are counted over all worlds and have nothing to do with world numbers."""
+        s = self.open(World())
+        other = s.worlds['2'] = World(300, 0, 60, 60)
+        s.world.entity('Hatch', None, 128, 192)
+        other.entity('Pacu', None, 330, 30)['key'] = 'p1'
+        self.assertEqual([r['id'] for n in (1, 2, 1, 2) for r in table(s('entities', world=n)['entities'], 'entities')], [1, 2, 1, 2])
 
     # ---- fog, footprints and IDs
 
@@ -601,16 +713,20 @@ class RunnerTest(test_run.RunTest):
         done = self.attend('trial', 'map', '--set', 'profile=map-v1')
         self.assertIsNone(done['stopped'], done['stopped'])
         said = [(c['tool'], c['result'][0]) for c in done['toolCalls']]
-        self.assertEqual([name for name, _ in said], ['get_map', 'get_map', 'dig', 'get_map', 'get_map', 'submit'])
+        self.assertEqual([name for name, _ in said], ['get_map', 'get_map', 'dig', 'get_map', 'get_map', 'get_map', 'get_map', 'submit'])
         first = json.loads(said[0][1])
         self.assertEqual([b['grid'] for b in first['boards']], [b['grid'] for b in WORKED['boards']])
         self.assertIn('w must be', json.loads(said[1][1])['error'])
         self.assertEqual(said[2][1], 'Success')
         self.assertEqual(json.loads(said[3][1])['viewport'], first['viewport'])
-        self.assertEqual(said[5][1], 'Submitted')
+        self.assertEqual(json.loads(said[5][1]), dict(error='World unavailable'))
+        other = json.loads(said[6][1])
+        self.assertEqual((other['viewport'], [b['name'] for b in other['boards']]), (dict(x=320, y=20, w=80, h=60, anchor='center'), ['oxygen']))
+        self.assertEqual(said[7][1], 'Submitted')
         log = (self.folder / 'calls.log').read_text(encoding='utf-8-sig')
-        self.assertIn('get_map|100|49|12|5', log)
-        self.assertEqual(log.count('get_map|'), 3, 'the invalid request never became a call')
+        self.assertIn('get_map|1|100|49|12|5', log)
+        self.assertIn('get_map|2|~-40|~-30|80|60', log)
+        self.assertEqual(log.count('get_map|'), 5, 'the invalid request never became a call')
         self.assertEqual((self.folder / 'commands.log').read_text().split('\n')[:-1], ['load', 'advance 15 1 Standard', 'save'])
         bodies = json.loads((self.folder / 'model.json').read_text())
         names = json.dumps(bodies[0]['tools'])

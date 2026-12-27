@@ -35,7 +35,7 @@ class ReaderTest(unittest.TestCase):
             done = subprocess.run([str(folder / 'reader.exe'), colony, *views], capture_output=True, encoding='utf-8')
             return done.returncode, done.stdout.splitlines()
         cls.run_reader = staticmethod(run)
-        cls.code, cls.lines = run('seen', '18,8,16,18')
+        cls.code, cls.lines = run('seen', '1,18,8,16,18')
         cls.seen = json.loads(cls.lines[1])
         body, _ = map_boards.render(VIEW, EVERY, cls.seen, {}, 0)
         cls.boards = {b['name']: b for b in body['boards']}
@@ -46,14 +46,14 @@ class ReaderTest(unittest.TestCase):
 
     def test_hidden_things_are_never_read(self):
         self.assertEqual((self.code, self.lines[2:]), (0, []))
-        views = '18,8,16,18', '29,8,3,18', '-3,-3,80,60', '40,0,20,20'
+        views = '1,18,8,16,18', '1,29,8,3,18', '1,-3,-3,80,60', '1,40,0,20,20'
         (one, seen), (two, hidden) = self.run_reader('seen', *views), self.run_reader('hidden', *views)
         self.assertEqual((one, two), (0, 0), hidden[5:])
 
         def answers(lines):
             known, last, out = {}, 0, [lines[0]]
             for view, text in zip(views, lines[1:]):
-                x, y, w, h = map(int, view.split(','))
+                _, x, y, w, h = map(int, view.split(','))
                 body, ids = map_boards.render(dict(x=x, y=y, w=w, h=h, anchor='bottom_left'), EVERY, json.loads(text), known, last)
                 known, last = ids.known, ids.last
                 out.append(json.dumps(body))
@@ -93,6 +93,52 @@ class ReaderTest(unittest.TestCase):
         for o in self.seen['objects']:
             if o['kind'] in ('building', 'order') and o['utility']:
                 self.assertLessEqual(o['rect'][0] + o['rect'][2], 30, 'a clipped bridge')
+
+    # ---- worlds. The numbers in the arguments of discover and so on are the game's own IDs, see stub/Game.cs
+
+    def read(self, *steps):
+        """The readings after the start, one for each step that is a view."""
+        code, lines = self.run_reader('seen', *steps)
+        self.assertEqual((code, len(lines) - 1), (0, sum('=' not in s for s in steps)), lines[-3:])
+        return [json.loads(line) for line in lines[1:]]
+
+    @staticmethod
+    def strip(reading):
+        """One character per cell: ~ outside, ? fog, . revealed"""
+        return ''.join(c if isinstance(c, str) else '.' for c in reading['cells'])
+
+    def test_world_numbers(self):
+        at = '{},104,0,1,1'.format                  # a tile of planetoid 5
+        near = '{},64,0,1,1'.format                 # a tile of planetoid 7
+        one, two, rocket, three, again, gone, back = self.read(
+            'reveal=64,0,76,21', at(2), 'discover=5@9', at(2), 'board=3@1', at(3), 'discover=7@2', near(3), 'rename=5', 'rename=7', at(2), 'leave=5', at(2), 'discover=5@20', at(2))
+        self.assertEqual((one, rocket, gone), ({}, {}, {}), 'hidden, no planetoid, and no longer viewable')
+        self.assertEqual([self.strip(r) for r in (two, three, again, back)], ['.'] * 4)
+        first, second = self.read('reveal=64,0,76,21', 'discover=5@9', 'discover=7@2', near(2), at(3))
+        self.assertEqual((self.strip(first), self.strip(second)), ('.', '.'), 'both since the last reading: in the order of discovery')
+        for number in 0, 2, 4, 9999:
+            self.assertEqual(self.read('reveal=64,0,76,21', at(number)), [{}], 'the same answer whether it is hidden or does not exist')
+
+    def test_only_the_chosen_world_is_read(self):
+        everything = 'reveal=0,0,140,64'
+        home, other = self.read(everything, 'discover=7', '1,60,29,8,2', '2,62,20,20,1')
+        self.assertEqual(self.strip(home), '....~~~~' * 2)
+        self.assertEqual([(o['key'], o['rect']) for o in home['objects']], [(home['objects'][0]['key'], [63, 30, 2, 2])])
+        self.assertEqual(self.strip(other), '~~' + '.' * 18)
+        self.assertEqual([o['rect'] for o in other['objects']], [[80, 20, 2, 2]])
+        top, right = self.read(everything, 'discover=7', '2,64,58,1,6', '2,102,0,4,1')
+        self.assertEqual((self.strip(top), self.strip(right)), ('~~~~..', '..~~'), 'the hidden rows and the next planetoid are outside')
+        self.assertEqual(right['objects'], [])
+
+    def test_first_view_from_revealed_cells_only(self):
+        first = '2,~-1,~-1,3,3'
+        for shown, middle in ('70,10,10,11', [75, 15]), ('70,10,11,10', [75, 15]), ('70,10,1,1', [70, 10]), ('64,0,40,64', [84, 30]):
+            got, = self.read('discover=7', 'reveal=104,0,20,21', 'reveal=' + shown, first)     # the neighbor's cells do not count
+            self.assertEqual(got['middle'], middle, shown)
+            same, = self.read('discover=7', 'reveal=' + shown, f'2,{middle[0] - 1},{middle[1] - 1},3,3')
+            self.assertEqual((same['cells'], same['middle']), (got['cells'], None))
+        self.assertEqual(self.read('discover=7', first, '2,64,0,2,1'), [dict(unrevealed=True), dict(middle=None, cells=['?', '?'], elements={}, objects=[])])
+        self.assertEqual(self.read('reveal=64,0,40,20', first), [{}], 'not discovered: nothing about its revealed cells')
 
 
 if __name__ == '__main__':

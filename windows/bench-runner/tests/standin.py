@@ -84,15 +84,15 @@ def game():
         if g['phase'] == 'Paused':
             op = folder / f'op.{g["done"] + 1}'
             if op.exists():
-                _, verb, x, y, *size = op.read_text(encoding='utf-8-sig').split('|')
-                at, ok = (int(x), int(y)), True
+                _, verb, x, y, *more = op.read_text(encoding='utf-8-sig').split('|')
+                at, ok = verb != 'get_map' and (int(x), int(y)), True
                 if verb == 'get_map':
-                    put('map' + op.suffix, json.dumps(colony.snapshot(*at, *map(int, size))))
+                    put('map' + op.suffix, json.dumps(worlds[x].answer(y, *more) if x in worlds else {}))
                 elif verb == 'map':
                     if x == '1':
-                        from mapworld import worked
-                        colony = worked()[0]
-                        put('map.start', colony.start())
+                        from mapworld import World, worked
+                        worlds = {'1': worked()[0], '2': World(300, 0, 40, 40)}
+                        put('map.start', worlds['1'].start())
                     put('map', MAP)
                     put('scout', 'space=5\nplaces=\ndig=103,206\ncot=108,206\n')
                 elif verb == 'dig':

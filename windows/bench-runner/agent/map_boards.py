@@ -56,16 +56,18 @@ def choose(overlays, available):
     return chosen
 
 
-def settle(saved, given, available):
-    """The viewport and the boards of a request over the saved viewport. Changes nothing."""
+def settle(world, views, given, available):
+    """The world, viewport and boards of a request over the current world and the saved {world: viewport}. Changes nothing.
+    x and y are None in a world without a saved viewport, until the game has said where its revealed cells are."""
     if not isinstance(given, dict):
         raise Refused('The arguments must be an object.')
-    if 'world' in given:
-        raise Refused('World unavailable')
-    unknown = sorted(set(given) - {'x', 'y', 'w', 'h', 'anchor', 'overlays'})
+    world = given.get('world', world)
+    if type(world) is not int:
+        raise Refused('world must be an integer.')
+    unknown = sorted(set(given) - {'world', 'x', 'y', 'w', 'h', 'anchor', 'overlays'})
     if unknown:
         raise Refused(f'Unknown parameter {unknown[0][:60]!r}.')
-    view = dict(saved)
+    view = dict(views.get(str(world), dict(x=None, y=None, w=MAX_W, h=MAX_H, anchor='center')))
     for pair in ('x', 'y'), ('w', 'h'):
         missing = [k for k in pair if k not in given]
         if len(missing) == 1:
@@ -80,7 +82,7 @@ def settle(saved, given, available):
         if given['anchor'] not in ('center', 'bottom_left'):
             raise Refused('anchor must be "center" or "bottom_left".')
         view['anchor'] = given['anchor']
-    return view, choose(given['overlays'], available) if 'overlays' in given else [b for b in DEFAULTS if b in available]
+    return world, view, choose(given['overlays'], available) if 'overlays' in given else [b for b in DEFAULTS if b in available]
 
 
 def corner(view):

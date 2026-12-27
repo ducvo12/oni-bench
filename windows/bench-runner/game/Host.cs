@@ -17,7 +17,7 @@ using UnityEngine;
 //
 //   host.state     what holds now: clock, last finished order, stock, blueprints, cots. why= is empty when stock is freshly counted
 //   op.<n>         from the controller: <session>|<verb>|<x>|<y>. Verbs: dig, build, map. Taken in order, each once
-//                  or <session>|get_map|<left>|<bottom>|<width>|<height>, which writes map.<n>. Only after map with x=1, which writes map.start
+//                  or <session>|get_map|<world>|<left>|<bottom>|<width>|<height>, which writes map.<n>. Only after map with x=1, which writes map.start
 //   op.<n>.done    its outcome
 //   map, scout     written by the verb map. scout is for the operator only
 //   host.error     the host stopped for good

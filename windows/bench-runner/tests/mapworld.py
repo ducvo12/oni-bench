@@ -72,6 +72,17 @@ class World:
     def start(self):
         return json.dumps(dict(x=self.pod[0], y=self.pod[1], radiation=self.has_radiation))
 
+    def answer(self, left, bottom, w, h):
+        """For the text after get_map|<world>|. With ~ the corner counts from the middle of the revealed cells."""
+        middle = None
+        if left.startswith('~'):
+            seen = [c for c in self.inside if c not in self.fog]
+            if not seen:
+                return dict(unrevealed=True)
+            middle = [(min(c[n] for c in seen) + max(c[n] for c in seen) + 1) // 2 for n in (0, 1)]
+            left, bottom = middle[0] + int(left[1:]), middle[1] + int(bottom[1:])
+        return dict(self.snapshot(int(left), int(bottom), int(w), int(h)), middle=middle)
+
     def snapshot(self, left, bottom, w, h):
         cells, visible, used, objects = [], {}, set(), []
         for i in range(w * h):

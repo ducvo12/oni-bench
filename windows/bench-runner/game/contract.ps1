@@ -24,13 +24,16 @@ Test-Fact BuildTool TryBuild @('BuildingDef::TryPlace') @() 'placement'
 Test-Fact GridCompositor Start @('Klei/PostFX/GridCompositor') @() 'uses the shader the helper looks for'
 Test-Fact Constructable OnSpawn @('MaterialNeeds::UpdateNeed') @() 'material is reserved on start'
 Test-Fact WorldInventory Update @('accessibleUpdateIndex') @() 'counts material by material'
+Test-Fact WorldSelector OnWorldRowClicked @('WorldContainer::get_IsDiscovered','CameraController::ActiveWorldStarWipe') @() 'the player can look at a discovered world'
+Test-Fact ClusterManager GetDiscoveredAsteroidIDsSorted @('WorldContainer::get_IsDiscovered','WorldContainer::get_IsModuleInterior') @() 'planetoids are the worlds that are not inside a rocket'
+Test-Fact WorldContainer get_maximumBounds @('WorldContainer::worldOffset','WorldContainer::worldSize','WorldContainer::hiddenYOffset','ldc.i4.1') @() 'the last column and row, without rows still hidden'
 Confirm-That (@($game.GetType('SpeedControlScreen').Fields | Where-Object {$_.Name -eq 'pauseCount' -and "$($_.FieldType)" -eq 'System.Int32'}).Count -eq 1) 'SpeedControlScreen.pauseCount is a number'
 Confirm-That (@($game.GetType('WorldInventory').Fields | Where-Object {$_.Name -eq 'Inventory' -and "$($_.FieldType)" -like 'System.Collections.Generic.Dictionary*'}).Count -eq 1) 'WorldInventory.Inventory is a dictionary'
 Confirm-That (@($bridgeModule.GetType('Bench.Bridge').Fields | Where-Object {$_.Name -eq 'phase' -and $_.IsStatic -and "$($_.FieldType)" -eq 'System.String'}).Count -eq 1) 'the bridge has the static text field phase'
 Confirm-That (@($own.Types | Where-Object {"$($_.BaseType)" -eq 'KMod.UserMod2'}).Count -eq 1) 'the helper has exactly one mod entry point'
 $used=@($own.GetMemberReferences() | ForEach-Object {"$_"})
-$forbidden=@($used | Where-Object {$_ -match 'BuildingDef::(TryPlace|TryReplaceTile|Build|Instantiate)\(|::KInstantiate|::Instantiate|SimMessages::|::PlaceDig|ObjectLayerIndexer::set_Item|SpeedControlScreen::(Pause|Unpause|SetSpeed|TogglePause)|SaveLoader::|LoadScreen::|::set_timeScale|::set_captureDeltaTime|MaterialNeeds::UpdateNeed|KPlayerPrefs::|DebugHandler::set_|::set_SandboxModeActive'})
-Confirm-That ($used.Count -gt 0 -and !$forbidden) "no direct placement, spawning, digging, pausing, saving or loading ($($used.Count) member references) $forbidden"
+$forbidden=@($used | Where-Object {$_ -match 'BuildingDef::(TryPlace|TryReplaceTile|Build|Instantiate)\(|::KInstantiate|::Instantiate|SimMessages::|::PlaceDig|ObjectLayerIndexer::set_Item|SpeedControlScreen::(Pause|Unpause|SetSpeed|TogglePause)|SaveLoader::|LoadScreen::|::set_timeScale|::set_captureDeltaTime|MaterialNeeds::UpdateNeed|KPlayerPrefs::|DebugHandler::set_|::set_SandboxModeActive|::(SetActiveWorld|ActiveWorldStarWipe|TimelapseModeOverrideActiveWorld|SetDiscovered|LookAtSurface|RevealSurface|RevealHiddenY)\(|Grid::Reveal'})
+Confirm-That ($used.Count -gt 0 -and !$forbidden) "no direct placement, spawning, digging, pausing, saving, loading, revealing or switching worlds ($($used.Count) member references) $forbidden"
 $writes=@($own.Types | Where-Object {$_.Namespace -in 'BenchRun','CotPilot','DigPilot','NativePlacement'} | ForEach-Object {$_.Methods;$_.NestedTypes | ForEach-Object {$_.Methods}} | Where-Object {$_.HasBody} | ForEach-Object {$_.Body.Instructions} |
     Where-Object {"$($_.OpCode)" -match '^stfld|^stsfld' -and "$($_.Operand.DeclaringType.Scope)" -ne "$($own.Name)"} | ForEach-Object {"$($_.Operand)"} |
     Where-Object {$_ -ne 'System.Int32 HarmonyLib.HarmonyMethod::priority'})

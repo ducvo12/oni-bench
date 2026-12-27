@@ -13,8 +13,23 @@ using UnityEngine;
 // ApiInspectReader.cs at 783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0), Copyright (c) 2026 ONI AI Colony Agent contributors,
 // MIT License. The full notice is in THIRD_PARTY_NOTICES.md beside this file.
 namespace BenchRun {
+    // The benchmark's numbers for planetoids, the same for every tool of a run. Home is 1. Another one gets the next number when it is
+    // first seen to be viewable and keeps it. The game's own IDs and names stay here, and a hidden planetoid never takes a number.
+    internal sealed class Worlds {
+        readonly List<WorldContainer> known=new List<WorldContainer>{ClusterManager.Instance.GetStartWorld()};
+        // As in the game's list of worlds to look at. The inside of a rocket is not a planetoid.
+        static bool Viewable(WorldContainer w){return w && w.IsDiscovered && !w.IsModuleInterior;}
+        // The planetoid with this number if the player can view it now, else null, whatever the reason.
+        public WorldContainer Find(int number){
+            known.AddRange(ClusterManager.Instance.WorldContainers.Where(w=>Viewable(w) && !known.Contains(w))
+                .OrderBy(w=>w.DiscoveryTimestamp).ThenBy(w=>w.id).ToArray());
+            return number>=1 && number<=known.Count && Viewable(known[number-1])?known[number-1]:null;
+        }
+    }
+
     internal sealed class MapReader {
-        readonly WorldContainer world=ClusterManager.Instance.GetStartWorld();
+        readonly Worlds worlds=new Worlds();
+        WorldContainer world;                                       // the one being read. The game's active world is never changed
         readonly bool radiation=DlcManager.IsExpansion1Active() && DlcManager.FeatureRadiationEnabled();
         static readonly FieldInfo uprootChore=Field(typeof(Uprootable),"chore"),harvestChore=Field(typeof(Harvestable),"chore"),
             sweepHandle=Field(typeof(Clearable),"clearHandle");
@@ -24,13 +39,28 @@ namespace BenchRun {
             return f;
         }
         public string Start(){
-            var pod=GameUtil.GetTelepad(world.id);
-            if(!pod || !Available())return "{}";
+            world=worlds.Find(1);
+            var pod=world?GameUtil.GetTelepad(world.id):null;
+            if(!pod)return "{}";
             var p=Grid.CellToXY(Grid.PosToCell(pod));
             return JsonConvert.SerializeObject(new{x=p.x,y=p.y,radiation});
         }
-        bool Available(){
-            return world && world.IsStartWorld && world.IsDiscovered && ClusterManager.Instance.activeWorld==world;
+        // Inside the limits of the world being read. Rows that the game still hides above it are outside.
+        bool Inside(int x,int y){
+            Vector2 low=world.minimumBounds,high=world.maximumBounds;
+            if(x<(int)low.x || y<(int)low.y || x>(int)high.x || y>(int)high.y)return false;
+            int c=Grid.XYToCell(x,y);
+            return Grid.IsValidCell(c) && Grid.WorldIdx[c]==world.id;
+        }
+        // The middle of the smallest rectangle around the revealed cells, the higher tile if it falls between two. Null if none is revealed.
+        int[] Middle(){
+            Vector2 low=world.minimumBounds,high=world.maximumBounds;
+            int left=Int32.MaxValue,bottom=Int32.MaxValue,right=-1,top=-1;
+            for(int y=(int)low.y;y<=(int)high.y;y++)for(int x=(int)low.x;x<=(int)high.x;x++){
+                if(!Inside(x,y) || Grid.Visible[Grid.XYToCell(x,y)]==0)continue;
+                left=Math.Min(left,x);right=Math.Max(right,x);bottom=Math.Min(bottom,y);top=y;
+            }
+            return top<0?null:new[]{(left+right+1)/2,(bottom+top+1)/2};
         }
 
         // Same order as the ten columns of materials.csv. Membership is native,
@@ -71,17 +101,25 @@ namespace BenchRun {
         }
         readonly Dictionary<int,int> visible=new Dictionary<int,int>();
         readonly List<object> objects=new List<object>();
+        // <session>|get_map|<world>|<left>|<bottom>|<width>|<height>. With ~ before left and bottom they count from Middle().
         public string Read(string[] q){
-            if(!Available())return "{}";
-            int left=Int32.Parse(q[2]),bottom=Int32.Parse(q[3]),w=Int32.Parse(q[4]),h=Int32.Parse(q[5]);
+            world=worlds.Find(Int32.Parse(q[2]));
+            if(!world)return "{}";
+            bool first=q[3].StartsWith("~");
+            int left=Int32.Parse(q[3].TrimStart('~')),bottom=Int32.Parse(q[4].TrimStart('~')),w=Int32.Parse(q[5]),h=Int32.Parse(q[6]);
             if(w<1 || w>80 || h<1 || h>60)throw new FormatException();
+            int[] middle=null;
+            if(first){
+                middle=Middle();
+                if(middle==null)return "{\"unrevealed\":true}";
+                left+=middle[0];bottom+=middle[1];
+            }
             visible.Clear();objects.Clear();elements.Clear();
             var cells=new object[w*h];
             for(int i=0;i<cells.Length;i++){
                 int x=left+i%w,y=bottom+h-1-i/w;
-                if(x<0 || y<0 || x>=Grid.WidthInCells || y>=Grid.HeightInCells){cells[i]="~";continue;}
+                if(!Inside(x,y)){cells[i]="~";continue;}
                 int c=Grid.XYToCell(x,y);
-                if(!Grid.IsValidCell(c) || Grid.WorldIdx[c]!=world.id){cells[i]="~";continue;}
                 if(Grid.Visible[c]==0){cells[i]="?";continue;}
                 visible.Add(c,i);
                 Element e=Grid.Element[c];
@@ -93,7 +131,7 @@ namespace BenchRun {
                     germ=Germ(Grid.DiseaseIdx[c],Grid.DiseaseCount[c])};
             }
             if(visible.Count!=0)Scan();
-            return JsonConvert.SerializeObject(new{cells,elements,objects});
+            return JsonConvert.SerializeObject(new{middle,cells,elements,objects});
         }
 
         // ---- buildings

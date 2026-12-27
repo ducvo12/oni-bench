@@ -40,8 +40,9 @@ The six tools of `baseline-v1`, unchanged, and `get_map` as designed in `docs/mc
 
 - `game/MapReader.cs` reads one rectangle inside ONI, only cells and objects the player can see. Partly adapted from an MIT project: `game/THIRD_PARTY_NOTICES.md`.
 - `agent/map_boards.py` validates requests, keeps the short IDs and draws the 41 boards. `agent/map_server.py` is the server.
-- The saved viewport and IDs are in `map.state` in the session folder. Every raw reading stays there as `map.<n>`.
-- Not there yet: `world`, which needs the `get_status` design. Radiation is only offered when the game has it.
+- `world` picks a planetoid by its number: 1 is home, others are numbered when they can first be viewed. `Worlds` in `MapReader.cs` keeps the numbers for a run.
+- The current world, a viewport per world and the IDs are in `map.state` in the session folder. Every raw reading stays there as `map.<n>`.
+- Not there yet: `get_status`, which would list the worlds and their limits. Radiation is only offered when the game has it.
 - `answer_tokens` in a profile (optional, 200000 here) lets long answers reach the model whole. Without it Codex cuts the middle out of answers over about 10000
   tokens. All boards at 80 x 60 are about 220 kB, so mind the `tokens` limit of the run.
 

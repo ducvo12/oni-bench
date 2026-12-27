@@ -269,7 +269,7 @@ namespace BenchRun {
                             else if(q[0]=="get_cots")answer("{\"completed\":"+Cots(f["cots"])+",\"pending\":"+Cots(f["plans"])+"}","");
                             else if(q[0]=="get_map"){
                                 if(!ordered){
-                                    if(!Regex.IsMatch(ask,@"\Aget_map\|-?[0-9]{1,8}\|-?[0-9]{1,8}\|([1-9]|[1-7][0-9]|80)\|([1-9]|[1-5][0-9]|60)\z")){
+                                    if(!Regex.IsMatch(ask,@"\Aget_map\|[1-9][0-9]{0,3}\|(-?[0-9]{1,8}\|-?[0-9]{1,8}|~-?[0-9]{1,2}\|~-?[0-9]{1,2})\|([1-9]|[1-7][0-9]|80)\|([1-9]|[1-5][0-9]|60)\z")){
                                         answer("Error","invalid map rectangle");continue;
                                     }
                                     ops++;ordered=true;s.Publish("op."+ops,s.Id+"|"+ask);

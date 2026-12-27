@@ -2,7 +2,7 @@
 
 The agreed behavior that `agent/map_server.py`, `agent/map_boards.py` and `game/MapReader.cs` implement. Taken from a longer design record: planning notes and
 other tools are left out. The "check" paragraphs are the expected behavior, and `tests/test_map.py` covers many of them offline. Nothing here has been checked against a
-running game yet. Not implemented: the `world` parameter. `get_status`, `inspect` and `find` are other planned tools that do not exist.
+running game yet. `get_status`, `inspect` and `find` are other planned tools that do not exist.
 
 ## Visibility across all agent-facing MCP tools
 
@@ -101,6 +101,12 @@ Agent output is structured and scriptable. The human dashboard displays square c
 
 **Persistent viewports.** Start each run on the starting world with an 80 × 60 viewport centered on the Printing Pod. Initialize `anchor` to `center`. Save the last successful `x`, `y`, `w`, `h` and `anchor` independently for each world. Each call changes only the supplied viewport parameters. The most recently selected world remains active when `world` is omitted. Switching back restores that world's saved values unless the request changes it. Every board in an overlay uses the same rectangle as the default boards, whether the overlays are requested together or in separate calls. Revisit a default covering the full revealed area if the benchmark charges for compute.
 
+**World numbers.** `world` is an integer. The starting world is always `1`. Each additional planetoid gets the next number, `2`, `3` and so on, when the player can first view it, and keeps it for the whole run, also when it is renamed. Two that became viewable since the last reading are numbered in the order of their discovery. A planetoid that the player cannot view takes no number, so a gap never hints at one. The insides of rockets are not planetoids and have no number. World numbers are separate from object and order IDs. The game's own IDs stay inside `MapReader.cs`. Reject booleans, numbers in quotes and names. `get_map` does not return the number. Other tools should take the number from the same `Worlds` object.
+
+**First view of another world.** Default to 80 × 60 with `anchor` `center` on the middle of the smallest rectangle that holds all revealed cells of that world. Between two tiles, take the higher coordinate on that axis. Revealed cells at x = 20–59 and y = 90–110 give the center (40, 100). Settings in the request apply over this default as usual. Cells revealed later never move a saved view. If the world is viewable but nothing in it is revealed, a request without `x` and `y` returns an error that asks for them and changes nothing. A request with both succeeds.
+
+**Coordinates.** All worlds share the game's own grid, so a tile has the same coordinates in every tool. Another world therefore does not start at (0, 0). Its limits are the inclusive ones of the game, without rows that the game still hides at the top. Cells of a neighboring world show `~`. Reading a world never changes the world that the game shows.
+
 **World access.** Check player viewability before returning any map data, including out-of-bounds padding. Return the same “World unavailable” error for an unknown world or one the player cannot yet view. Reveal no information about its existence, dimensions or contents. A failed request leaves the active world and all saved viewports unchanged.
 
 **Viewport parameters.** Treat `x`, `y` as one optional pair and `w`, `h` as another. Accept either complete pair, both pairs or neither. Supplying coordinates alone preserves the selected world's saved dimensions. Reject any incomplete pair with an error identifying the missing parameter, even if the other pair is complete. Preserve the active world and all saved views on failure.
@@ -125,7 +131,7 @@ An otherwise valid request succeeds even when the entire rectangle is outside th
 
 When Power load is available, explain that the game may show load for the whole circuit.
 
-> You start each run with an 80 × 60 view centered on the Printing Pod. You can request smaller views. The maximum width is 80 tiles and the maximum height is 60 tiles. Use `world` to switch to a viewable world, or omit it to stay on the current world. Each world remembers its own coordinates, dimensions and anchor. Calling `get_map()` or requesting overlays without changing the viewport reuses that world's saved rectangle. Selecting an unavailable world returns an error and keeps your current view.
+> You start each run with an 80 × 60 view centered on the Printing Pod. You can request smaller views. The maximum width is 80 tiles and the maximum height is 60 tiles. Use `world` to switch to a viewable world, or omit it to stay on the current world. You start on world 1. Other planetoids are numbered 2, 3 and so on when you can first view them and keep their numbers for the whole run. Each world remembers its own coordinates, dimensions and anchor. The first view of another world is 80 × 60 and centered on the middle of its revealed area. Calling `get_map()` or requesting overlays without changing the viewport reuses that world's saved rectangle. Selecting an unavailable world returns an error and keeps your current view.
 >
 > Supply `x` and `y` together to move, `w` and `h` together to resize, or both pairs to do both. Omitted viewport settings keep their previous values. The initial anchor is `"center"`. Set `"anchor":"bottom_left"` to use the saved or supplied coordinates as the lower-left corner. The anchor stays in effect until you change it.
 >
