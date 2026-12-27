@@ -1,10 +1,12 @@
 # ONI Bench MCP design record
 
-Tool 1 of 37, `get_map`, implemented and tested offline on Windows · Tool 2, `get_status`, in design
+Tool 1 of 38, `get_map`, implemented and tested offline on Windows · Tool 2, `get_status`, approved for First Night and assigned for implementation · Tool 38, `get_reports`, approved for First Night and awaiting implementation
 
 Duc is reviewing tools in order and decides keep, defer or remove. The reviewed `get_map` example is the working JSON shape for implementation. Other tools remain in planning.
 
 **Windows implementation.** The opt-in `map-v1` profile adds `get_map` to the six existing tools. `baseline-v1` remains the default.
+
+**Multi-world follow-up.** Assigned the Windows worker to add world selection and per-world viewports to `get_map`, rebuild, check offline regressions and make a local Conventional Commit. Verification and commit are pending. The assignment excludes implementing `get_status` and `get_reports`.
 
 **Offline verification.** The Windows build log records a rebuilt RunHelper.dll (SHA-256 `342FB24C2FFFEE1E7DD8C55F4536078C3FF94ECDB9C1F177E5D89372FDE2DE7E`), a matching baseline snapshot and 42 passing tests. The worker reports that the 61 baseline files matched, the example matched exactly, stand-in game classes verified visibility and ID behavior under fog changes, and the runner used a real Codex executable with simulated game and model. No live ONI runs, installs or model trials were performed for this implementation.
 
@@ -26,7 +28,7 @@ For each tool, start with the pinned schema and the actual C# handler. Identify 
 | Debris | [ReadLooseItems](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api/ApiInspectReader.cs#L198-L228) traverses pickupables. Count all visible items before grouping. Its inspection limit would truncate totals. |
 | Viewport and response | [Upstream map reader](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api/ApiMapReader.cs#L127-L222) clamps the region, downsamples large maps and defaults to two layers. Keep the benchmark's persistent viewport, exact cells, fixed legends and five default boards. |
 
-**Status review for tool 2.** [ReadTime, ReadWorlds and ReadDuplicants](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api/ApiStatusReader.cs#L86-L162) provide a starting point. Compare discovery with player viewability and keep the world reference choice open. [ReadBreathableKg](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api/ApiStatusReader.cs#L353-L373) scans all world cells without a visibility filter. Do not inherit this aggregate as written. [World selection](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api/ApiTools.cs#L232-L242) checks existence only. Apply the benchmark's world access rule before returning any data.
+**Status review for tool 2.** [ReadTime, ReadWorlds and ReadDuplicants](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api/ApiStatusReader.cs#L86-L162) provide a starting point. Check player viewability before mapping native worlds to benchmark world IDs. [ReadBreathableKg](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api/ApiStatusReader.cs#L353-L373) scans all world cells without a visibility filter. Do not inherit this aggregate as written. [World selection](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api/ApiTools.cs#L232-L242) checks existence only. Apply the benchmark's world access rule before returning any data.
 
 ## Visibility across all agent-facing MCP tools
 
@@ -72,27 +74,131 @@ Use one run-wide numeric ID space for individual buildings, plants, duplicants, 
 
 **Verification still needed.** On the target Windows build, check that an object keeps its benchmark ID across tools and viewport changes, including when the underlying native ID changes. Cancel and reissue a sweep on the same item and verify distinct order IDs. Repeat the same observations with different objects behind fog and verify identical benchmark IDs for visible objects. No live ID checks have run.
 
-## Decisions for tool 2 — `get_status`
+## Tool 2 — `get_status` (First Night)
 
-Report world width and height in tiles and inclusive minimum and maximum x and y coordinates in `get_status`. These describe the full world regardless of explored area.
+**Assignment.** Windows builder assigned to implement this contract in the opt-in runner alongside `get_map`. Preserve the six-tool default and baseline snapshot. Reuse compatible parts of the pinned MIT reader. Rebuild, run offline regression tests and commit locally using Conventional Commits. Implementation, commit and verification results are pending. This assignment excludes `get_reports` and `inspect`.
 
-- **Schedules.** List each schedule by name with its current activity block. Reuse the upstream schedule enumeration and resolve the current block index to its activity. Leave full timetable editing to `set_schedule`.
-- **Research.** Show only the active research project and its player-visible progress. Upstream `ReadResearch` already retrieves these. Keep the queue, prerequisites and broader research information for the `get_research` review. Review changes to the queue with `set_research`.
-- **Food.** Exclude estimated days of food remaining (`food_days`). Review native calorie reporting separately from stored food.
+**Request.** Both `world` and `sections` are optional. With no arguments, return all eight sections for all player-viewable worlds. Supply a nonempty array of section names to return only those sections. For example, `{"sections":["time","alerts"]}` returns the clock and any matching notifications. Deduplicate repeated names. Reject the whole request for an unknown argument, invalid type, empty selector list or unknown section. Reject booleans and quoted numbers as world IDs. Unknown and inaccessible worlds return the same “World unavailable” error. On failure return no partial data and leave all state unchanged.
 
-**Unreachable orders.** The installed game defines visible Unreachable Build and Unreachable Dig status icons. The [upstream work reader](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api/ApiStatusReader.cs#L519-L568) collects its own list of affected targets and coordinates separately from native alerts. The supplied Daily Reports screen has an Errands row but shows no dedicated unreachable list. Inspecting an order remains the agreed way to check its reachability. Whether to include any such summary in `get_status` is open.
+**Approved response.** This illustrative response shows the eight sections. Selecting `worlds` also returns `active_world`. Use the shared table rules, player-visible precision, fixed columns and no artificial row limits. Omit empty tables. Use `null` for an inapplicable cell.
 
-**Daily Reports review order.** Follow the native screen in Duc’s screenshots, ignoring mod controls. This is a review list. Inclusion, report history and default sections are undecided.
+```json
+{
+  "time": {"cycle":1,"seconds":125,"is_night":false},
+  "population": 3,
+  "active_world": 1,
+  "worlds": {
+    "fields": ["id","name","type","width","height","x_min","x_max","y_min","y_max","population","food_kcal"],
+    "rows": [[1,"Terra","planetoid",256,384,0,255,0,383,3,14800]]
+  },
+  "duplicants": {
+    "fields": ["id","name","world","status","stress_pct","health","morale"],
+    "rows": [
+      [1,"Meep",1,[],12,100,7],
+      [2,"Ada",1,["Hungry"],8,100,9],
+      [3,"Abe",1,["Idle"],0,100,8]
+    ]
+  },
+  "alerts": {
+    "fields": ["severity","title","count","world"],
+    "rows": [["minor","Idle",1,1],["info","Research complete",1,null]]
+  },
+  "research": null,
+  "schedules": {"fields":["name","current_block"],"rows":[["Default","Work"]]},
+  "printing": {"ready":false,"remaining_seconds":1200}
+}
+```
+
+- **`time`** gives the one-based cycle, elapsed whole game seconds within the cycle (0–599) and native nighttime flag. Omit cycle fraction, speed, pause and deadlines.
+- **`population`** gives the colony-wide living duplicant count. Keep this scope even when filtering by world.
+- **`worlds`** lists one row per selected viewable planetoid or rocket interior, with type `planetoid` or `rocket`. Give full dimensions in tiles, inclusive coordinate limits, local living population and the native available calorie reading. Avoid private storage scans and estimates of food days. `active_world` identifies the agent’s current map selection independently of the filter.
+- **`duplicants`** has exactly the seven columns shown, in order. Share IDs with `get_map`. Include all player-visible active status effects in `status`, using an empty array when there are none. Remove the upstream six-effect limit. Return current morale only. Leave coordinates, chores, schedule assignments, other vitals and individual details out of this table.
+- **`alerts`** includes active player-visible notifications of every severity. Preserve native titles, severity and grouping. Include the affected world when identifiable to the player and use `null` for colony-wide notifications. Include no inferred warnings, target lists or advice.
+- **`research`** is `null` when idle. Otherwise use the visible project name and progress, for example `{"current":"Advanced Research","progress_pct":65}`. Leave queues and prerequisites to the research tools.
+- **`schedules`** lists schedule names and current activity names. Resolve the current block index to its activity. Leave full timetable editing to `set_schedule`.
+- **`printing`** gives readiness and the visible cooldown in seconds at native precision. Use `null` for an unavailable cooldown. Leave candidates to `get_printables`.
+
+**Clear informational alerts on view.** A successful response acknowledges only the informational occurrences it includes. Suppress those on subsequent status reads in the same run, including after an MCP restart. Track this in the benchmark without dismissing native notifications or consuming events. Omitted sections, filtered-out worlds and failed requests leave unseen alerts pending. A new occurrence with the same title is eligible again. Continue reporting other severities while active. Apart from acknowledged information, repeated reads of the same paused snapshot should be stable.
+
+**Excluded sections.** Skip the upstream calculated breathable gas, power and work aggregates, including unreachable counts and coordinates. Keep native alerts. Use `inspect` on an order for reachability. Daily reports and breakdowns belong to `get_reports`. Never silently replace a missing native reading with a calculation. Flag gaps in the implementation report.
+
+**Default world scope.** Return colony-wide information once. List local records by world in the shared tables. Reading status leaves the game, active map world and all saved viewports unchanged.
+
+**Optional world filter.** Supply one integer `world` ID to restrict local information to that viewable world while retaining colony-wide information. Omitting `world` always returns all viewable worlds regardless of the current map selection. Verify that `get_status({"world":2})` while viewing home returns only world 2's local data and that the next `get_map()` still shows the saved home view.
+
+**Scope review.** The [upstream reader](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api/ApiStatusReader.cs#L32-L52) reads all duplicants with world IDs, colony-wide power and alerts, but selects one world for food, breathable gas and pending work. The installed game's `MeterScreen.RefreshWorldMinionIdentities` and `AllResourcesScreen.RefreshRows` use the active world. Check each field against its native display. Verify with two viewable worlds and one hidden world that changing the active viewport preserves the same local readings, hidden worlds contribute no local rows, and colony-wide totals appear once.
+
+**World IDs.** Give the home planetoid ID `1`. Assign `2`, `3` and so on as additional planetoids and rocket interiors first become viewable. Never reuse a destroyed rocket’s ID. Use a separate sequence from object and order IDs. Keep each assignment for the full run, including after a rename. Hidden worlds consume no IDs. List each viewable planetoid's ID and current name in `get_status` alongside its dimensions and coordinate limits. Every tool accepting `world` takes only the integer benchmark ID. Keep native world IDs internal.
+
+**Status checks.** Verify each selector separately and in combinations. Compare the seven duplicant columns and IDs with the approved example and map in both call orders. With active info and warning notifications, first omit alerts, filter away an affected world and send an invalid request. Verify that none consume information. Return the alerts, repeat after restart and check that only the warning persists. Reissue an info alert with the same title and verify it appears again. Check native readings, empty tables, null research and the clock boundary at the start of a new cycle.
+
+**World ID checks.** Verify that the first additional viewable planetoid receives `2` even with hidden worlds present. Rename it and verify that `get_status` updates the name and `get_map({"world":2})` still selects it. Reject names and quoted numbers without changing the current view. Confirm that `get_map({"world":1})` restores the home view.
+
+**First visit to another planetoid.** The initial `get_map` viewport defaults to 80 × 60 centered on the bounding rectangle of that planetoid’s revealed cells. Home still starts centered on the Printing Pod.
+
+**World selector comparison.** Using `o200k_base` on compact JSON, `{"world":1}`, `{"world":"Terra"}` and `{"world":"Terra Nova"}` took 5, 6 and 7 tokens. With an Oxygen overlay request the totals were 11, 12 and 13. A sample status row `[1,"Terra",256,384,0,255,0,383]` took 18 tokens versus 16 without the ID. These counts exclude tool wrappers and table headers. They measure serialized text only. The effect of stable IDs on model reasoning cost is unmeasured.
+
+## Tool 38 — `get_reports` (First Night)
+
+Include this read-only tool in First Night, available from the first cycle. Expose the player-visible Daily Reports menu, including historical cycles and expandable breakdowns. Implementation and in-game verification are pending.
+
+**Cycle selection.** Omit `cycles` to return the report currently open as Today in ONI. Supply an array of report numbers to request one or more specific cycles, including nonconsecutive cycles. For example, `{"cycles":[32]}` requests one report and `{"cycles":[30,32,34],"expand":["calorie_generation"]}` requests three summaries with Calorie Generation expanded for each. Identify each returned report by its own cycle number.
+
+**History limits.** Apply no tool-level cap to the number of cycles requested in a single call, including calls with expanded rows. The agent manages its token budget. Keep access limited to reports the player can view. Revisit after measuring compute costs. Verify with more than 30 available reports that every requested cycle is returned without truncation.
+
+**Unavailable cycles.** Resolve each requested cycle independently. Return all available reports with the requested expansions and list unavailable cycle numbers in `unavailable_cycles`. For example, with reports 30 and 32 available and 50 unavailable, `{"cycles":[30,32,50]}` returns reports 30 and 32 alongside `"unavailable_cycles":[50]`. Do not substitute another cycle or generate placeholder measurements.
+
+**Report lookup.** The installed game’s `ReportManager.OnNightTime` archives the current report and opens the next one at nightfall. Use `TodaysReport` for the default and the native Daily Reports numbering for explicit selections. `ReportScreen.ShowReport` uses `ReportManager.FindReport`, which checks archived reports and the open report. Keep results limited to player-viewable reports. Verify the default and explicit selections against the menu on both sides of nightfall.
+
+**Summary selection.** The optional `metrics` array selects which summary rows to return for each requested cycle. Omit it to include all 15 rows. Preserve native report order.
+
+**Summary layout.** Return a `reports` array with one object per available cycle, even for a single report. Each object has `cycle` and `rows`. Summary rows are an exception to the shared table format. Each is an object with `metric`, `added`, `removed`, `net` and an optional `expanded` table. Omit `expanded` when no breakdown was requested or returned for that metric. Each breakdown has its own `fields` and `rows` matching the native detail columns.
+
+Example for `{"cycles":[34],"metrics":["errands","oxygen_generation","power_wasted"],"expand":["oxygen_generation"]}`. Summary values come from the screenshot. The breakdown labels, columns and values are illustrative and need verification against the expanded menu.
+
+```json
+{
+  "reports": [
+    {
+      "cycle": 34,
+      "rows": [
+        {"metric":"errands","added":[396,null],"removed":[255,null],"net":[141,null]},
+        {
+          "metric":"oxygen_generation",
+          "added":[266.2,"kg"],"removed":[348.2,"kg"],"net":[-82,"kg"],
+          "expanded": {
+            "fields":["source","added","removed","net"],
+            "rows":[
+              ["Oxygen Diffuser",[166.2,"kg"],[0,"kg"],[166.2,"kg"]],
+              ["Electrolyzer",[100,"kg"],[0,"kg"],[100,"kg"]],
+              ["Duplicants",[0,"kg"],[348.2,"kg"],[-348.2,"kg"]]
+            ]
+          }
+        },
+        {"metric":"power_wasted","added":[0.0,"J"],"removed":[7.5,"kJ"],"net":[-7.5,"kJ"]}
+      ]
+    }
+  ]
+}
+```
+
+**Expansion.** Return the summary by default. The optional `expand` array adds player-visible breakdowns in the same call. For example, `{"expand":["calorie_generation"]}` returns all 15 summary rows and expands only Calorie Generation. Use `{"expand":["all"]}` for every expandable row in the selected summary. No prior summary call is required.
+
+Silently skip each expansion whose metric is absent from the selected summary. Keep the remaining results and issue no warning. Verify that `{"metrics":["oxygen_generation"],"expand":["calorie_generation","oxygen_generation"]}` returns only Oxygen Generation and its breakdown.
+
+**Native reporting rule for all 15 rows.** Follow the native Daily Reports screen in the order below, ignoring mod controls. Return Added, Removed and Net as displayed, including their signs, units and precision. Use each native value directly, including Net, since displayed numbers may be rounded independently. For each requested expansion, return every player-visible detail the game shows for that row. Do not add custom calculations, estimates, extra groupings or artificial row limits. Preserve native units even where different cells in a row use different scales.
 
 1. Duplicant Details — Calorie Generation, Stress Change, Disease Status, Attribute Increases, Errands, Domesticated Critters, Wild Critters, Rocket Missions Underway.
 2. Total Time Details — Work Time, Travel Time, Personal Time, Idle Time.
 3. Base Details — Oxygen Generation, Power Usage, Power Wasted.
 
-**Calorie Generation source.** [Upstream ReadFoodReport](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api/ApiStatusReader.cs#L380-L405) reads the native `CaloriesCreated` report and adds its own cooking ledger. Native report entries expose positive, negative and net values. Match the UI’s signs, units and precision when presenting the native row.
+**Report value format.** Encode each Added, Removed and Net cell as `[value, unit]` with a JSON number and the unit displayed for that cell. Use the same format for measurements in expanded breakdowns. When the game displays no unit, use JSON `null` in the unit slot. Keep counts as integers.
 
-**Revisit at tool 2.** Decide how `get_status` lists viewable worlds and how the agent refers to them across tools. Compare names and IDs for token cost in representative requests and responses. The `world` parameter's type is undecided. Also settle the initial viewport for a newly viewable world with no saved view.
+**Calorie Generation.** Reuse the native `CaloriesCreated` lookup in [upstream ReadFoodReport](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api/ApiStatusReader.cs#L380-L405). Exclude the separate cooking ledger and adjusted balances.
 
-**World selector comparison.** Using `o200k_base` on compact JSON, `{"world":1}`, `{"world":"Terra"}` and `{"world":"Terra Nova"}` took 5, 6 and 7 tokens. With an Oxygen overlay request the totals were 11, 12 and 13. A sample status row `[1,"Terra",256,384,0,255,0,383]` took 18 tokens versus 16 without the ID. These are examples for design review, excluding tool wrappers and table headers.
+**Reuse note.** [Upstream UsedByNote](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api/ApiStatusReader.cs#L408-L438) groups negative entries by note and returns up to eight groups. Omit that cap and match the native expanded rows.
+
+**Stress Change check.** Read the native `StressDelta` entry. Duc’s Cycle 34 screenshot shows 44% added, 118% removed and −74% net. Preserve the positive Removed value and signed Net. Keep the report separate from individual duplicants’ current stress levels. Compare the expanded response with the native expanded view during verification.
 
 ## Decision for tool 3 — `inspect`
 
@@ -152,7 +258,7 @@ Static audit of macOS Steam build 27244950, from `Data/StreamingAssets/elements/
 
 The Windows worker implemented all 20 First Night boards and the other 21 planned boards in `map-v1`. Radiation is conditional on game support. Implementation is verified offline only.
 
-**Open integration work.** Resolve world selection with `get_status`. The profile currently omits `world` and rejects supplied values as unavailable. Restore references to world selection, `get_status` and `inspect` when supported. Wrangle, attack, disinfect and empty-pipe orders lack symbols and are absent. Critters currently receive new IDs on maturation. Reconcile this with persistent identity. The Windows copy of the design reflects the earlier planning snapshot.
+**Open integration work.** Connect `get_map` to the same integer world IDs as `get_status`. The profile currently omits `world` and rejects supplied values as unavailable. Restore references to world selection, `get_status` and `inspect` when supported. Wrangle, attack, disinfect and empty-pipe orders lack symbols and are absent. Critters currently receive new IDs on maturation. Reconcile this with persistent identity. The Windows copy of the design reflects the earlier planning snapshot.
 
 **Worker choices for review.** Utility lines appear on their own boards, Materials, Germs and Priorities, and are omitted from Structures. Bridges show only visible parts. Unassigned plants and room types use `@`. Critter variants use their family initial. Verify power states, plant growth, ports, room names and displayed precision against the game during a separately authorized live check.
 
@@ -187,6 +293,8 @@ Agent output is structured and scriptable. The human dashboard displays square c
 
 **Persistent viewports.** Start each run on the starting world with an 80 × 60 viewport centered on the Printing Pod. Initialize `anchor` to `center`. Save the last successful `x`, `y`, `w`, `h` and `anchor` independently for each world. Each call changes only the supplied viewport parameters. The most recently selected world remains active when `world` is omitted. Switching back restores that world's saved values unless the request changes it. Every board in an overlay uses the same rectangle as the default boards, whether the overlays are requested together or in separate calls. Revisit a default covering the full revealed area if the benchmark charges for compute.
 
+**First visit away from home.** After checking viewability, initialize a planetoid with no saved viewport to 80 × 60 and `anchor: "center"`. When coordinates are omitted, use the midpoint of the smallest rectangle containing all its revealed cells. For a midpoint between tiles, use the higher coordinate on that axis to match the even-sized center anchor. Apply any supplied viewport parameters and save only on success. Revealing more cells never recenters a saved view.
+
 **World access.** Check player viewability before returning any map data, including out-of-bounds padding. Return the same “World unavailable” error for an unknown world or one the player cannot yet view. Reveal no information about its existence, dimensions or contents. A failed request leaves the active world and all saved viewports unchanged.
 
 **Viewport parameters.** Treat `x`, `y` as one optional pair and `w`, `h` as another. Accept either complete pair, both pairs or neither. Supplying coordinates alone preserves the selected world's saved dimensions. Reject any incomplete pair with an error identifying the missing parameter, even if the other pair is complete. Preserve the active world and all saved views on failure.
@@ -211,7 +319,7 @@ An otherwise valid request succeeds even when the entire rectangle is outside th
 
 Use the following wording for First Night. Omit references to any unavailable overlays. When Power load is available, explain that the game may show load for the whole circuit.
 
-> You start each run with an 80 × 60 view centered on the Printing Pod. You can request smaller views. The maximum width is 80 tiles and the maximum height is 60 tiles. Use `world` to switch to a viewable world, or omit it to stay on the current world. Each world remembers its own coordinates, dimensions and anchor. Calling `get_map()` or requesting overlays without changing the viewport reuses that world's saved rectangle. Selecting an unavailable world returns an error and keeps your current view.
+> You start each run with an 80 × 60 view centered on the Printing Pod. You can request smaller views. The maximum width is 80 tiles and the maximum height is 60 tiles. Set `world` to an integer ID from `get_status` to switch worlds. Home is always `1`. Omit `world` to stay on the current world. Your first view of another planetoid defaults to 80 × 60 centered on the bounding rectangle of its revealed cells. Each world remembers its own coordinates, dimensions and anchor. Calling `get_map()` or requesting overlays without changing the viewport reuses that world's saved rectangle. Selecting an unavailable world returns an error and keeps your current view.
 >
 > Supply `x` and `y` together to move, `w` and `h` together to resize, or both pairs to do both. Omitted viewport settings keep their previous values. The initial anchor is `"center"`. Set `"anchor":"bottom_left"` to use the saved or supplied coordinates as the lower-left corner. The anchor stays in effect until you change it.
 >
@@ -288,6 +396,8 @@ Use the ten selectors in the materials dictionary directly in `overlays`. There 
 **Alignment check.** Select `{"x":100,"y":50,"w":10,"h":10,"anchor":"bottom_left"}`, spanning x = 100–109 and y = 50–59 inclusive. Request Oxygen, Temperature and Priorities in three successive calls without viewport arguments, then call `get_map()`. Every returned board, including both Priorities boards, must retain those exact bounds, dimensions and cell positions. Repeat with all three overlays in one call. Repeat with Power in place of Priorities once Power is available.
 
 **Boundary check.** In a sample world spanning x = 10–109 and y = 20–69, verify that `get_status` reports those limits and a size of 100 × 50 tiles. A 4 × 2 view anchored at the bottom left at (8, 20) has two leading `~` cells per row. If the remaining cells are unrevealed, both rows read `~~??`. At (110, 20) both rows read `~~~~`. Request a different overlay without coordinates and verify the same all-padded view. Both all-padded responses must report `{"x":110,"y":20,"w":4,"h":2,"anchor":"bottom_left"}` once, with no derived bounds or world dimensions.
+
+**First visit check.** With revealed cells spanning x = 20–59 and y = 90–110 on planetoid 2, verify that `get_map({"world":2})` returns an 80 × 60 view centered on (40, 100). Reveal more cells while away and verify that returning to planetoid 2 restores the original center.
 
 **World switch check.** Set a 10 × 10 view with `bottom_left` on one world and a 30 × 20 view with `center` on another. Switch back with only `world` and verify the first rectangle and anchor. Request an unviewable world and an unknown world. Verify identical errors with no boards. A subsequent overlay-only call must still use the first rectangle. Switch to the second world and verify its saved rectangle and anchor also survived.
 
@@ -531,7 +641,7 @@ Room legend — B Barracks, U Luxury Barracks, P Private Bedroom, L Latrine, W W
 
 ## Wider review
 
-Reference [upstream schema](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/tools/oni-tools.json) and [API source](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/tree/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api). Review in this order, one decision at a time.
+Reference [upstream schema](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/tools/oni-tools.json) and [API source](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/tree/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api). Review in this order. Group the decisions for each tool into one proposal for review.
 
 | Positions | Tools in order |
 |---|---|
@@ -543,7 +653,8 @@ Reference [upstream schema](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/bl
 | 28–30 | set_research, choose_printable, reject_printables |
 | 31–34 | batch, advance, wait, set_speed |
 | 35–37 | get_lifecycle, load_save, save_checkpoint |
+| 38 | get_reports (reviewed alongside get_status) |
 
-Initial brief, subject to review — 34 upstream tools plus get_orders, batch and advance. Provisional First Night set is 1–7, 14–16 and 31–32. Keep planned, deferred, excluded and runner-only tools separate. Verify actual dispatch restrictions as well as the published schema.
+Current inventory — 34 upstream tools plus get_orders, batch, advance and get_reports. First Night includes tools 2 and 38. Tools 1, 3–7, 14–16 and 31–32 are also in the provisional First Night set. Keep planned, deferred, excluded and runner-only tools separate. Verify actual dispatch restrictions as well as the published schema.
 
 First Night context — Windows headless, 3× simulation, build three cots before night and check the original duplicants sleeping at second 599. Pause while thinking. Bounded game-time advances with interrupts, no agent code while asleep. While awake the agent can script and explicitly invoke its own blueprints. Native placement, ordered partial batches, no strategic helpers. Runner owns lifecycle, speed, evaluation and budget. These constraints come from the original brief. The remaining tools have no final contracts yet.
