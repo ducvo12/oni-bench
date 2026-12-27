@@ -1,0 +1,20 @@
+# Built
+*.exe
+*.dll
+bench-runner/game/expected.txt
+dashboard/src/app.ico
+dashboard/fixtures/
+dashboard/example/map-final.json
+dashboard/review/
+__pycache__/
+# Private or local
+*.sav
+!bench-runner/tests/fixture/mock.sav
+bench-runner/saves/
+bench-runner/saves.json
+bench-runner/search-probe/
+bench-runner/start-approval.txt
+bench-runner/attempt.id
+bench-runner/STOP
+BenchRunnerLogs/
+offline-*/

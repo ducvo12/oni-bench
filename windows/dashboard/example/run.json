@@ -1,0 +1,21 @@
+{
+  "schema": "oni-bench-dashboard/run-1",
+  "synthetic": true,
+  "id": "example",
+  "title": "Smallest example",
+  "agent": {"label": "Nobody. Written by hand", "kind": "local"},
+  "milestone": {"cot_id": "Bed", "cots_required": 3, "duplicants_required": 3, "night_starts_s": 525},
+  "time": {"start_s": 75, "end_s": 525, "elapsed_s": 212},
+  "maps": [{"sim_s": 525, "file": "map-final.json", "final": true}],
+  "advances": [{"start_s": 75, "end_s": 525, "wall_s": 151, "target_x": 3, "start_elapsed_s": 61}],
+  "actions": [
+    {"id": "a1", "sim_s": 75, "elapsed_s": 40, "tool": "place_orders", "title": "Build cot 1", "outcome": "completed", "completed_s": 180, "cells": [[2, 2], [3, 2], [2, 3], [3, 3]]},
+    {"id": "a2", "sim_s": 75, "elapsed_s": 58, "tool": "place_orders", "title": "Build cot 2", "outcome": "planned", "detail": "Never started", "cells": [[5, 2], [6, 2], [5, 3], [6, 3]]}
+  ],
+  "evidence": {
+    "cots": [{"cell": [2, 2], "completed_s": 180, "reachable": true, "action": "a1"}],
+    "duplicants": [{"name": "Wren", "alive": true, "observed_s": 525}, {"name": "Tobi", "alive": null}, {"name": "Marlo", "alive": null}]
+  },
+  "usage": {"input_tokens": 5200, "output_tokens": 640, "reasoning_tokens": null},
+  "budgets": [{"name": "Local generation time", "used": 61, "limit": 300, "unit": "s"}]
+}

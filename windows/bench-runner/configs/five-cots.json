@@ -1,0 +1,12 @@
+{
+  "profile": "baseline-v1",
+  "objective": "five-cots",
+  "save": "test1",
+  "model": "gpt-6.2-sol",
+  "effort": "low",
+  "web": true,
+  "speed": 3,
+  "game_seconds": 300,
+  "tokens": 100000,
+  "wall_minutes": 15
+}

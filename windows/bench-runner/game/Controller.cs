@@ -1,0 +1,352 @@
+// Attended runner: one disposable copy of a save, a warm-up, then one session with the tools of a profile. See ../README.md.
+// "check" reads files. "preflight" also looks at running processes and the approval. "attend" starts ONI through Steam.
+// "attend rehearse" plays the profile's script. "attend trial" plays ../agent/contestant.py. Both use the same tools and limits.
+// --config and --set choose the settings, see ../agent/config.py. Without them it is the five-cot run with baseline-v1.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Management;
+using System.Security.Cryptography;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Web.Script.Serialization;
+using Bench;
+using CotPilot;      // Facts
+
+namespace BenchRun {
+    static class Controller {
+        static readonly string Here=AppDomain.CurrentDomain.BaseDirectory;
+        static string At(string name){return Path.GetFullPath(Path.Combine(Here,name));}
+        static readonly string Mods=Path.Combine(Outside.Klei,"mods"),Installed=Path.Combine(Mods,@"Local\BenchHeadless");
+        static readonly string Staged=At("RunHelper.dll"),Helper=Path.Combine(Installed,"RunHelper.dll"),Receipt=Path.Combine(Outside.Pilot,"attempt.id"),StopFile=Path.Combine(Outside.Pilot,"STOP");
+
+        static void Require(bool ok,string why){if(!ok)throw new InvalidOperationException(why);}
+        static string Hash(string file){
+            using(var h=SHA256.Create())using(var f=new FileStream(file,FileMode.Open,FileAccess.Read,FileShare.ReadWrite))return BitConverter.ToString(h.ComputeHash(f)).Replace("-","");
+        }
+
+        // ---- the chosen settings
+        // What this build can do for a profile. A new call needs code here and in Host.cs, and then a new name for the set.
+        const string Bridge="run-calls/1";
+        static readonly string[] Handled={"get_sandstone","get_cots","dig","build_cot","wait","submit"};
+        sealed class Chosen {
+            public string Text,Source,Pin,Rehearsal,Line;
+            public string[] Calls;
+            public int People,Speed,Budget;
+            public double Wall;
+            // Reads what config.py printed, or the copy of it in a session folder.
+            public Chosen(string text){
+                Text=text;
+                var all=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(text);
+                var want=(Dictionary<string,object>)all["settings"];var profile=(Dictionary<string,object>)all["profile"];var save=(Dictionary<string,object>)all["save"];
+                Source=At(@"..\..\"+(string)save["path"]);Pin=((string)save["sha256"]).ToUpperInvariant();People=(int)save["duplicants"];
+                Speed=(int)want["speed"];Budget=(int)want["game_seconds"];Wall=60.0*(int)want["wall_minutes"];
+                Rehearsal=(string)profile["rehearsal"];
+                Calls=((System.Collections.ArrayList)profile["calls"]).Cast<string>().ToArray();
+                bool mapBridge=(string)profile["bridge"]==Bridge+"+map";
+                Require(mapBridge || (string)profile["bridge"]==Bridge,"INVALID profile "+want["profile"]+" needs the bridge "+profile["bridge"]+". This build has "+Bridge);
+                var no=Calls.Except(mapBridge?Handled.Concat(new[]{"get_map"}):Handled).ToArray();
+                Require(Calls.Length>0 && no.Length==0,"INVALID profile "+want["profile"]+" uses calls this build does not handle: "+String.Join(", ",no));
+                Line="Config "+all["config"]+" | profile "+want["profile"]+" "+profile["version"]+" | objective "+want["objective"]+" | save "+want["save"]+", "+People+" duplicants | "
+                    +want["model"]+" "+want["effort"]+" | web "+((bool)want["web"]?"on":"off")+" | "+Speed+"x, "+Budget+" game s | "+want["tokens"]+" tokens | "+want["wall_minutes"]
+                    +" min | id "+((string)all["id"]).Substring(0,12);
+            }
+        }
+        static Chosen Choose(string[] options){
+            Require(options.All(o=>!o.Contains("\"") && !o.EndsWith("\\")),"INVALID quote or trailing backslash in an option");
+            var how=new ProcessStartInfo("python","-B \""+At(@"..\agent\config.py")+"\" show"+String.Concat(options.Select(o=>" \""+o+"\"").ToArray()))
+                {UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};
+            using(var p=Process.Start(how)){
+                var error=p.StandardError.ReadToEndAsync();
+                string text=p.StandardOutput.ReadToEnd();
+                p.WaitForExit();
+                Require(p.ExitCode==0,error.Result.Trim());
+                return new Chosen(text);
+            }
+        }
+
+        // ---- files on this computer
+        static void Check(Chosen c){
+            Require(Hash(c.Source)==c.Pin,"Input save changed");
+            foreach(string f in new[]{"BenchHeadless.dll","mod.yaml","mod_info.yaml"})
+                Require(Hash(Path.Combine(Installed,f))==Hash(At(@"..\..\headless\v0.6\BenchHeadless\"+f)),"Installed bridge is not v0.6: "+f);
+            Require(Directory.GetFiles(Installed).Length==3,"Something else is beside the bridge");
+            Require(Runner.CompanionEnabled(File.ReadAllText(Path.Combine(Mods,"mods.json"))),"Bridge not enabled");
+            Require(File.Exists(Staged) && File.ReadAllText(At("expected.txt")).Split('|').Length==2,"Build first");
+        }
+        static bool Approved(){
+            return File.Exists(Outside.Approval) && Regex.IsMatch(File.ReadAllText(Outside.Approval),@"^[ \t]*APPROVED[ \t]*\r?$",RegexOptions.Multiline);
+        }
+        // Every blocker, not just the first.
+        static List<string> Blockers(Chosen c){
+            var no=new List<string>();
+            try{Check(c);}catch(Exception e){no.Add(e.Message);}
+            if(!Approved())no.Add("This attempt is not approved (start-approval.txt)");
+            if(File.Exists(StopFile))no.Add("STOP file present");
+            if(File.Exists(Receipt))no.Add("Already attempted. attempt.id is moved away only with a new approval");
+            foreach(string p in new[]{Outside.Game,"Stock","LadderHost","Probe","Terra","DigPilot","CotPilot"})
+                foreach(var q in Process.GetProcessesByName(p))no.Add(p+" is running, PID "+q.Id);
+            if(Process.GetProcessesByName("BenchRunner").Length>1)no.Add("Another BenchRunner is running");
+            if(!Outside.SteamRunning())no.Add("Steam is not running");
+            if(Outside.SteamBusy())no.Add("Steam reports a running game");
+            return no;
+        }
+
+        // ---- backup and rollback. Names, sizes, times and hashes only. No save is opened for writing.
+        static string[] Trees(){return new[]{"save_files","cloud_save_files"}.Select(d=>Path.Combine(Outside.Klei,d)).Where(Directory.Exists).ToArray();}
+        static List<string> SaveList(){
+            return Trees().SelectMany(t=>Directory.GetFiles(t,"*",SearchOption.AllDirectories)).Select(f=>new FileInfo(f))
+                // Steam rewrites its own marker file at every launch, with the same content. Compare that one by content.
+                .Select(f=>f.FullName+"|"+f.Length+"|"+(f.Name=="steam_autocloud.vdf"?Hash(f.FullName):f.LastWriteTimeUtc.Ticks.ToString())).OrderBy(x=>x,StringComparer.Ordinal).ToList();
+        }
+        static void Backup(Session s){
+            string to=s.At("backup");Directory.CreateDirectory(to);
+            foreach(string f in Directory.GetFiles(Installed).Concat(new[]{Path.Combine(Mods,"mods.json")})){
+                string copy=Path.Combine(to,Path.GetFileName(f));
+                File.Copy(f,copy,false);
+                Require(Hash(copy)==Hash(f),"Backup differs: "+f);
+            }
+            File.WriteAllLines(s.At("saves.before"),SaveList().ToArray());
+        }
+        static void RemoveHelper(){
+            if(!File.Exists(Helper))return;
+            Require(Process.GetProcessesByName(Outside.Game).Length==0,"ONI is still running. Run 'BenchRunner.exe cleanup' after it closes");
+            Require(Hash(Helper)==Hash(Staged),"The helper in the mod folder is not ours. Not removed");
+            File.Delete(Helper);
+        }
+        static void Restored(Session s,Chosen c){
+            RemoveHelper();Check(c);
+            foreach(string f in Directory.GetFiles(Installed))Require(Hash(f)==Hash(Path.Combine(s.At("backup"),Path.GetFileName(f))),"Not restored: "+f);
+            // ONI itself may rewrite mods.json. Report that, never overwrite it.
+            Console.WriteLine("mods.json "+(Hash(Path.Combine(Mods,"mods.json"))==Hash(Path.Combine(s.At("backup"),"mods.json"))?"unchanged":"CHANGED by ONI. Compare with the copy in "+s.At("backup")));
+            Require(File.ReadAllLines(s.At("saves.before")).SequenceEqual(SaveList()),"Something in ONI's save folders changed");
+            Require(Hash(c.Source)==c.Pin && Hash(s.Input)==c.Pin,"An input save changed");
+            Require(!File.Exists(s.Partial),"An unfinished save was left behind");
+            Console.WriteLine("RESTORED. Helper removed. Bridge, source save, session copy and ONI's save folders are unchanged.");
+        }
+
+        // ---- the run
+        static string Read(Session s,string name){
+            for(int i=0;;i++)try{return s.Read(name);}catch(IOException){if(i>=6)throw;Thread.Sleep(2<<i);}
+        }
+        static Dictionary<string,string> Get(Session s,string name){return Facts.Parse(Read(s,name));}
+        // An approval holds the session ID. For the order it also holds the place, so it cannot approve another one.
+        static bool Gate(Session s,string step,string more=""){
+            string f="allow-"+step;
+            return File.Exists(s.At(f)) && s.Fresh(f,30) && Read(s,f).Trim()==s.Id+more;
+        }
+        static double Number(string x){return Double.Parse(x,Session.Ci);}
+
+        static Process Agent(Session s,string file){
+            return Process.Start(new ProcessStartInfo("python",Outside.Agent(s,file)){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=At(@"..\agent")});
+        }
+
+        const double Patience=900;              // for a person to answer. The colony stays paused, and then the run ends by itself
+        const int Warmup=15;                    // game seconds at 1x before the run
+        const int Longest=600;                  // game seconds the bridge accepts in one advance
+        const double Overshoot=.75;             // most game time a wait may run past its target
+        enum Step {Load,Settle,Warm,Warming,Map,Ready,Playing,Final,Saving,Close}
+        static void Advance(Session s,int seconds,int speed){s.Send("advance "+seconds+" "+speed+" Standard");}
+        static bool Arrived(string[] a,double amount,int seconds){return a[1]=="Target reached" && amount>=seconds-.001 && amount<=seconds+Overshoot;}
+        static void Show(Dictionary<string,string> f,params string[] keys){
+            foreach(string k in keys)if(f.ContainsKey(k))Console.WriteLine("  "+k+" "+f[k]);
+        }
+        static string Cots(string list){        // "id:Bed:x,y:SandStone;..." to [{"x":1,"y":2}]
+            return "["+String.Join(",",list.Split(new[]{';'},StringSplitOptions.RemoveEmptyEntries).Select(c=>c.Split(':')).Where(c=>c[1]=="Bed")
+                .Select(c=>c[2].Split(',')).Select(c=>"{\"x\":"+c[0]+",\"y\":"+c[1]+"}").ToArray())+"]";
+        }
+        static int Count(string list){return Regex.Matches(list,":Bed:").Count;}
+        static void Log(Session s,string line){File.AppendAllText(s.At("calls.log"),DateTime.UtcNow.ToString("o")+"|"+line+Environment.NewLine);}
+
+        static void Attend(string kind,Chosen c){
+            Require(kind=="trial" || c.Rehearsal!=null,"INVALID this profile has no rehearsal script");
+            var no=Blockers(c);
+            Require(no.Count==0,"BLOCKED\n  "+String.Join("\n  ",no.ToArray()));
+            var s=Session.Create(c.Source);
+            File.WriteAllText(s.At("config.json"),c.Text);
+            Process game=null,agent=null;
+            var step=Step.Load;
+            bool review=false,helper=false,loading=false,submitted=false;
+            string prior="",hint="",still=null,ended=null,ask=null;
+            double deadline=Session.Now+150,last=0,since=0,mark=-1,left=c.Budget,asked=0;
+            int calls=0,ops=0,seconds=0;            // calls answered, orders sent to the helper, length of the running wait
+            bool ordered=false;                     // the current call has an order out
+            Console.WriteLine("Session "+s.Folder);
+            Action<string,string> answer=(text,detail)=>{
+                Log(s,(calls+1)+"|"+ask+"|"+text+"|clock="+still+"|left="+Session.F(left)+"|ms="+(int)((Session.Now-asked)*1000)+"|"+detail);
+                calls++;s.Publish("answer."+calls,text);ask=null;ordered=false;
+            };
+            try{
+                Require(Hash(s.Input)==c.Pin,"Copy differs");
+                Backup(s);
+                using(var w=new StreamWriter(new FileStream(Receipt,FileMode.CreateNew,FileAccess.Write)))w.WriteLine(s.Id);
+                s.Publish("mute","1");s.Publish("bench-run",s.Id);s.Publish("kind",kind);
+                File.Copy(Staged,Helper,false);helper=true;
+                Require(Hash(Helper)==Hash(Staged),"Helper copy differs");
+                s.Pulse();
+                using(Process.Start(Outside.Launch(s))){}
+                while(Session.Now<deadline){
+                    Thread.Sleep(step==Step.Playing?30:150);
+                    s.Pulse();
+                    Require(!File.Exists(StopFile) && (step==Step.Close || !s.Cancelled),"Stopped by the operator");
+                    if(File.Exists(s.At("host.error")))throw new Exception("Helper: "+Read(s,"host.error"));
+                    if(game==null){
+                        if(!File.Exists(s.At("attached")) || !File.Exists(s.At("host.id")))continue;
+                        int pid=Int32.Parse(Read(s,"attached").Trim());
+                        using(var w=new ManagementObject("Win32_Process.Handle='"+pid+"'")){
+                            w.Get();
+                            Require(Outside.Ours(s,w["ExecutablePath"] as string,w["CommandLine"] as string),"Wrong process");
+                        }
+                        game=Process.GetProcessById(pid);
+                        Require(Read(s,"host.id")==File.ReadAllText(At("expected.txt")),"Loaded DLLs are not the staged ones");
+                    }
+                    if(!File.Exists(s.At("status")))continue;
+                    var a=Runner.Parse(Read(s,"status"),game.Id);
+                    string phase=a[0];double now=Session.Now;
+                    if(phase!=prior || now-last>=10){Console.WriteLine(DateTime.UtcNow.ToString("o")+" "+phase+" "+a[1]+" game="+a[5]);last=now;prior=phase;}
+                    if(phase=="Closed"){Require(step==Step.Close || step==Step.Saving && File.Exists(s.Output),"Unexpected stop");break;}
+                    Require(!game.HasExited && phase!="Error" && phase!="Blocked","ONI stopped in "+phase+". "+a[1]);
+                    Require(phase!="Saving" || step==Step.Saving,"Unexpected save");
+                    bool advancing=step==Step.Warming || step==Step.Playing && seconds>0;
+                    if(phase=="Running")Require(advancing && s.Fresh("status",5),"Time ran without being asked, or the game fell silent");
+                    string wait=null;
+                    if(phase=="Ready" && step==Step.Load && !loading){
+                        if(Gate(s,"load")){s.Send("load");loading=true;deadline=now+190;}else wait="load";
+                    }else if(phase=="Review" && !review){
+                        if(Gate(s,"review")){s.Send("ack-mods");review=true;deadline=now+60;}else wait="review";
+                    }else if(phase=="Paused"){
+                        double t=Number(a[5]);
+                        Require(a[13]=="paused" && Number(a[14])==0 && a[7]==c.People.ToString(),"Not paused with "+c.People+" duplicants");
+                        if(advancing && t==mark)continue;      // the advance has not begun
+                        if(still==null)still=a[5];
+                        Require(a[5]==still,"Clock moved");
+                        // The helper's reading counts only at this clock, after the last order and with freshly counted stock.
+                        Dictionary<string,string> f=File.Exists(s.At("host.state"))?Get(s,"host.state"):null;
+                        bool sure=f!=null && f["why"]=="" && f["clock"]==a[5] && f["done"]==ops.ToString();
+                        if(f!=null)Require(!f["why"].StartsWith("missing"),"DEPENDENCY "+f["why"]);
+                        if(step==Step.Load){step=Step.Settle;since=now;deadline=now+60;}
+                        else if(step==Step.Settle && now-since>=5 && f!=null){step=Step.Warm;deadline=now+60;}
+                        else if(step==Step.Warm){
+                            if(Gate(s,"warm")){mark=t;still=null;Advance(s,Warmup,1);step=Step.Warming;deadline=now+60;}else wait="warm";
+                        }else if(step==Step.Warming){
+                            Require(Arrived(a,t-mark,Warmup),"Warm-up ended wrongly: "+a[1]);
+                            step=Step.Map;deadline=now+90;
+                        }else if(step==Step.Map){
+                            if(!sure)continue;
+                            if(ops==0){ops=1;s.Publish("op.1",s.Id+(c.Calls.Contains("get_map")?"|map|1|0":"|map|0|0"));continue;}
+                            Show(f,"clock","cost","free","total");Show(Get(s,"scout"),"space","dig","cot");
+                            s.Publish("first.state",Read(s,"host.state"));
+                            step=Step.Ready;deadline=now+60;
+                        }else if(step==Step.Ready){
+                            if(Gate(s,"run")){
+                                agent=Agent(s,kind=="trial"?"contestant.py":At(@"..\..\"+c.Rehearsal));
+                                step=Step.Playing;deadline=now+c.Wall+60;          // contestant.py enforces the limit itself
+                            }else wait="run";
+                        }else if(step==Step.Playing){
+                            if(ask==null){
+                                if(submitted || agent.HasExited){step=Step.Final;since=now;deadline=now+90;continue;}
+                                string next="call."+(calls+1);
+                                if(!File.Exists(s.At(next)))continue;
+                                ask=Read(s,next);asked=now;
+                            }
+                            var q=ask.Split('|');
+                            if(!c.Calls.Contains(q[0])){answer("Error","not a call of this profile");continue;}
+                            if(q[0]=="wait"){
+                                if(seconds==0){
+                                    int want=Int32.Parse(q[1]);
+                                    if(want<1 || want>left || want>Longest){answer("Error","outside the time left, or too long for one wait");continue;}
+                                    mark=t;still=null;seconds=want;Advance(s,want,c.Speed);
+                                }else{
+                                    double ran=t-mark;int want=seconds;seconds=0;left=Math.Max(0,left-ran);
+                                    if(!Arrived(a,ran,want)){ended="a wait ended early or late: "+a[1]+" after "+Session.F(ran);answer("Error",ended);submitted=true;s.Publish("ended",ended);}
+                                    else answer((Math.Floor(left*10)/10).ToString("0.0",Session.Ci),"ran="+Session.F(ran)+" over="+Session.F(ran-want));
+                                }
+                            }else if(q[0]=="submit"){submitted=true;ended="submitted";s.Publish("submitted","");answer("Submitted","");}
+                            else if(!sure){if(now-asked>40)throw new TimeoutException("The helper gave no reading: "+(f==null?"none":f["why"]));}
+                            else if(q[0]=="get_sandstone")answer(Number(f["free"]).ToString("0.#",Session.Ci),"total="+f["total"]);
+                            else if(q[0]=="get_cots")answer("{\"completed\":"+Cots(f["cots"])+",\"pending\":"+Cots(f["plans"])+"}","");
+                            else if(q[0]=="get_map"){
+                                if(!ordered){
+                                    if(!Regex.IsMatch(ask,@"\Aget_map\|-?[0-9]{1,8}\|-?[0-9]{1,8}\|([1-9]|[1-7][0-9]|80)\|([1-9]|[1-5][0-9]|60)\z")){
+                                        answer("Error","invalid map rectangle");continue;
+                                    }
+                                    ops++;ordered=true;s.Publish("op."+ops,s.Id+"|"+ask);
+                                }else if(File.Exists(s.At("op."+ops+".done"))){
+                                    var result=Get(s,"op."+ops+".done");
+                                    Require(result["clock.before"]==result["clock.after"],"Clock moved during map");
+                                    answer(result["ok"]=="yes"?"map."+ops:"Error",result["outcome"]);
+                                }
+                            }
+                            else if(!ordered){ops++;ordered=true;s.Publish("op."+ops,s.Id+"|"+(q[0]=="dig"?"dig":"build")+"|"+q[1]+"|"+q[2]);}
+                            else{
+                                var o=Get(s,"op."+ops+".done");
+                                answer(o["ok"]=="yes"?"Success":"Error",o["outcome"]+" / "+o["detail"]);
+                                Require(o["fault"]!="yes" && o["clock.before"]==o["clock.after"],"An order failed inside ONI: "+o["detail"]);
+                            }
+                        }else if(step==Step.Final && (agent.HasExited || now-since>30)){
+                            if(!sure)continue;
+                            if(ended==null)ended="the contestant process ended with "+agent.ExitCode+" without submit";
+                            string text="ended="+ended+"\ncompleted="+Count(f["cots"])+"\npending="+Count(f["plans"])+"\nsimulated="+Session.F(c.Budget-left)+"\ncalls="+calls+"\n"+Read(s,"host.state");
+                            s.Publish("final.state",text);Console.WriteLine("FINAL\n  "+text.TrimEnd().Replace("\n","\n  "));
+                            s.Send("save");step=Step.Saving;deadline=now+90;        // Bench-<id>.sav in the session folder, never in ONI's folders
+                        }
+                    }
+                    if(wait!=null && wait!=hint){Console.WriteLine("WAITING for 'allow-"+wait+"' in the session folder");hint=wait;deadline=now+Patience;}
+                }
+                Require(prior=="Closed","Timed out in "+step);
+            }catch(Exception e){
+                Console.WriteLine("STOPPED "+e.Message);
+                File.WriteAllText(s.At("run.error"),e.ToString());
+                throw;
+            }finally{
+                if(prior!="Closed" && !s.Cancelled)s.Publish("stop","stop");      // the contestant watches this file too
+                if(agent!=null && !agent.WaitForExit(30000))Console.WriteLine("The contestant process "+agent.Id+" is still running");
+                if(helper){
+                    bool gone=game!=null?game.WaitForExit(45000):Vanished();
+                    // Never kill ONI here. If it is still open the helper stays until "cleanup".
+                    Require(gone,"ONI is still open. Close it, then run 'BenchRunner.exe cleanup "+s.Id+"'");
+                    Restored(s,c);
+                }
+            }
+            Require(Read(s,"Player.log").Contains("Game.OnApplicationQuit()"),"ONI did not exit cleanly");
+            Console.WriteLine("Output "+s.Output+" SHA-256 "+Hash(s.Output));
+            if(agent.ExitCode!=0)Console.WriteLine("The "+kind+" script reported a problem, exit "+agent.ExitCode);
+        }
+        // Steam may still be starting ONI after a failed launch. Give it time to see the stop file and leave.
+        static bool Vanished(){
+            for(int i=0,quiet=0;i<300;i++){
+                quiet=Process.GetProcessesByName(Outside.Game).Length==0?quiet+1:0;
+                if(quiet>=100)return true;
+                Thread.Sleep(300);
+            }
+            return false;
+        }
+
+        public static int Main(string[] args){
+            try{
+                string mode=args.Length>0?args[0]:"";
+                if(mode=="cleanup" && args.Length==2){
+                    var old=new Session(args[1]);
+                    bool saved=File.Exists(old.At("config.json"));
+                    if(!saved)Console.WriteLine("This session has no config.json, so it is from before configs. Using the default save");
+                    Restored(old,saved?new Chosen(File.ReadAllText(old.At("config.json"))):Choose(new string[0]));return 0;
+                }
+                int fixedPart=mode=="attend"?2:1;
+                Require(mode=="check" || mode=="preflight" || mode=="attend" && args.Length>1 && (args[1]=="rehearse" || args[1]=="trial"),
+                    "Use check, preflight, attend rehearse or attend trial, each with optional --config <name> and --set key=value, or cleanup <session>");
+                Chosen c;
+                try{c=Choose(args.Skip(fixedPart).ToArray());}catch(InvalidOperationException e){Console.WriteLine(e.Message);return 2;}
+                Console.WriteLine(c.Line);
+                if(mode=="check"){Check(c);Console.WriteLine("Files match. ONI and Steam were not contacted.");return 0;}
+                if(mode=="preflight"){
+                    var no=Blockers(c);
+                    Console.WriteLine(no.Count==0?"CLEAR":"BLOCKED\n  "+String.Join("\n  ",no.ToArray()));
+                    return no.Count==0?0:2;
+                }
+                Attend(args[1],c);return 0;
+            }catch(Exception e){Console.WriteLine(e.ToString());return 1;}
+        }
+    }
+}

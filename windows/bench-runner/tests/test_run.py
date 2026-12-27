@@ -1,0 +1,145 @@
+"""The whole runner offline: real BenchRunner code, MCP server and driver, with a stand-in game, a stand-in Codex and a local fake model.
+
+ONI, Steam, any account and the user's Klei folder are not touched. Set ONI_BENCH_CODEX to a codex.exe to use the real program instead of
+fakecodex.py. It then runs with an empty Codex folder, without a sign-in, and still only talks to the local fake model.
+"""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+sys.path[:0] = [str(HERE.parent / 'agent'), str(HERE)]
+os.environ.setdefault('ONI_BENCH_CODEX', str(HERE / 'fakecodex.py'))
+os.environ['ONI_BENCH_SAVES'] = str(HERE / 'fixture/start/saves.json')        # a mock save, never saves.json
+import codex            # noqa: E402
+import config           # noqa: E402
+import contestant       # noqa: E402
+from localmodel import Model    # noqa: E402
+
+BRIDGE = ROOT / 'headless/v0.6/BenchHeadless'
+MODS = dict(version=1, mods=[dict(label=dict(distribution_platform=0, id='BenchHeadless', title='Bench Headless', version=1),
+                                  status=1, enabled=True, enabledForDlc=[''], crash_count=0, staticID='Duc.BenchHeadless')])
+
+
+def call(name, server='oni', **arguments):
+    return dict(type='function_call', name=name, namespace='mcp__' + server, arguments=json.dumps(arguments))
+
+
+SEARCH = dict(type='web_search_call', id='ws1', status='completed', action=dict(type='search', query='oxygen not included cot'))
+MOVES = dict(
+    trial=[[SEARCH, call('get_sandstone')], [call('dig', x=103, y=206), call('wait', seconds=30)], [call('build_cot', x=108, y=206)], [call('build_cot', x=108, y=206)],
+           [call('wait', seconds=299)], [call('wait', seconds=60)], [call('get_cots')], [call('submit')], [call('dig', x=101, y=206)]],
+    tokens=[[call('get_cots')]] * 200, shell=[[dict(type='function_call', name='exec_command', arguments='{"cmd":"dir"}')], [call('submit')]],
+    quits=[[dict(type='message', id='m', role='assistant', content=[dict(type='output_text', text='I am done.')])]],
+    dialog=[[call('wait', seconds=30)], [call('get_cots')]],
+    lab=[[call('look', 'lab')], [call('step', 'lab', seconds=30)], [call('step', 'lab', seconds=30)], [call('poke', 'lab')], [call('finish', 'lab')], [call('look', 'lab')]],
+    map=[[call('get_map', x=100, y=49, w=12, h=5, anchor='bottom_left')], [call('get_map', w=81, h=5)], [call('dig', x=103, y=206)],
+         [call('get_map', overlays=['priorities.orders'])], [call('get_map', x=100, y=60, w=80, h=60, anchor='center', overlays=['defaults', 'priorities', 'liquid', 'gas', 'rooms'])], [call('submit')]])
+
+
+def play_real(folder, moves):
+    """Never logs in: a throwaway Codex folder and a model on this computer. Everything else comes from the session's config.json."""
+    home = Path(tempfile.mkdtemp())
+    program, environment = codex.command(), dict(codex.clean_environment(), CODEX_HOME=str(home))
+    run = config.of_session(folder)
+    setup, limits, base = contestant.session_of(run)
+
+    def script(n, body):
+        return [dict(i, **({'id': f'c{n}{k}', 'call_id': f'c{n}{k}'} if i['type'] == 'function_call' else {})) for k, i in enumerate(moves[min(n, len(moves)) - 1])]
+    model = Model(script, 9000 if moves is MOVES['tokens'] else 0)
+    out = folder / 'codex'
+    out.mkdir()
+    raw = subprocess.run([*program, 'debug', 'models'], capture_output=True, encoding='utf-8', env=environment, stdin=subprocess.DEVNULL)
+    (out / 'catalog.json').write_text(json.dumps(codex.one_model_catalog(json.loads(raw.stdout), setup)), encoding='utf-8')
+    fake = {'model_provider': 'fake', 'model_providers.fake.name': 'fake', 'model_providers.fake.base_url': model.url,
+            'model_providers.fake.wire_api': 'responses', 'model_providers.fake.requires_openai_auth': False}
+    done = contestant.play(contestant.prompt(folder, run), setup, limits, base, program, out, folder, config.PROJECT / run['profile']['server'], (), environment, 'fake', fake)
+    contestant.record(folder, run, done)
+    model.close()
+    return done, model
+
+
+class RunTest(unittest.TestCase):
+    def setUp(self):
+        """A temporary Klei folder with the bridge, a user save and an approval."""
+        t = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(t.cleanup)
+        self.room = Path(t.name).resolve()
+        shutil.copytree(BRIDGE, self.room / 'klei/mods/Local/BenchHeadless')
+        (self.room / 'klei/mods/mods.json').write_text(json.dumps(MODS))
+        (self.room / 'klei/save_files').mkdir()
+        (self.room / 'klei/save_files/colony.sav').write_text('mine')
+        steam = self.room / 'klei/save_files/steam_autocloud.vdf'
+        steam.write_text('steam')
+        os.utime(steam, (1, 1))         # Steam rewrites it at launch.
+        (self.room / 'pilot').mkdir()
+        (self.room / 'pilot/start-approval.txt').write_text('Stand-in for the owner\nAPPROVED\n')
+
+    def attend(self, kind, scenario, *options):
+        (self.room / 'pilot/attempt.id').unlink(missing_ok=True)
+        env = dict(os.environ, RUN_REHEARSAL=str(self.room), RUN_STANDIN=str(HERE / 'standin.py'), RUN_SCENARIO=scenario)
+        p = subprocess.Popen([str(HERE.parent / 'game/Rehearsal.exe'), 'attend', kind, *options], cwd=self.room, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8')
+        guard = threading.Timer(110, p.kill)
+        guard.start()
+        lines, asked = [], []
+        for line in p.stdout:
+            lines.append(line)
+            if line.startswith('Session '):
+                self.folder = Path(line[8:].strip())
+            if line.startswith('WAITING'):
+                asked.append(line.split("'")[1])
+                (self.folder / asked[-1]).write_text(self.folder.name)
+        p.stdout.close()
+        p.wait()
+        guard.cancel()
+        self.text = ''.join(lines)
+        self.assertIn('RESTORED', self.text)
+        self.assertEqual(asked, ['allow-load', 'allow-warm', 'allow-run'])
+        self.answers = [line.split('|') for line in (self.folder / 'calls.log').read_text(encoding='utf-8-sig').splitlines()] if (self.folder / 'calls.log').exists() else []
+        summary = self.folder / 'codex/summary.json'
+        return json.loads(summary.read_text()) if summary.exists() else None
+
+    def test_rehearsal(self):
+        self.attend('rehearse', 'good')
+        log = (self.folder / 'scripted.log').read_text(encoding='utf-8')
+        self.assertNotIn('FAIL', log)
+        self.assertIn('ok    the cot was built', log)
+        self.assertIn('completed=1', self.text)
+
+    def test_trial(self):
+        done = self.attend('trial', 'trial')
+        self.assertIsNone(done['stopped'], done['stopped'])
+        self.assertTrue(done['submitted'])
+        said = [(c['tool'], c['result'][0]) for c in done['toolCalls']]
+        self.assertEqual(said, [('get_sandstone', '820'), ('dig', 'Success'), ('wait', '269.9'), ('build_cot', 'Success'), ('build_cot', 'Error'), ('wait', 'Error'),
+                                ('wait', '209.9'), ('get_cots', '{"completed":[{"x":108,"y":206}],"pending":[]}'), ('submit', 'Submitted')])
+        self.assertEqual(done['webSearches'][0]['query'], 'oxygen not included cot')
+        used = done['usage']['cumulative']
+        self.assertEqual(used['totalTokens'], used['inputTokens'] + used['outputTokens'])
+        first = json.loads((self.folder / 'model.json').read_text())[0]
+        names = sorted(t.get('name') or t['type'] for t in first['tools'])
+        self.assertIn('web_search', names)
+        self.assertEqual([t for t in first['tools'] if t['type'] == 'web_search'][0]['external_web_access'], True)
+        for private in json.dumps(str(Path.home()))[1:-1], self.folder.name, 'BenchRunnerLogs', 'scout', '820':
+            self.assertNotIn(private, json.dumps(first))
+        self.assertIn('ended=submitted', self.text)
+
+    def test_limits_and_early_ends(self):
+        for scenario, code in ('tokens', 'token_limit'), ('dialog', 'game_lost'), ('quits', None), ('shell', None):
+            with self.subTest(scenario):
+                done = self.attend('trial', scenario)
+                self.assertEqual((done['stopped'] or {}).get('code'), code, done['stopped'])
+                self.assertIn('FINAL', self.text)
+                self.assertTrue(list(self.folder.glob('Bench-*.sav')))
+                self.assertEqual(done['submitted'], scenario == 'shell')
+
+
+if __name__ == '__main__':
+    unittest.main()

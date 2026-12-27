@@ -1,0 +1,437 @@
+# get_map: the contract of the profile map-v1
+
+The agreed behavior that `agent/map_server.py`, `agent/map_boards.py` and `game/MapReader.cs` implement. Taken from a longer design record: planning notes and
+other tools are left out. The "check" paragraphs are the expected behavior, and `tests/test_map.py` covers many of them offline. Nothing here has been checked against a
+running game yet. Not implemented: the `world` parameter. `get_status`, `inspect` and `find` are other planned tools that do not exist.
+
+## Visibility across all agent-facing MCP tools
+
+Use the game's player-visible state for every observation, query and action response. Previously revealed areas remain available as allowed by native visibility, even outside the current viewport. Exclude hidden objects and cells before computing totals, counts, search results, legends, room boundaries or network connections. Never expose hidden identities, measurements or diagnostics through structured data, events, validation errors or individual batch results.
+
+Check each tool against two states with identical player-visible information and different contents behind fog. For example, a hidden resource must not change `find` results or `get_resources` totals. Neither `inspect` nor a placement response may reveal what occupies an unrevealed cell.
+
+## Shared record format across MCP tools
+
+For collections of records with the same fields, return one `fields` array of column names and a `rows` array of value arrays. Each row has exactly one value per field in header order. Each table carries its own header. Map grids keep their raw character rows.
+
+**Empty tables.** Omit an entire table, including its key and header, when it has zero rows. In a successful response, an absent table defined for the requested data means zero matching player-visible records. This says nothing about unrequested data. Return errors explicitly.
+
+**Measurement precision across tools.** Match the precision ONI shows the player for the corresponding reading wherever available. Use the displayed value before converting to the field’s agreed unit. For example, a displayed mass of 250 g becomes `0.25` in a `kg` field. Never expose extra simulation digits. When ONI displays a total, use its displayed precision. Keep IDs, coordinates and exact item counts as integers.
+
+**Fixed columns (provisional).** For each nonempty table, keep its defined fields in the same order across responses. Use JSON `null` for inapplicable values, even when every row has `null` in that column. Preserve valid values such as `0` and `false`. For example, a Debris table containing only sandstone still includes `count` and `kcal`, both with `null` values.
+
+This example shows building identities and rectangular footprints.
+
+```json
+{
+  "fields": ["id", "type", "x", "y", "w", "h"],
+  "rows": [
+    [12, "Cot", 100, 50, 2, 2],
+    [13, "Cot", 102, 50, 2, 2]
+  ]
+}
+```
+
+## Persistent numeric IDs across MCP tools
+
+Use one run-wide numeric ID space for individual buildings, plants, duplicants, critters and orders. Keep the same ID for the same individual across calls, viewport changes and tools such as `get_map` and `inspect`. Never reassign a retired ID to another object or order during the run. An ID alone grants no visibility.
+
+**Benchmark ID mapping.** Assign short sequential integers when the agent first observes an individual object or order through any tool. Apply visibility and request filters before allocation. Hidden objects and unreturned records consume no IDs. Keep native instance IDs internal. Preserve the mapping when an object leaves the viewport and returns. Track each order separately from its target so a canceled and reissued order receives a fresh ID.
+
+**Construction completion.** The order keeps its ID through completion. The finished building receives a new ID when first observed. The player-visible completion event links both IDs. If the event is the first observation of the building, use the ID assigned there in subsequent map and inspection results. If the map shows the building first, use that same ID in the event. For a tile replacement, the original tile, replacement order and finished tile all have distinct IDs.
+
+**Completion check.** For order `42` resulting in cot `57`, verify the event links `42` to `57` and subsequent observations of that cot use `57`. Repeat with the map and event requested in the opposite order. Check that canceling construction produces no finished building ID.
+
+## Materials dictionary
+
+Use [materials.csv](materials.csv) for the manually assigned, case-sensitive legend. Select the column for the requested filter. Each nonempty entry maps one character to an element ID within that column. A blank means no assignment there. Use IDs for lookups and localized names for display. Never regenerate letters from initials, the viewport, order of discovery or colony seed. Return only the legend entries needed by player-visible results. The full CSV is builder reference data.
+
+One `get_map` call can request multiple material categories. Return one synchronized board and legend per requested category. Show a visible element on every requested board it qualifies for. For example, requesting Metal and Gas adds two boards. Copper Gas appears at the same coordinates on both.
+
+**Material collisions.** Apply each filter independently. If two or more visible sources match that filter in one cell, show `*` and return the coordinates plus each matching source's kind and material ID. This includes sources with the same material. For example, a building made of Copper Ore and loose Copper Ore at its location produce `*` on Metal, with separate building and debris entries for `Cuprite`. The Debris board still shows `1` for that single loose item type. With only one matching source, use its normal filter symbol.
+
+**Unassigned materials.** If a single visible source matches a requested material filter and has no symbol assigned in that column, show `@` and return its coordinates, source kind and exact material ID in structured data. This covers new elements and newly matching categories. Keep `*` for multiple matching sources and include every identity, even when some have no assigned symbol. A material that fails the filter never triggers `@`.
+
+The default terrain digits and fluids shortcuts stay unchanged. Each category distinguishes individual elements, including the phases of a metal. Each filter has its own alphabet of 62 letters and digits. Reserve punctuation for board markers.
+
+| Native selection | Selector | Qualifying game tags (any) | Symbols used | Free |
+|---|---|---|---:|---:|
+| Metal | `materials.metal` | Metal, RefinedMetal | 54 | 8 |
+| Mineral | `materials.mineral` | BuildableRaw, BuildableProcessed | 17 | 45 |
+| Filtration Medium | `materials.filtration_medium` | Filter | 2 | 60 |
+| Consumable Ore | `materials.consumable_ore` | ConsumableOre, Sublimating | 12 | 50 |
+| Organic | `materials.organic` | Organics | 14 | 48 |
+| Cultivable Soil | `materials.cultivable_soil` | Farmable, Agriculture | 4 | 58 |
+| Liquefiable | `materials.liquefiable` | Liquifiable | 21 | 41 |
+| Gas | `materials.gas` | Breathable, Unbreathable | 29 | 33 |
+| Liquid | `materials.liquid` | Liquid | 50 | 12 |
+| Miscellaneous | `materials.miscellaneous` | Other | 7 | 55 |
+
+For example, in Metal, `C` is Copper Ore (Cuprite), `B` is Cobalt Ore (Cobaltite), `c` is Copper, `O` is Molten Copper and `1` is Copper Gas. In Mineral, `C` is Ceramic. Copper Gas also has a Gas entry, while Molten Copper has a Liquid entry. Multiple filters can match the same element. Never treat the material letter alone as a global identifier.
+
+**Exclude `All` from the MCP materials overlay.** The default Structures and Fluids boards already provide an overview. Keep the ten individual filters above for detail. Their 210 assignments cover 182 distinct elements, which exceeds the 62 symbols available on a single board.
+
+### Source
+
+The table lists element IDs, English names, states and DLC gates of the installed game (Steam build 27244950), and the letters assigned for this project. No game file is copied. `shared` means no DLC gate. 212 rows: 182 with letters, 11 enabled without a matching filter, 16 disabled and 3 special entries. A letter does not mean that an element can appear in a given save.
+
+On Structures, `8` is a solid of the native Miscellaneous filter and `9` a solid that matches none of the eight solid categories, such as Glass, Plastic and Neutronium.
+
+## Map contract agreed so far
+
+Agent output is structured and scriptable. The human dashboard displays square cells centered independently to avoid font fallback shifting columns. One Unicode board character per cell. Use the same world, bounds, coordinate rulers and orientation across all boards with a legend per board. Preserve accurate footprints within the visible area. `?` always means unrevealed. `.` means empty or inapplicable on that board. Clip information to what a player can see, including legends, identities, aggregates and diagnostics. Never infer the other side of fog from internal connectivity.
+
+**Response layout.** Start with the shared viewport metadata once. Follow it with one section per selected board in first-occurrence order after group expansion and deduplication. Each section contains the board name, grid with rulers, its own legend and any associated record tables, in that order. Keep each table’s `fields` and `rows` together within its board. For example, Structures groups the building and plant tables with its grid and legend. Rooms ends after its legend.
+
+**Spatial record order.** Within each board’s coordinate-based tables, sort rows by descending Y, then ascending X, then ascending numeric benchmark ID for ties. For a multi-tile object, sort by the first visible occupied cell encountered while reading the board. Keep the full footprint coordinates in the record. For grouped debris sharing a cell, use the item type ID to break ties because these totals have no individual object ID.
+
+**Board format.** Return raw character rows for every board, including repeated cells and identical rows. A viewport of width `w` and height `h` yields `h` rows of `w` characters each, excluding rulers. Omit run-length encoding and the `compression` parameter. Keep the compact structured records described below. Revisit board compression after measuring token usage.
+
+**Legends.** For every default board and overlay, include exactly one legend entry per distinct symbol in that board's final cell grid. Exclude titles, rulers and symbols found only on other boards. Keep symbol meanings stable across calls. Include markers such as `?`, `~`, `.` and `*` only where they occur. A board entirely outside the world has just one legend entry, `~`.
+
+**Coordinates.** The game grid starts at (0, 0) in the bottom left. X increases to the right and Y increases upward. Render the highest Y first and the lowest X first. With the `center` anchor, use `left = x - floor(w / 2)` and `bottom = y - floor(h / 2)`. With `bottom_left`, use `left = x` and `bottom = y`. The inclusive upper bounds are `right = left + w - 1` and `top = bottom + h - 1`. Zero-based column and row indices (excluding rulers) map to `(left + column, top - row)`.
+
+**Rulers.** Repeat the X ruler above every board. Label both endpoints and each intervening multiple of 10. Start the left and intermediate labels at their columns and end the right label at the last column. Skip intermediate labels that would crowd an endpoint. If the endpoints themselves cannot fit with a space between them, use a compact range above the grid, such as `100–102`. Show a single coordinate for a one-column view. Right-align every full Y label so all rows start in the same column.
+
+**Ruler token comparison.** For x = 60–139, the stacked X ruler used 77 tokens per board. A single line with both endpoints and ten-tile labels used 28, and endpoints alone used 7. Measured with tiktoken 0.14.0 and `o200k_base` on plain text headers with four leading spaces and a newline per line. Coordinate accuracy and full serialized response costs remain untested.
+
+**Viewport clipping.** In this contract, “visible” means both revealed and in view. Every board stays exactly the requested width and height. A building, plant or construction order with at least one visible occupied tile has its full footprint in the structured record, even across fog or a viewport edge. This exception covers only the footprint. Utility connections, bridge endpoints and room cells remain limited to visible cells.
+
+**Native totals.** Where a board includes totals, such as a circuit’s current load, use only values the game shows to the player. Never reconstruct a total from hidden data or use it to expose off-screen geometry. The Rooms board omits totals.
+
+**Persistent viewports.** Start each run on the starting world with an 80 × 60 viewport centered on the Printing Pod. Initialize `anchor` to `center`. Save the last successful `x`, `y`, `w`, `h` and `anchor` independently for each world. Each call changes only the supplied viewport parameters. The most recently selected world remains active when `world` is omitted. Switching back restores that world's saved values unless the request changes it. Every board in an overlay uses the same rectangle as the default boards, whether the overlays are requested together or in separate calls. Revisit a default covering the full revealed area if the benchmark charges for compute.
+
+**World access.** Check player viewability before returning any map data, including out-of-bounds padding. Return the same “World unavailable” error for an unknown world or one the player cannot yet view. Reveal no information about its existence, dimensions or contents. A failed request leaves the active world and all saved viewports unchanged.
+
+**Viewport parameters.** Treat `x`, `y` as one optional pair and `w`, `h` as another. Accept either complete pair, both pairs or neither. Supplying coordinates alone preserves the selected world's saved dimensions. Reject any incomplete pair with an error identifying the missing parameter, even if the other pair is complete. Preserve the active world and all saved views on failure.
+
+**Anchor and resizing.** Accept `anchor` independently of both pairs. Changing only the anchor reinterprets the saved numeric `x`, `y` without converting them. Derive the rectangle after applying all supplied parameters. Resizing alone keeps the saved point fixed at the center or bottom-left corner according to the saved anchor. Omitting `anchor` retains it even when a new coordinate pair is supplied.
+
+**Viewport limit.** For now, cap width at 80 tiles and height at 60 tiles independently, regardless of board selection. Smaller views persist normally. Revisit this limit when compute charging is settled.
+
+**Board count.** Allow any combination of supported boards in one request, including all of them at 80 × 60. Apply no additional cap on board count or total cells across boards. The benchmark currently charges for tokens, so the agent manages the cost of large responses through board selection and viewport size.
+
+**Strict validation (current rule).** Reject the entire request if any input is invalid. An empty `overlays` array, an unknown selector anywhere in the list, a width above 80 or a height above 60 each trigger an explanatory error. Return no partial boards, never clamp dimensions and leave the active world and all saved viewports unchanged. A rectangle extending beyond the world is valid.
+
+**Viewport metadata.** Every successful `get_map` response reports the selected world's effective saved settings once for all boards, including inherited values. The viewport fields are exactly `x`, `y`, `w`, `h` and `anchor`. For example, `{"x":100,"y":100,"w":80,"h":60,"anchor":"center"}` corresponds to ruler ranges x = 60–139 and y = 70–129. Omit derived bounds from the metadata.
+
+**World boundaries.** Omit world size and coordinate limits from `get_map`. Preserve the requested rectangle on every board. Mark cells outside the world with `~` and unrevealed cells inside it with `?`. Neither contributes objects or measurements to the structured results.
+
+An otherwise valid request succeeds even when the entire rectangle is outside the world. Return full rows of `~` for every selected board and remember that viewport as usual. Do not shift, crop or reject the view because of its location.
+
+**Overlay availability.** The agent-facing description, input schema and examples list only selectors implemented and available in the current run. Enforce the same set at dispatch, including direct requests for individual boards. An unsupported selector anywhere in a request returns an explicit error naming that selector, no boards and no viewport or world change.
+
+**Wording of the `get_map` tool description.** `map_server.py` leaves out what a run does not have.
+
+When Power load is available, explain that the game may show load for the whole circuit.
+
+> You start each run with an 80 × 60 view centered on the Printing Pod. You can request smaller views. The maximum width is 80 tiles and the maximum height is 60 tiles. Use `world` to switch to a viewable world, or omit it to stay on the current world. Each world remembers its own coordinates, dimensions and anchor. Calling `get_map()` or requesting overlays without changing the viewport reuses that world's saved rectangle. Selecting an unavailable world returns an error and keeps your current view.
+>
+> Supply `x` and `y` together to move, `w` and `h` together to resize, or both pairs to do both. Omitted viewport settings keep their previous values. The initial anchor is `"center"`. Set `"anchor":"bottom_left"` to use the saved or supplied coordinates as the lower-left corner. The anchor stays in effect until you change it.
+>
+> For example, if your view is centered on (100, 100), `get_map({"anchor":"bottom_left"})` moves the lower-left corner to (100, 100). Then `get_map({"w":20,"h":20})` keeps that corner and shows x = 100–119 and y = 100–119.
+>
+> Each successful call returns the current `x`, `y`, `w`, `h` and `anchor` once for all boards. Every board labels both X endpoints, intervening multiples of 10 where space permits, and every Y row. X increases rightward and Y increases upward. The first row has the highest Y. An 80 × 60 view centered at (100, 100) covers x = 60–139 and y = 70–129 inclusive.
+>
+> Use `get_status` for world size and coordinate limits. Outside the world, cells show `~`. Inside the world, unrevealed cells show `?`. A view entirely outside the world returns only `~` cells and becomes your current viewport.
+>
+> Seeing one occupied tile of a building, plant or construction order gives you its full bottom-left coordinates and dimensions, even if the footprint extends outside the viewport or into fog. A plant’s tip is enough even if its root is out of view. Boards keep the requested dimensions and unrevealed cells still show `?`. The Rooms overlay shows only room types and their legend. Use `inspect` on a tile for room details.
+>
+> Omit `overlays` to receive the five default boards. If you supply `overlays`, you receive only the boards and groups listed for that call. Request any combination of `"structures"`, `"fluids"`, `"entities"`, `"orders"` and `"debris"` individually or alongside other overlays. Use `"defaults"` as shorthand for all five.
+>
+> Every requested board includes its grid and legend. If a record table for that board is absent, there are no matching visible records. Nonempty tables keep a fixed column order and use `null` for inapplicable values. Spatial records follow the grid from top to bottom and left to right, with ties ordered by ID.
+>
+> If supplied, `overlays` must contain at least one selector and every selector must be valid. You can request all supported boards in one call. Repeated selectors and overlapping groups are allowed. Each board appears once, in order of first occurrence after expanding groups. Invalid requests return an error without any boards or changes to your saved views.
+>
+> Use `inspect` for detailed measurements at one tile or an explicit list of tiles.
+>
+> Use a group name such as `"priorities"` for all its boards or a dotted name such as `"priorities.orders"` for one board. You can mix individual boards and groups in the same request. Only `materials` requires a dotted category, such as `"materials.metal"`.
+
+**Board selection.** Use the `overlays` array alone to select boards. There is no separate boolean flag. The active world and saved viewports persist across calls. Overlay choices apply to one call. Return the legends and structured data associated with the selected boards.
+
+**Deduplication.** Validate the entire request, then expand selectors from left to right using the group order below. Keep the first occurrence of each individual board selector. Return its grid, legend and associated records once.
+
+**Detailed measurements.** `get_map` has no `include` parameter or data-only mode. Keep each selected board’s agreed records, including identities, collisions, debris totals and utility data. Use `inspect` for additional readings at selected tiles.
+
+Use the ten selectors in the materials dictionary directly in `overlays`. There is no separate `material_categories` parameter. Reject bare `"materials"` with an error explaining that a category is required and giving an example such as `"materials.metal"`. Reject `"materials.all"` as well.
+
+The following groups and successful request examples assume all referenced selectors are available.
+
+| Group | Equivalent individual selectors |
+|---|---|
+| `defaults` | `structures`, `fluids`, `entities`, `orders`, `debris` |
+| `power` | `power.wires`, `power.orders`, `power.load` |
+| `liquid` | `liquid.pipes`, `liquid.orders`, `liquid.contents` |
+| `gas` | `gas.pipes`, `gas.orders`, `gas.contents` |
+| `conveyor` | `conveyor.rails`, `conveyor.orders`, `conveyor.contents` |
+| `automation` | `automation.wires`, `automation.orders`, `automation.signals` |
+| `germs` | `germs.types`, `germs.density` |
+| `priorities` | `priorities.buildings`, `priorities.orders` |
+
+| Request | Boards returned |
+|---|---|
+| `{}` or `{"overlays":["defaults"]}` | Structures, Fluids, Entities, Orders and Debris (5) |
+| `{"overlays":["entities"]}` | Entities alone (1) |
+| `{"overlays":["structures","orders"]}` | Structures and Orders (2) |
+| `{"overlays":["fluids","oxygen"]}` | Fluids and Oxygen (2) |
+| `{"overlays":["temperature"]}` | Temperature alone (1) |
+| `{"overlays":["temperature","power"]}` | Temperature and all three Power boards (4) |
+| `{"overlays":["power.load"]}` | Power load alone (1) |
+| `{"overlays":["liquid.contents","gas.contents"]}` | Liquid and gas pipe contents (2) |
+| `{"overlays":["structures","materials.metal","materials.mineral"]}` | Structures, Metal and Mineral (3) |
+| `{"overlays":["defaults","temperature"]}` | The five defaults and Temperature (6) |
+| `{"overlays":["defaults","structures","power","power.load"]}` | The five defaults followed by Power wires, orders and load (8) |
+| `{"overlays":["power.load","power","power.load"]}` | Power load, wires and orders (3) |
+
+**Layout check.** In a view containing a visible building, plant and duplicant, request `{"overlays":["structures","rooms","entities","structures"]}`. Verify one viewport header followed by Structures, Rooms and Entities. Check that the building and plant tables appear before Rooms, that Rooms ends after its legend, and that the duplicant record appears with Entities.
+
+**Ordering check.** Given entity IDs 12 and 3 at (8, 10), ID 25 at (5, 10) and ID 1 at (4, 9), expect the order `[25, 3, 12, 1]`. For a cot spanning x = 7–8 and y = 9–10 with only column 8 in view and revealed, sort at (8, 10) and still report the bottom-left coordinate (7, 9).
+
+**Empty table check.** Request Structures and Entities in a view containing a building and no visible plants, duplicants or critters. Verify both grids and legends remain. Structures includes its building table and omits the plant table. Entities ends after its legend. Repeat with a plant behind fog and verify the result is unchanged.
+
+**Availability check.** In a build with Priorities available and Power unfinished, verify that the published description, schema and examples omit Power. Directly submit `{"overlays":["power.load"]}` and `{"overlays":["priorities","power"]}`. Verify both fail explicitly, leave all saved views unchanged and return no partial data. Confirm `{"overlays":["priorities"]}` still returns both priority boards.
+
+**Validation check.** From a saved 10 × 10 view, try `{"x":20,"y":20,"overlays":["priorities","unknown"]}`, `{"overlays":[]}`, `{"w":81,"h":10}` and `{"w":10,"h":61}` separately. Each should return only an explanatory error. After each failure, verify that `get_map()` still returns the five defaults for the original rectangle and world.
+
+**Pair check.** From a saved 10 × 10 view with `center` active, `{"x":150,"y":100}` moves the center to (150, 100). Then `{"w":40,"h":30}` keeps that center. Reject `{"x":150}`, `{"y":100}`, `{"w":40}`, `{"h":30}`, `{"x":20,"y":20,"w":5}` and `{"x":20,"w":5,"h":5}` individually. The 40 × 30 view must survive each failure.
+
+**Anchor check.** Start at 80 × 60 centered on (100, 100). Call `get_map({"anchor":"bottom_left"})` and verify x = 100–179 and y = 100–159. Repeat with `get_map()` and verify identical bounds. Then `get_map({"w":40,"h":30})` selects x = 100–139 and y = 100–129. Switch to `{"anchor":"center"}` and verify x = 80–119 and y = 85–114. A rejected `{"anchor":"bottom_left","w":40}` must leave the center anchor and all saved values unchanged.
+
+**Resize check.** Start at 80 × 60 centered on (100, 100). Call `get_map({"w":20,"h":20})` and verify x = 90–109 and y = 90–109 inclusive. Request an overlay without viewport arguments and verify the same bounds. Resize to 9 × 9 and back to 80 × 60 without coordinates. Verify that the original bounds return without drift.
+
+**Alignment check.** Select `{"x":100,"y":50,"w":10,"h":10,"anchor":"bottom_left"}`, spanning x = 100–109 and y = 50–59 inclusive. Request Oxygen, Temperature and Priorities in three successive calls without viewport arguments, then call `get_map()`. Every returned board, including both Priorities boards, must retain those exact bounds, dimensions and cell positions. Repeat with all three overlays in one call. Repeat with Power in place of Priorities once Power is available.
+
+**Boundary check.** In a sample world spanning x = 10–109 and y = 20–69, verify that `get_status` reports those limits and a size of 100 × 50 tiles. A 4 × 2 view anchored at the bottom left at (8, 20) has two leading `~` cells per row. If the remaining cells are unrevealed, both rows read `~~??`. At (110, 20) both rows read `~~~~`. Request a different overlay without coordinates and verify the same all-padded view. Both all-padded responses must report `{"x":110,"y":20,"w":4,"h":2,"anchor":"bottom_left"}` once, with no derived bounds or world dimensions.
+
+**World switch check.** Set a 10 × 10 view with `bottom_left` on one world and a 30 × 20 view with `center` on another. Switch back with only `world` and verify the first rectangle and anchor. Request an unviewable world and an unknown world. Verify identical errors with no boards. A subsequent overlay-only call must still use the first rectangle. Switch to the second world and verify its saved rectangle and anchor also survived.
+
+Example for `["structures","orders"]` with a tile at (101, 98) being replaced by an insulated tile.
+
+```text
+Structures
+    100       110    119
+101 ....................
+100 ....................
+ 99 ....................
+ 98 .TTTTTT.............
+
+Orders
+    100       110    119
+101 ....................
+100 ....................
+ 99 ....................
+ 98 .i..................
+```
+
+### Worked First Night example
+
+Illustrative snapshot only. Each grid line includes the coordinate labels for reading. The ruler and row labels are outside the 12 cell columns.
+
+Request `get_map({"x":100,"y":49,"w":12,"h":5,"anchor":"bottom_left"})`. Omitting `overlays` selects all five defaults.
+
+```json
+{
+  "viewport":{"x":100,"y":49,"w":12,"h":5,"anchor":"bottom_left"},
+  "boards":[
+    {
+      "name":"structures",
+      "grid":[
+        "   100      111",
+        "53 ..........??",
+        "52 ...........?",
+        "51 .m.FF.......",
+        "50 .m.FF.......",
+        "49 222222222T22"
+      ],
+      "legend":{".":"empty","?":"fog","m":"Mealwood","F":"furniture","2":"mineral","T":"tile"},
+      "buildings":{
+        "fields":["id","type","x","y","w","h"],
+        "rows":[[12,"Cot",103,50,2,2],[8,"Tile",109,49,1,1]]
+      },
+      "plants":{
+        "fields":["id","species","x","y","w","h","wild"],
+        "rows":[[9,"Mealwood",101,50,1,2,true]]
+      }
+    },
+    {
+      "name":"fluids",
+      "grid":[
+        "   100      111",
+        "53 oooooooooo??",
+        "52 ooooooooooo?",
+        "51 oooooooooooo",
+        "50 oooooooooocc",
+        "49 ............"
+      ],
+      "legend":{"o":"oxygen","c":"carbon dioxide",".":"solid","?":"fog"}
+    },
+    {
+      "name":"entities",
+      "grid":[
+        "   100      111",
+        "53 ..........??",
+        "52 ...........?",
+        "51 ............",
+        "50 ..*......DH.",
+        "49 ............"
+      ],
+      "legend":{"*":"multiple entities","D":"duplicant","H":"Hatch",".":"empty","?":"fog"},
+      "entities":{
+        "fields":["id","type","name","x","y"],
+        "rows":[
+          [1,"Duplicant","Ada",102,50],
+          [3,"Duplicant","Ren",102,50],
+          [2,"Duplicant","Bo",109,50],
+          [10,"Hatch",null,110,50]
+        ]
+      }
+    },
+    {
+      "name":"orders",
+      "grid":[
+        "   100      111",
+        "53 ..........??",
+        "52 ...........?",
+        "51 .....ffff...",
+        "50 .....ffff...",
+        "49 .........i.."
+      ],
+      "legend":{"f":"planned furniture","i":"planned insulated tile",".":"no order","?":"fog"},
+      "orders":{
+        "fields":["id","action","target","x","y","w","h","priority"],
+        "rows":[
+          [13,"build","Cot",105,50,2,2,5],
+          [14,"build","Cot",107,50,2,2,5],
+          [15,"build","InsulatedTile",109,49,1,1,7]
+        ]
+      }
+    },
+    {
+      "name":"debris",
+      "grid":[
+        "   100      111",
+        "53 ..........??",
+        "52 ...........?",
+        "51 ............",
+        "50 ..2......*..",
+        "49 ............"
+      ],
+      "legend":{"2":"mineral","*":"multiple item types",".":"empty","?":"fog"},
+      "debris":{
+        "fields":["x","y","type","kg","count","kcal"],
+        "rows":[
+          [102,50,"Sandstone",400,null,null],
+          [109,50,"Copper Ore",50,null,null],
+          [109,50,"Sandstone",200,null,null]
+        ]
+      }
+    }
+  ]
+}
+```
+
+The four adjacent `f` cells in each of two rows represent two separate cot orders. At (109, 49), the existing tile stays on Structures while its replacement appears on Orders. At (102, 50), two duplicants share a cell with loose sandstone.
+
+### Structures
+
+Uppercase buildings, lowercase plants, digits for natural solids. Include compressed building identities and full footprints for visible buildings. Compression must retain individual IDs, including adjacent identical tiles. Include each visible plant’s ID, species, wild or domesticated state and full footprint. No separate default plant board.
+
+**Terrain category precedence.** On Structures, use the lowest matching category digit from `1` through `8`. Use `9` only when none match. Each requested Materials overlay independently shows every matching material.
+
+**Dictionary example.** Corallium qualifies as both Mineral (`2`) and Organic (`5`). Its cell shows `2` on Structures, `K` on `materials.mineral` and `C` on `materials.organic`. [Klei lists Corallium as a shared element](https://kleiforums.com/game-updates/oni-alpha/736649-r2750) introduced with The Aquatic Planet Pack. Its [natural source is the Reef biome](https://oxygennotincluded.wiki.gg/wiki/Corallium). Keep the symbol reservations without assuming it spawns in base game or Spaced Out! saves.
+
+**Building, plant and construction footprints.** When at least one occupied tile is revealed inside the viewport, return the object's ID, type and a single rectangle. Use the full footprint in its placed orientation, with bottom-left world coordinates `x`, `y` and dimensions `w`, `h` in tiles. Keep this rectangle unchanged as the viewport moves or resizes. Omit the record if no occupied tile is visible.
+
+**Plant tip check.** A plant occupies `[100, 50, 1, 3]`. In a viewport with x = 99–101 and y = 52–54, only the tip at (100, 52) is in view. If revealed, draw that one plant cell on Structures and return the full rectangle with the plant’s ID, species and wild or domesticated state. If the tip is fogged or the view moves up one row, omit the plant record.
+
+**Fog check.** For the first cot in the example, reveal only (101, 51) in a view containing the whole cot. The footprint remains `[100, 50, 2, 2]`. The other three cells still show `?` on every board. Do not reveal their contents, measurements or utility connections. Repeat for a planned cot. Hide the last visible tile and verify that the corresponding record disappears.
+
+**Edge check.** An 80 × 60 viewport covering x = 60–139 and y = 20–79 shows only the left column of a fully revealed cot at (139, 50). Return `[12, "Cot", 139, 50, 2, 2]`. Pan to x = 140–219 and verify that only the right column appears and the same record still reports x = 139. At x = 141–220 omit the cot entirely. Each board keeps 60 rows of 80 cells in all three views. Repeat for a construction order.
+
+| Symbols | Meanings in order |
+|---|---|
+| T I A M G L D | standard tile, insulated tile, airflow tile, mesh tile, glass tile, ladder, door |
+| S B O P F K W V | storage, other base, oxygen, power, furniture, food, plumbing, ventilation |
+| R H E N U C J X Z | refinement, HVAC, medicine, stations, utilities, automation, shipping, rocketry, uncategorized |
+| Q Y | reserved |
+| 1 2 3 4 5 6 | metal, mineral, filtration medium, consumable ore, organic, cultivable soil |
+| 7 8 9 | liquefiable, miscellaneous, uncategorized solids |
+| 0 | reserved |
+| a b c d e f | Arbor Tree, Bristle Blossom, Swamp Chard, Dusk Cap, decorative group, Oxyfern |
+| g h i j k l | Grubfruit Plant, Hexalent, Pincha Pepper, Bog Bucket, Buried Muckroot, Balm Lily |
+| m n o p r s | Mealwood, Nosh Sprout, Buddy Bud, Spindly Grubfruit Plant, Thimble Reed, Sleet Wheat |
+| t u v w y z | Saturn Critter Trap, Gas Grass, Dasha Saltvine, Wheezewort, Waterweed, Sporechid |
+| q x | reserved |
+
+The decorative group combines Bluff Briar, Mirth Leaf, Jumping Joya, Bliss Burst, Mellow Mallow and Tranquil Toes. Keep Buddy Bud and Sporechid distinct. The plant scope is base game plus Spaced Out. Use `inspect` for exact terrain material, mass and temperature at a tile.
+
+### Fluids, entities and orders
+
+- Fluids use lowercase gases and uppercase liquids. `_` vacuum, `.` solid. Include exact identities and positions for grouped fluids. Use `inspect` for cell mass and temperature.
+- Gas working legend — `o` oxygen, `p` polluted oxygen, `c` CO₂, `h` hydrogen, `n` natural gas, `l` chlorine, `s` steam, `y` sour gas, `e` ethanol gas, `r` rock gas, `f` nuclear fallout, `m` metal vapors, `x` other rare gases.
+- Liquid working legend — `W` water, `P` polluted water, `S` salt water, `B` brine, `O` crude oil, `E` petroleum, `N` naphtha, `A` ethanol, `M` magma, `G` molten glass, `T` liquid sulfur, `R` molten metals, `H` hydrogen, `L` oxygen, `C` CO₂, `K` chlorine, `Y` methane, `U` nuclear waste, `V` visco-gel, `Q` super coolant, `X` other rare liquids including molten salt.
+- Entities use `D` for any duplicant and uppercase species initial for critters. Shared initials allowed. Mark any co-occupancy `*`. Always include all visible individual identities and positions, including solitary critters.
+- Orders show all pending states, including blocked or unreachable. Use the lowercase building category across the visible portion of the planned footprint. Keep the actual structure intact until replacement. `X` dig, `D` deconstruct, `S` sweep, `M` mop, `H` harvest, `U` uproot, `*` overlaps. Include IDs, action, target, location, priority and all colliding orders. Leave detailed causes, reachability, progress and assignment to `inspect` by order ID. Exclude utility orders from the default Orders board. Show them in their respective utility overlays and in `priorities.orders` when requested.
+
+### Debris
+
+Show visible loose items on a dedicated fifth board, including excavated resources, food, seeds, eggs and manufactured items. Keep loose items distinct from terrain and buildings at the same coordinates. Matching debris also appears in requested material filters. Keep the agent-facing description limited to observable state and how to read it.
+
+Group visible debris by cell and exact item type. Always include the total mass in kilograms for each type in that cell, even when the game has already merged the items. Leave individual pile details to `inspect`. Use `*` when two or more distinct types share a cell, even if they share a category. A single type keeps its normal symbol regardless of mass.
+
+For example, 10,000 kg of sandstone at (12, 8) gives one sandstone entry. Adding 600 kg of copper ore there changes the symbol to `*` and adds a separate copper ore entry. Sandstone at (13, 8) has its own total.
+
+| Symbol | Debris |
+|---|---|
+| `1`–`9` | Loose materials using the terrain categories |
+| `F` | Food |
+| `S` | Seeds |
+| `E` | Eggs |
+| `M` | Manufactured items |
+| `C` | Clothing and equipment |
+| `B` | Bottled liquids and gases |
+| `X` | Other loose items |
+| `*` | Multiple distinct item types |
+| `.` | Empty |
+| `?` | Unrevealed |
+
+Alongside total mass (`kg`), include the total unit count (`count`) for countable items such as seeds and eggs, and total calories (`kcal`) for food. For example, 12 Mealwood seeds in one cell give one `S` entry with both the mass of all 12 seeds and a count of 12.
+
+### Utility overlays
+
+Each full utility group includes three boards for existing infrastructure, utility orders and operational state. Each board can also be requested individually. Preserve exact utility types and connections in structured data, including at corners, junctions, transitions, crossings and obscured cells. Use box-drawing lines for actual connections. Adjacent disconnected runs end with directional half-lines. Light endpoints `╴╵╶╷`, heavy `╸╹╺╻`, isolated `•`. Double and dashed lines need structured disambiguation where glyphs run out.
+
+| Overlay | Infrastructure | Operational state |
+|---|---|---|
+| Gas, liquid | regular light ─, insulated heavy ━, radiant double ═ | reuse fluid symbols, underscore for empty segment, dot for no segment |
+| Conveyor | light rail | item categories and compressed exact identities, same empty convention |
+| Automation | light wire, heavy ribbon | G green, R red, ribbon 0–F hex with bit 1 least significant |
+| Power | Wire ╌, Conductive ─, Insulated Conductive ═, Heavi-Watt ╍, Heavi-Watt Conductive ━ | I idle, A active, S strained, X overloaded using native states |
+
+- Conveyor working symbols — `r` metal ore, `R` refined metal, `m` mineral, `f` filtration medium, `c` consumable ore, `o` organic, `s` soil, `F` food, `S` seeds, `E` eggs, `P` plastic, `I` industrial ingredients, `X` other.
+- Structured power records carry circuit identity, current and potential loads, capacity, generation and battery data where visible. No assumed 80% threshold. Include essential operational data with the overlay. Use `inspect` for packet mass, temperature and germs.
+- Bridge markers replace only their endpoint glyphs. Hollow input and filled output point along flow (▷ ▶, ◁ ◀, △ ▲, ▽ ▼). Both nondirectional ends use ◆. Show the independent crossing between ends. A marker alone never creates a utility connection. Keep it when disconnected, with any adjacent uncovered segment ending at its own center. Preserve visible underlying segments. Pair endpoints in the data only when both are visible.
+- Building ports use ○ input or consumer, ● output or producer, ■ bidirectional. Transformers show both directions. Show disconnected ports too. Planned building ports appear immediately on utility orders boards. Supply owning building, coordinates, role and connections.
+
+### Other requested overlays
+
+Numbers in a list of lower bounds are inclusive, with the last band open-ended. Preserve the listed special cases. Use `inspect` for individual readings. These are board conventions, and custom bands need not be exact game thresholds.
+
+| Overlay | Agreed representation |
+|---|---|
+| Oxygen | 3 very breathable, 2 breathable, 1 barely breathable, 0 unbreathable gas. Dot for vacuum, solids and liquids. Use native gas classifications. |
+| Temperature | Solids, liquids and gases. 0 below −100 °C. 1 through 9 then A, B, C start at −100, −20, 0, 10, 20, 30, 40, 75, 100, 200, 500, 1000 °C. Dot for vacuum. Dashboard follows ONI colors. |
+| Germs | Two boards for type and population. F food poisoning, S Slimelung, Z zombie spores, P floral scent, R radioactive contaminants, X other. Dot for none. Digits 1–9 count decimal digits capped at 9. Multiple sources use * on both boards with per-source type, source and count. |
+| Light | 0 dark. 1 through 9 then A start at 1, 100, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000 lux. |
+| Decor | 0 neutral, a–e negative, A–E positive. Magnitudes start at 1, 30, 60, 90, 120. |
+| Radiation | Spaced Out when enabled. 0 none, 1 above zero and below 25. 2 through 9 then A start at 25, 50, 100, 200, 500, 1000, 2000, 5000, 10000 rads per cycle. |
+| Rooms | One classification board and its visible-symbol legend only. Use one permanent symbol per specialized room type and `.` for outside or miscellaneous. Omit room IDs, sizes, coordinates, footprints and all other per-room records. |
+| Farming | One board for all visible plants. Show `W` for wilted or `S` for stifled before showing growth or activity. Otherwise use `0`–`9` for tenths of growth, `H` for harvest ready and `A` for healthy plants without a harvestable growth cycle. Use `.` for a revealed cell with no plant. Use `inspect` for player-visible growth progress and causes. |
+| Priorities | Separate existing-building and pending-order boards. `priorities.orders` includes all visible pending orders, including utilities, even when no utility overlay is selected. 1–9 standard, ! yellow alert, * overlaps with individual details, dot inapplicable. |
+| Materials | One board per requested category, each with its own dictionary. Ten categories available. No `All` option. |
+
+**Priority overlap check.** Request `priorities.orders` alone for a cell with a tile at priority 5, a liquid pipe at 7 and a wire at 9, all pending. Show `*` and return each order with its own ID and priority. The default Orders board still shows only the tile order at this cell.
+
+Room legend — B Barracks, U Luxury Barracks, P Private Bedroom, L Latrine, W Washroom, M Mess Hall, G Great Hall, Q Banquet Hall, K Kitchen, C Massage Clinic, H Hospital, E Power Plant, F Greenhouse, S Stable, A Laboratory, R Recreation Room, D Park, N Nature Reserve, X reserved.
+
+**Farming check.** At 75% growth, a healthy crop shows `7`. At the same growth percentage a stifled crop shows `S` and a wilted crop shows `W`. Once healthy again at 75%, it shows `7`. A healthy plant without a harvest cycle shows `A` and follows the same health rules.

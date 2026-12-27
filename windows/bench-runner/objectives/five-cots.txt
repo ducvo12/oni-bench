@@ -1,0 +1,15 @@
+needs: dig build_cot wait submit
+---
+Objective: have five completed sandstone cots in the colony, then call submit.
+
+Time: the game is paused except while wait runs. All waits together may use {game_seconds} simulated seconds. You also have {wall_minutes} minutes of real time. The run ends when you call submit, when a limit is reached, or if you stop without calling submit.
+
+Orders: dig and build_cot only place orders. The colony's duplicants carry them out while time runs.
+
+Coordinates: x counts cells from the left edge of the world. y counts cells up from the bottom.
+
+Cot: 2 cells wide and 2 high. build_cot takes its bottom left cell. Each cot costs 200 kg of sandstone.
+
+This is the map at the start. It will not be updated or shown again.
+
+{map}

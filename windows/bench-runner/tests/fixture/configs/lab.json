@@ -1,0 +1,12 @@
+{
+  "profile": "lab",
+  "objective": "look",
+  "save": "mock",
+  "model": "gpt-6.1-terra",
+  "effort": "medium",
+  "web": false,
+  "speed": 2,
+  "game_seconds": 40,
+  "tokens": 50000,
+  "wall_minutes": 5
+}

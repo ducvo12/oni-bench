@@ -1,0 +1,12 @@
+{
+  "name": "lab",
+  "version": "0.1.0",
+  "server_name": "lab",
+  "server": "lab_server.py",
+  "uses": ["../../agent/server.py", "../../../interface/oni_interface/server.py"],
+  "tools": ["look", "step", "poke", "finish"],
+  "bridge": "run-calls/1",
+  "calls": ["get_sandstone", "wait", "submit"],
+  "instructions": "You are testing the lab server.",
+  "web_instructions": "You may search the web."
+}

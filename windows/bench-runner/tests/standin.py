@@ -1,0 +1,128 @@
+"""Stands in for ONI with the bridge and the helper, or runs the agent scripts, for the rehearsed BenchRunner.
+
+    python standin.py game|scripted.py|contestant.py <session folder> <scenario>
+"""
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE.parent / 'agent'), str(HERE)]
+role, folder, scenario = Path(sys.argv[1]).name, Path(sys.argv[2]), sys.argv[3]
+RUN = json.loads((folder / 'config.json').read_text(encoding='utf-8-sig'))
+MAP = '\n'.join(['x0|100', 'ground|s|Sandstone', 'thing|Printing Pod|104|107|206|209',
+                 *(f'row|{y}|' + ('ssss' + ('BBBB' if y < 210 else '....') + '......' + '??????' if y > 205 else '#' * 20) for y in range(210, 204, -1))])
+
+
+def put(name, text):
+    new = folder / (name + '.tmp')
+    new.write_text(text, encoding='utf-8', newline='\n')
+    for _ in range(200):
+        try:
+            return os.replace(new, folder / name)
+        except PermissionError:
+            time.sleep(.005)
+
+
+def take(name):
+    try:
+        text = (folder / name).read_text(encoding='utf-8-sig')
+        (folder / name).unlink()
+        return text
+    except (FileNotFoundError, PermissionError):
+        return ''
+
+
+def game():
+    g = dict(phase='Ready', note='Ready', clock=76.1, goal=0, done=0, stock=820.0, digs=set(), plans=[], cots=[], dug=0)
+
+    def report():
+        running = g['phase'] == 'Running'
+        line = '|'.join([g['phase'], g['note'], str(os.getpid()), 'Null', '0', f'{g["clock"]:.6f}', '0', str(RUN['save']['duplicants']), '0', '0', '1', '0', '0',
+                         '-' if running else 'paused', '3.0' if running else '0.000000', '0', '0', '0', 'muted', 'Standard', '0', '0', '0'])
+        put('status', line)
+
+    def state():
+        def cots(at):
+            return ';'.join(f'{900 + i}:Bed:{x},{y}:SandStone' for i, (x, y) in enumerate(at))
+        counted = g['clock'] > 76.1
+        put('host.state', f'clock={g["clock"]:.6f}\nwhy={"" if counted else "stock not counted yet"}\ndone={g["done"]}\n' + (
+            f'cost=200.000000\nfree={g["stock"] - 200 * len(g["plans"]):.6f}\ntotal={g["stock"]:.6f}\nplans={cots(g["plans"])}\ncots={cots(g["cots"])}\ndigs=\n' if counted else ''))
+
+    (folder / 'Player.log').write_text('started\n')
+    put('host.id', (HERE.parent / 'game/expected.txt').read_text(encoding='utf-8-sig'))
+    put('attached', str(os.getpid()))
+    ends = time.monotonic() + 100
+    while g['phase'] != 'Closed' and time.monotonic() < ends:
+        report()
+        time.sleep(.05)
+        command = take('command')
+        if command:
+            with open(folder / 'commands.log', 'a') as f:
+                f.write(command + '\n')
+        if (folder / 'stop').exists():
+            g.update(phase='Closed', note='Stopped by controller')
+        elif g['phase'] == 'Running':
+            g['clock'] += 10
+            if scenario == 'dialog' and g['goal'] > 100 and g['goal'] - g['clock'] < 15:
+                g.update(phase='Paused', note='Stopped early')
+            elif g['clock'] >= g['goal']:
+                g.update(phase='Paused', note='Target reached', clock=g['goal'] + .02)
+                if g['clock'] > 95:
+                    g['stock'] += 400 * len(g['digs']) - 200 * len(g['plans'])
+                    g['cots'] += g['plans']
+                    g['plans'], g['digs'] = [], set()
+        elif command == 'load':
+            g['phase'] = 'Paused'
+        elif command.startswith('advance '):
+            g.update(phase='Running', note='advance', goal=g['clock'] + int(command.split()[1]))
+        elif command == 'save':
+            put('Bench-%s.sav' % folder.name[:10], 'saved')
+            g.update(phase='Closed', note='Saved copy')
+        if g['phase'] == 'Paused':
+            op = folder / f'op.{g["done"] + 1}'
+            if op.exists():
+                _, verb, x, y, *size = op.read_text(encoding='utf-8-sig').split('|')
+                at, ok = (int(x), int(y)), True
+                if verb == 'get_map':
+                    put('map' + op.suffix, json.dumps(colony.snapshot(*at, *map(int, size))))
+                elif verb == 'map':
+                    if x == '1':
+                        from mapworld import worked
+                        colony = worked()[0]
+                        put('map.start', colony.start())
+                    put('map', MAP)
+                    put('scout', 'space=5\nplaces=\ndig=103,206\ncot=108,206\n')
+                elif verb == 'dig':
+                    ok = at not in g['digs']
+                    g['digs'].add(at)
+                else:
+                    ok = at not in g['plans'] + g['cots'] and g['stock'] - 200 * len(g['plans']) >= 200
+                    g['plans'] += [at] * ok
+                g['done'] += 1
+                state()
+                put(op.name + '.done', f'ok={"yes" if ok else "no"}\noutcome=x\ndetail=\nfault=no\nclock.before={g["clock"]:.6f}\nclock.after={g["clock"]:.6f}\n')
+            state()
+    report()
+    with open(folder / 'Player.log', 'a') as f:
+        f.write('Game.OnApplicationQuit()\n')
+
+
+def play():
+    """The Codex program of test_run.py, a scripted local model, and the real server."""
+    from test_run import MOVES, play_real
+    done, model = play_real(folder, MOVES[scenario])
+    (folder / 'model.json').write_text(json.dumps([r['body'] for r in model.requests]))
+    return 0 if done['stopped'] is None and done['submitted'] else 1
+
+
+if role == 'game':
+    game()
+elif role == 'scripted.py':
+    import scripted
+    sys.stdout = open(folder / 'scripted.log', 'w', encoding='utf-8')
+    sys.exit(scripted.run(folder))
+else:
+    sys.exit(play())

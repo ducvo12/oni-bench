@@ -1,0 +1,7 @@
+{
+  "test1": {
+    "path": "bench-runner/saves/test1.sav",
+    "sha256": "PUT THE LOWERCASE SHA-256 OF THAT FILE HERE",
+    "duplicants": 3
+  }
+}

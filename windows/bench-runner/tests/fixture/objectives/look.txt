@@ -1,0 +1,3 @@
+needs: look finish
+---
+Look once, then finish. You have {game_seconds} game seconds and {wall_minutes} minutes.

@@ -1,0 +1,68 @@
+# BenchRunner: one colony copy, one session with the tools of a profile
+
+`game\BenchRunner.exe attend rehearse` plays a fixed script. `attend trial` plays one Codex subscription session. Both use the same server, tools,
+limits and controller, each on its own fresh copy of the save.
+
+## Choosing an experiment
+
+Without options it is the five-cot run that worked live on December 26, 2026: profile `baseline-v1` (six tools), test1, GPT-6.2 Sol low, web on, 3x after the
+warm-up, 300 game seconds, 100000 tokens, 15 minutes. `--config` picks another file, `--set` changes single values. No rebuild is needed.
+
+```powershell
+cd windows\bench-runner
+python -B agent\config.py list                                         # what there is
+python -B agent\config.py show --set effort=high                       # the exact settings, tools and file hashes
+game\BenchRunner.exe preflight                                         # the default. Starts nothing
+game\BenchRunner.exe preflight --set web=false --set game_seconds=600
+game\BenchRunner.exe attend trial --config my-run                      # configs\my-run.json. Starts ONI, needs the approvals below
+```
+
+A new config needs only a file, for example `configs\my-run.json`: `{"based_on": "five-cots", "effort": "high", "tokens": 200000}`.
+
+| Key | Values |
+|---|---|
+| `profile` | a file in `profiles/`: the MCP server, its exact tools, base instructions, and the bridge calls it uses |
+| `objective` | a file in `objectives/`: the tools it needs, then the prompt with `{game_seconds}`, `{wall_minutes}`, `{map}` |
+| `save` | a name in `saves.json`: path, SHA-256, duplicants |
+| `model`, `effort` | must be in the installed Codex. The account is asked when a run starts |
+| `web` | `true` or `false` |
+| `speed` | 1, 2 or 3 |
+| `game_seconds`, `tokens`, `wall_minutes` | 1 to 1800, 1000 to 2000000, 1 to 120 |
+
+Anything unknown, missing, out of range or not matching (tools, save, bridge, model) prints `INVALID` and stops before a session exists. Nothing is replaced by
+a default. The session folder gets `config.json` with every value, version and file hash. The contestant uses only that file and refuses if anything changed.
+The 50% usage-window guard, the subscription check and the approvals cannot be configured.
+
+## The profile `map-v1`
+
+The six tools of `baseline-v1`, unchanged, and `get_map` as designed in `docs/mcp-design.md`. Choose it with `--set profile=map-v1`. The default stays
+`baseline-v1`. **It has only been tested offline. Its first live run should be watched, and compared with the screen.**
+
+- `game/MapReader.cs` reads one rectangle inside ONI, only cells and objects the player can see. Partly adapted from an MIT project: `game/THIRD_PARTY_NOTICES.md`.
+- `agent/map_boards.py` validates requests, keeps the short IDs and draws the 41 boards. `agent/map_server.py` is the server.
+- The saved viewport and IDs are in `map.state` in the session folder. Every raw reading stays there as `map.<n>`.
+- Not there yet: `world`, which needs the `get_status` design. Radiation is only offered when the game has it.
+- `answer_tokens` in a profile (optional, 200000 here) lets long answers reach the model whole. Without it Codex cuts the middle out of answers over about 10000
+  tokens. All boards at 80 x 60 are about 220 kB, so mind the `tokens` limit of the run.
+
+## What needs game-side support first
+
+- **Any new game action.** The controller handles `get_sandstone`, `get_cots`, `dig`, `build_cot`, `wait`, `submit` (`run-calls/1`), and `get_map` for profiles with `run-calls/1+map`. A profile can rename, combine
+  or leave out these. Anything else needs code in `Host.cs` and `Controller.cs`, a rebuild and a live check. Such a profile is refused until then.
+- Speeds above 3x, another warm-up, map area or build material. One wait is at most 300 game seconds in `baseline-v1` and 600 in the bridge.
+- A new save has only been tried with mock files. The map is drawn around the Printing Pod with one fixed window size. Rehearse a new save first.
+- `attend rehearse` needs a script in the profile. The one of `baseline-v1` needs about 205 game seconds and a free dig and cot place.
+
+## Files and approvals
+
+- `game/` helper inside ONI (`Host.cs`) and the runner (`Controller.cs`). Orders go through the native handlers of the dig and cot pilots, unchanged.
+- `agent/config.py` the settings. `agent/server.py` the six tools. `agent/codex.py` and `contestant.py` the Codex session.
+- `saves.json` the start saves on this computer. Not in git. `saves.example.json` shows its form.
+- Approvals: `start-approval.txt` with a line `APPROVED`, then `allow-load`, `allow-review`, `allow-warm`, `allow-run` in the session folder, each holding the
+  session ID. All are the owner's to give, never an agent's. `start-approval.txt` does not name a config, so read the `Config` line before `allow-load`. `allow-run` covers the session, the
+  final save in the session folder and closing ONI. `attempt.id` blocks a second run.
+- Afterwards the session folder holds `config.json`, `prompt.txt`, `calls.log` (every call, clock, reason), `final.state`, `codex/summary.json`,
+  `codex/events.jsonl` and `Bench-<id>.sav`. Create `STOP` here to stop. `BenchRunner.exe cleanup <session>` removes the helper if ONI had to be closed by hand.
+
+Offline: `game\build.ps1`, then `python -B -m unittest test_run test_config test_map test_reader` in `tests` (about 2 minutes). They use a stand-in
+game, a stand-in Codex (`tests/fakecodex.py`) and a mock save. `..\SETUP.md` says how to repeat them with the real Codex program.

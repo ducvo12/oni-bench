@@ -1,0 +1,13 @@
+{
+  "name": "baseline-v1",
+  "version": "1.0.0",
+  "server_name": "oni",
+  "server": "agent/server.py",
+  "uses": ["../interface/oni_interface/server.py"],
+  "tools": ["get_sandstone", "get_cots", "dig", "build_cot", "wait", "submit"],
+  "bridge": "run-calls/1",
+  "calls": ["get_sandstone", "get_cots", "dig", "build_cot", "wait", "submit"],
+  "instructions": "You are playing Oxygen Not Included through the tools of the oni server.",
+  "web_instructions": "You may also search the web for information about the game.",
+  "rehearsal": "agent/scripted.py"
+}

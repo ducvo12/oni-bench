@@ -1,0 +1,216 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Text;
+using System.Text.RegularExpressions;
+using Bench;
+using CotPilot;             // Survey and Facts from the cot pilot
+using DigPilot;             // NativeDig from the dig pilot
+using NativePlacement;      // NativeBuild
+using UnityEngine;
+
+// The game side of a run: numbered native orders and a state reading, only while the v0.6 bridge holds the colony paused.
+// It never pauses, resumes, saves or loads.
+//
+//   host.state     what holds now: clock, last finished order, stock, blueprints, cots. why= is empty when stock is freshly counted
+//   op.<n>         from the controller: <session>|<verb>|<x>|<y>. Verbs: dig, build, map. Taken in order, each once
+//                  or <session>|get_map|<left>|<bottom>|<width>|<height>, which writes map.<n>. Only after map with x=1, which writes map.start
+//   op.<n>.done    its outcome
+//   map, scout     written by the verb map. scout is for the operator only
+//   host.error     the host stopped for good
+namespace BenchRun {
+    internal sealed class Host {
+        const BindingFlags Hidden=BindingFlags.Instance|BindingFlags.NonPublic;
+        static readonly FieldInfo pauses=typeof(SpeedControlScreen).GetField("pauseCount",Hidden);
+        static readonly FieldInfo piles=typeof(WorldInventory).GetField("Inventory",Hidden);
+        readonly Session s;
+        readonly Func<string> phase;
+        string last;
+        NativeDig dig;
+        NativeBuild build;
+        bool failed;
+        int frame=-1,pausedFrame=-1,startFrame,done;
+        double pausedClock,startClock,nextLook;
+
+        public Host(Session session,Func<string> bridgePhase){
+            s=session;phase=bridgePhase;
+            if(pauses==null || piles==null)throw new MissingFieldException("pauseCount or Inventory");
+        }
+        static double Clock {get{return GameClock.Instance.GetTimeAsDouble();}}
+        static WorldContainer World {get{return ClusterManager.Instance.activeWorld;}}
+
+        public void Frame(){
+            if(failed || Time.frameCount==frame)return;
+            frame=Time.frameCount;
+            try{Tick();}
+            catch(Exception e){
+                failed=true;
+                try{s.Publish("host.error",e.ToString());}catch(IOException){}
+            }
+        }
+
+        void Tick(){
+            if(dig!=null){if(dig.Tick()){var d=dig;dig=null;Done(d.Outcome==DigPilot.Outcome.Ordered,d.Outcome+" "+d.Reason,d.Detail,d.Outcome==DigPilot.Outcome.Unknown);}return;}
+            if(build!=null){
+                if(!build.Tick())return;
+                var b=build;build=null;var r=b.Results[0];
+                Done(r.Outcome==NativePlacement.Outcome.Placed,r.Outcome+" "+r.Text,b.Stopped+(b.Fault==null?"":" / "+b.Fault),b.Fault!=null);
+                return;
+            }
+            if(s.Cancelled || phase()!="Paused" || SpeedControlScreen.Instance==null ||
+                (int)pauses.GetValue(SpeedControlScreen.Instance)!=1){pausedFrame=-1;return;}
+            if(pausedFrame<0 || Clock!=pausedClock){pausedFrame=frame;pausedClock=Clock;}
+            if(Session.Now<nextLook)return;
+            nextLook=Session.Now+.1;
+            string why=Waiting();
+            State(why);
+            if(why==null && File.Exists(s.At("op."+(done+1))))Take();
+        }
+
+        // What must hold before an order or a reading, or null.
+        string Waiting(){
+            string no=NativeDig.Blocked();
+            if(no!=null)return no;
+            string gone=String.Join(", ",Missing().ToArray());
+            if(gone!="")return "missing: "+gone;
+            var stock=World.worldInventory;
+            if(!stock.HasValidCount)return "stock not counted yet";
+            // ONI recounts one material per frame, also while paused. Wait for one full pass at this clock.
+            return frame<pausedFrame+((IDictionary)piles.GetValue(stock)).Count+5?"recounting stock":null;
+        }
+        static IEnumerable<string> Missing(){
+            var plan=PlanScreen.Instance;
+            if(plan==null || !plan.isActiveAndEnabled || plan.ProductInfoScreen==null)yield return "build menu";
+            if(PrebuildTool.Instance==null)yield return "PrebuildTool";
+            if(BuildTool.Instance==null)yield return "BuildTool";
+            if(HoverTextScreen.Instance==null)yield return "HoverTextScreen";
+            if(ResourceRemainingDisplayScreen.instance==null)yield return "ResourceRemainingDisplayScreen";
+            if(GridCompositor.Instance==null || Shader.Find("Klei/PostFX/GridCompositor")==null)yield return "GridCompositor";
+        }
+
+        MapReader maps;
+        void Take(){
+            int n=done+1;
+            string request=s.Read("op."+n);
+            if(maps!=null && request.StartsWith(s.Id+"|get_map|",StringComparison.Ordinal)){
+                if(!s.Fresh("heartbeat",5))throw new FormatException("No controller");
+                using(new FileStream(s.At("op."+n+".taken"),FileMode.CreateNew,FileAccess.Write,FileShare.None)){}
+                startFrame=frame;startClock=Clock;
+                try{s.Publish("map."+n,maps.Read(request.Split('|')));}
+                catch(Exception error){Done(false,"map unavailable",error.GetType().Name,false);return;}
+                Done(true,"written",null,false);
+                return;
+            }
+            var m=Regex.Match(request,"^([0-9a-f]{32})\\|(dig|build|map)\\|([0-9]{1,5})\\|([0-9]{1,5})\\z");
+            if(!m.Success || m.Groups[1].Value!=s.Id || !s.Fresh("heartbeat",5))throw new FormatException("Bad order file or no controller");
+            using(new FileStream(s.At("op."+n+".taken"),FileMode.CreateNew,FileAccess.Write,FileShare.None)){}
+            int x=Int32.Parse(m.Groups[3].Value),y=Int32.Parse(m.Groups[4].Value);
+            startFrame=frame;startClock=Clock;
+            if(m.Groups[2].Value=="dig")dig=new NativeDig(x,y,()=>{});
+            else if(m.Groups[2].Value=="build")build=new NativeBuild(new[]{new Order(Survey.Cot,x,y,Survey.Material)});
+            else{
+                Map();
+                if(x==1){maps=new MapReader();s.Publish("map.start",maps.Start());}
+                Done(true,"written",null,false);
+            }
+        }
+        void Done(bool ok,string outcome,string detail,bool fault){
+            var f=new Facts();
+            f.Add("ok",ok?"yes":"no");f.Add("outcome",outcome.Trim());f.Add("detail",detail);f.Add("fault",fault?"yes":"no");
+            f.Add("clock.before",Session.F(startClock));f.Add("clock.after",Session.F(Clock));f.Add("frames",(frame-startFrame).ToString());
+            done++;
+            State(Waiting());
+            s.Publish("op."+done+".done",f.ToString());
+        }
+
+        void State(string why){
+            var f=new Facts();
+            f.Add("clock",Session.F(Clock));f.Add("why",why);f.Add("done",done.ToString());
+            if(why==null){
+                var stock=World.worldInventory;
+                f.Add("cost",Session.F(Assets.GetBuildingDef(Survey.Cot).Mass[0]));
+                f.Add("free",Session.F(stock.GetAmount(Survey.Material,true)));        // minus reservations: what the build menu compares
+                f.Add("total",Session.F(stock.GetTotalAmount(Survey.Material,true)));
+                f.Add("plans",String.Join(";",Survey.Plans().ToArray()));
+                f.Add("cots",String.Join(";",Survey.Cots().ToArray()));
+                f.Add("digs",String.Join(";",UnityEngine.Object.FindObjectsByType<Diggable>(FindObjectsSortMode.None).Select(d=>{
+                    var at=Grid.CellToXY(Grid.PosToCell(d.gameObject));return at.x+","+at.y;}).OrderBy(t=>t,StringComparer.Ordinal).ToArray()));
+            }
+            string text=f.ToString();
+            if(text!=last){s.Publish("host.state",text);last=text;}
+        }
+
+        // ---- the map, from revealed cells only
+        const int W=40,H=19;
+        static string Clean(string t){return Regex.Replace(t,"<[^>]+>|[^A-Za-z0-9 '-]","").Trim();}
+        void Map(){
+            var pod=Components.Telepads.Items.First(t=>t);
+            var o=Grid.CellToXY(Grid.PosToCell(pod.gameObject));
+            int x0=Math.Max(0,Math.Min(o.x-W/2,Grid.WidthInCells-W)),y0=Math.Max(0,Math.Min(o.y-H/2,Grid.HeightInCells-H));
+            var ground=new Dictionary<string,char>();var things=new Dictionary<GameObject,int[]>();
+            var rows=new List<string>();
+            for(int y=y0+H-1;y>=y0;y--){
+                var row=new StringBuilder();
+                for(int x=x0;x<x0+W;x++){
+                    int cell=Grid.XYToCell(x,y);char c;
+                    if(!Survey.Seen(x,y))c='?';
+                    else if(Grid.Foundation[cell])c='#';
+                    else if(Grid.Solid[cell]){
+                        string name=Clean(Grid.Element[cell].name);
+                        if(!ground.TryGetValue(name,out c)){
+                            c=(name.ToLowerInvariant()+"abcdefghijklmnopqrstuvwxyz").First(k=>k>='a' && k<='z' && !ground.ContainsValue(k));
+                            ground[name]=c;
+                        }
+                    }else{
+                        c=Grid.Element[cell].IsLiquid?'~':'.';
+                        for(int l=0;l<(int)ObjectLayer.NumLayers;l++){
+                            var layer=(ObjectLayer)l;
+                            if(layer==ObjectLayer.Minion || layer==ObjectLayer.Pickupables || layer==ObjectLayer.Backwall || layer==ObjectLayer.Critter)continue;
+                            var go=Grid.Objects[cell,l];
+                            if(go==null || go.GetComponent<MinionIdentity>()!=null)continue;     // duplicants also stand in other layers
+                            c='B';int[] b;
+                            if(!things.TryGetValue(go,out b))things[go]=new[]{x,x,y,y};
+                            else{b[0]=Math.Min(b[0],x);b[1]=Math.Max(b[1],x);b[2]=Math.Min(b[2],y);b[3]=Math.Max(b[3],y);}
+                        }
+                    }
+                    row.Append(c);
+                }
+                rows.Add(y+"|"+row);
+            }
+            var text=new List<string>{"x0|"+x0};
+            text.AddRange(ground.OrderBy(g=>g.Value).Select(g=>"ground|"+g.Value+"|"+g.Key));
+            text.AddRange(things.Select(t=>{
+                var k=t.Key.GetComponent<KSelectable>();
+                return "thing|"+(k==null?"Object":Clean(k.GetName()))+"|"+String.Join("|",t.Value.Select(v=>v.ToString()).ToArray());
+            }).OrderBy(t=>t,StringComparer.Ordinal));
+            text.AddRange(rows.Select(r=>"row|"+r));
+            s.Publish("map",String.Join("\n",text.ToArray()));
+            Scout(o,x0,y0);
+        }
+        // Operator only: is there room for five cots, and which tile and place the scripted rehearsal uses.
+        void Scout(Vector2I o,int x0,int y0){
+            var taken=new HashSet<int>();var fit=new List<string>();
+            for(int y=y0;y<y0+H;y++)for(int x=x0;x<x0+W-1;x++){
+                var own=new[]{Grid.XYToCell(x,y),Grid.XYToCell(x+1,y),Grid.XYToCell(x,y+1),Grid.XYToCell(x+1,y+1)};
+                if(own.Any(taken.Contains) || Survey.Problem(x,y)!=null)continue;
+                foreach(int c in own)taken.Add(c);
+                fit.Add(x+","+y);
+            }
+            var f=new Facts();
+            f.Add("space",fit.Count.ToString());f.Add("places",String.Join(";",fit.ToArray()));
+            string rock="";int best=99,cell;
+            for(int dy=0;dy<=1;dy++)for(int dx=-24;dx<=24;dx++){
+                if(Math.Abs(dx)+dy>=best || NativeDig.Tile(o.x+dx,o.y+dy,out cell)!=null || Grid.Element[cell].id!=SimHashes.SandStone)continue;
+                int side=o.x+dx-Math.Sign(dx);          // the neighbour toward the pod must be open
+                if(!Survey.Seen(side,o.y+dy) || Grid.Solid[Grid.XYToCell(side,o.y+dy)])continue;
+                best=Math.Abs(dx)+dy;rock=(o.x+dx)+","+(o.y+dy);
+            }
+            int px,py;Survey.Pick(out px,out py);
+            f.Add("dig",rock);f.Add("cot",px+","+py);
+            s.Publish("scout",f.ToString());
+        }
+    }
+}

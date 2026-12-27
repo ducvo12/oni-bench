@@ -1,0 +1,438 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using System.Text.RegularExpressions;
+using Newtonsoft.Json;
+using UnityEngine;
+
+// Private, one-frame observation for map-v1. No game state is changed. Only visible
+// indices enter the snapshot. A full bounding box is the sole clipping exception.
+//
+// Entities() and Feature() are adapted from oni-ai-colony-agent (mod/Source/Api/ApiCritters.cs, ApiStatusReader.cs,
+// ApiInspectReader.cs at 783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0), Copyright (c) 2026 ONI AI Colony Agent contributors,
+// MIT License. The full notice is in THIRD_PARTY_NOTICES.md beside this file.
+namespace BenchRun {
+    internal sealed class MapReader {
+        readonly WorldContainer world=ClusterManager.Instance.GetStartWorld();
+        readonly bool radiation=DlcManager.IsExpansion1Active() && DlcManager.FeatureRadiationEnabled();
+        static readonly FieldInfo uprootChore=Field(typeof(Uprootable),"chore"),harvestChore=Field(typeof(Harvestable),"chore"),
+            sweepHandle=Field(typeof(Clearable),"clearHandle");
+        static FieldInfo Field(Type type,string name){
+            var f=type.GetField(name,BindingFlags.Instance|BindingFlags.NonPublic);
+            if(f==null)throw new MissingFieldException(type.Name,name);
+            return f;
+        }
+        public string Start(){
+            var pod=GameUtil.GetTelepad(world.id);
+            if(!pod || !Available())return "{}";
+            var p=Grid.CellToXY(Grid.PosToCell(pod));
+            return JsonConvert.SerializeObject(new{x=p.x,y=p.y,radiation});
+        }
+        bool Available(){
+            return world && world.IsStartWorld && world.IsDiscovered && ClusterManager.Instance.activeWorld==world;
+        }
+
+        // Same order as the ten columns of materials.csv. Membership is native,
+        // independent of whether this version of the dictionary has a character.
+        static readonly string[] categories={"Metal RefinedMetal","BuildableRaw BuildableProcessed","Filter",
+            "ConsumableOre Sublimating","Organics","Farmable Agriculture","Liquifiable","Breathable Unbreathable","Liquid","Other"};
+        readonly Dictionary<string,object> elements=new Dictionary<string,object>();
+        string Material(Element e){
+            string id=e.id.ToString();
+            if(!elements.ContainsKey(id)){
+                string state=e.IsVacuum?"Vacuum":e.IsGas?"Gas":e.IsLiquid?"Liquid":"Solid";
+                var filters=new List<int>();
+                for(int i=0;i<categories.Length;i++){
+                    if(categories[i].Split(' ').Any(t=>state==t || e.materialCategory==new Tag(t) || e.HasTag(new Tag(t))))
+                        filters.Add(i);
+                }
+                elements.Add(id,new{name=Clean(e.name),state,filters});
+            }
+            return id;
+        }
+        static string Clean(string s){return Regex.Replace(s??"","<[^>]*>","").Trim();}
+        static string Air(Element e,int cell){
+            if(!e.IsGas || e.IsVacuum)return ".";
+            Color color;LocString label;
+            GameUtil.GetBreathableLegend(e,Grid.Mass[cell],out color,out label);
+            if(System.Object.ReferenceEquals(label,STRINGS.UI.OVERLAYS.OXYGEN.LEGEND1))return "3";
+            if(System.Object.ReferenceEquals(label,STRINGS.UI.OVERLAYS.OXYGEN.LEGEND2))return "2";
+            if(System.Object.ReferenceEquals(label,STRINGS.UI.OVERLAYS.OXYGEN.LEGEND3))return "1";
+            return "0";
+        }
+        static object Germ(byte index,int count){
+            if(count<=0 || index==255)return null;
+            var db=Db.Get().Diseases;
+            var d=db[index];
+            string symbol=d==db.FoodGerms?"F":d==db.SlimeGerms?"S":d==db.ZombieSpores?"Z":
+                d==db.PollenGerms?"P":d==db.RadiationPoisoning?"R":"X";
+            return new{symbol,name=Clean(d.Name),count};
+        }
+        readonly Dictionary<int,int> visible=new Dictionary<int,int>();
+        readonly List<object> objects=new List<object>();
+        public string Read(string[] q){
+            if(!Available())return "{}";
+            int left=Int32.Parse(q[2]),bottom=Int32.Parse(q[3]),w=Int32.Parse(q[4]),h=Int32.Parse(q[5]);
+            if(w<1 || w>80 || h<1 || h>60)throw new FormatException();
+            visible.Clear();objects.Clear();elements.Clear();
+            var cells=new object[w*h];
+            for(int i=0;i<cells.Length;i++){
+                int x=left+i%w,y=bottom+h-1-i/w;
+                if(x<0 || y<0 || x>=Grid.WidthInCells || y>=Grid.HeightInCells){cells[i]="~";continue;}
+                int c=Grid.XYToCell(x,y);
+                if(!Grid.IsValidCell(c) || Grid.WorldIdx[c]!=world.id){cells[i]="~";continue;}
+                if(Grid.Visible[c]==0){cells[i]="?";continue;}
+                visible.Add(c,i);
+                Element e=Grid.Element[c];
+                var cavity=Game.Instance.roomProber.GetCavityForCell(c);
+                string room=cavity==null || cavity.room==null || cavity.room.roomType==null?null:cavity.room.roomType.Id;
+                cells[i]=new{element=Material(e),foundation=Grid.Foundation[c],air=Air(e,c),
+                    temperature=Math.Round(Grid.Temperature[c]-273.15,4),room,light=Grid.LightIntensity[c],
+                    decor=GameUtil.GetDecorAtCell(c),radiation=radiation?Grid.Radiation[c]:0,
+                    germ=Germ(Grid.DiseaseIdx[c],Grid.DiseaseCount[c])};
+            }
+            if(visible.Count!=0)Scan();
+            return JsonConvert.SerializeObject(new{cells,elements,objects});
+        }
+
+        // ---- buildings
+        static T Part<T>(BuildingDef def) where T:class {        // From the finished building, so a blueprint is described the same way.
+            return def.BuildingComplete?def.BuildingComplete.GetComponent<T>():null;
+        }
+        static string Category(BuildingDef def){
+            string id=def.PrefabID;
+            switch(id){
+                case "InsulationTile":return "I";
+                case "GasPermeableMembrane":return "A";
+                case "MeshTile":return "M";
+                case "GlassTile":return "G";
+                case "Bed":return "F";
+                case "Headquarters":case "ExobaseHeadquarters":return "B";
+            }
+            if(Part<Door>(def)!=null)return "D";
+            if(id.StartsWith("Ladder"))return "L";
+            string[] names={"Base","Oxygen","Power","Furniture","Food","Farm","Plumbing","HVAC","Refining",
+                "Medical","Medicine","Equipment","Utilities","Automation","Conveyance","Rocketry","HEP"};
+            string plan=null;
+            foreach(var menu in TUNING.BUILDINGS.PLANORDER){
+                if(!menu.buildingAndSubcategoryData.Any(pair=>pair.Key==id))continue;
+                for(int j=0;j<names.Length;j++)if(menu.category==new HashedString(names[j]))plan=names[j];
+                if(plan!=null)break;
+            }
+            if(def.IsFoundation && (plan==null || plan=="Base" || plan=="Utilities"))return "T";
+            if(id.StartsWith("Storage") || id.EndsWith("Reservoir"))return "S";
+            if(plan=="HVAC" && id.StartsWith("Gas"))return "V";
+            return plan==null?"Z":"BOPFKKWHREENUCJXZ"[Array.IndexOf(names,plan)].ToString();
+        }
+        static string TypeName(BuildingDef def){                // "Insulated Tile" becomes InsulatedTile
+            string name=Regex.Replace(Clean(def.Name),@"\s","");
+            return name==""?def.PrefabID:name;
+        }
+        static string Net(BuildingDef def){
+            switch(def.ObjectLayer){
+                case ObjectLayer.Wire:return "power";
+                case ObjectLayer.LogicWire:return "automation";
+                case ObjectLayer.LiquidConduit:return "liquid";
+                case ObjectLayer.GasConduit:return "gas";
+                case ObjectLayer.SolidConduit:return "conveyor";
+            }
+            return null;
+        }
+        // The two ends of a bridge. Wires and signals have no direction.
+        static string Bridge(Building b,int cell,out int from,out int to){
+            from=to=-1;
+            var pipe=Part<ConduitBridge>(b.Def);
+            bool rail=Part<SolidConduitBridge>(b.Def)!=null;
+            if(pipe!=null || rail){
+                from=b.GetUtilityInputCell();to=b.GetUtilityOutputCell();
+                return rail?"conveyor":pipe.type==ConduitType.Gas?"gas":"liquid";
+            }
+            UtilityNetworkLink link=Part<WireUtilityNetworkLink>(b.Def);
+            string net="power";
+            if(link==null){link=Part<LogicUtilityNetworkLink>(b.Def);net="automation";}
+            if(link==null)return null;
+            link.GetCells(cell,b.Orientation,out from,out to);
+            return net;
+        }
+        static int Direction(int from,int to){                   // 0 right, 1 up, 2 left, 3 down
+            var a=Grid.CellToXY(from);var b=Grid.CellToXY(to);
+            return b.x>a.x?0:b.x<a.x?2:b.y>a.y?1:3;
+        }
+        void Ports(Building b,int cell,string key,string type,bool planned){
+            var def=b.Def;
+            Action<string,string,int> port=(net,role,at)=>{
+                int i;
+                if(visible.TryGetValue(at,out i))objects.Add(new{kind="port",key,type,net,role,cell=i,planned});
+            };
+            Func<CellOffset,int> place=o=>Grid.OffsetCell(cell,b.GetRotatedOffset(o));
+            bool battery=Part<Battery>(def)!=null && Part<PowerTransformer>(def)==null;
+            if(battery)port("power","bidirectional",b.GetPowerInputCell());
+            else{
+                if(def.CheckRequiresPowerInput())port("power","input",b.GetPowerInputCell());
+                if(def.CheckRequiresPowerOutput())port("power","output",b.GetPowerOutputCell());
+            }
+            if(def.CheckRequiresLiquidInput())port("liquid","input",b.GetUtilityInputCell());
+            if(def.CheckRequiresLiquidOutput())port("liquid","output",b.GetUtilityOutputCell());
+            if(def.CheckRequiresGasInput())port("gas","input",b.GetUtilityInputCell());
+            if(def.CheckRequiresGasOutput())port("gas","output",b.GetUtilityOutputCell());
+            if(def.CheckRequiresSolidInput())port("conveyor","input",b.GetUtilityInputCell());
+            if(def.CheckRequiresSolidOutput())port("conveyor","output",b.GetUtilityOutputCell());
+            if(!def.BuildingComplete)return;
+            var kinds=new[]{ConduitType.Liquid,ConduitType.Gas,ConduitType.Solid};
+            var nets=new[]{"liquid","gas","conveyor"};
+            for(int n=0;n<3;n++){
+                foreach(var more in def.BuildingComplete.GetComponents<ISecondaryInput>())
+                    if(more.HasSecondaryConduitType(kinds[n]))port(nets[n],"input",place(more.GetSecondaryConduitOffset(kinds[n])));
+                foreach(var more in def.BuildingComplete.GetComponents<ISecondaryOutput>())
+                    if(more.HasSecondaryConduitType(kinds[n]))port(nets[n],"output",place(more.GetSecondaryConduitOffset(kinds[n])));
+            }
+            var logic=Part<LogicPorts>(def);
+            if(logic!=null){
+                foreach(var p in logic.inputPortInfo??new LogicPorts.Port[0])port("automation","input",place(p.cellOffset));
+                foreach(var p in logic.outputPortInfo??new LogicPorts.Port[0])port("automation","output",place(p.cellOffset));
+            }
+            var gate=Part<LogicGateBase>(def);
+            if(gate!=null){
+                foreach(var o in gate.inputPortOffsets??new CellOffset[0])port("automation","input",place(o));
+                foreach(var o in gate.controlPortOffsets??new CellOffset[0])port("automation","input",place(o));
+                foreach(var o in gate.outputPortOffsets??new CellOffset[0])port("automation","output",place(o));
+            }
+        }
+        static readonly int[] sides={1,2,4,8};                     // UtilityConnections: left, right, up, down
+        void Segment(Building b,int cell,string key,string type,string net,bool planned){
+            var line=b.GetComponent<KAnimGraphTileVisualizer>();
+            int links=0,has=line?(int)line.Connections:0;
+            var to=new[]{Grid.CellLeft(cell),Grid.CellRight(cell),Grid.CellAbove(cell),Grid.CellBelow(cell)};
+            for(int i=0;i<4;i++)if((has&sides[i])!=0 && visible.ContainsKey(to[i]))links|=sides[i];     // never across fog or the view's edge
+            object reading=null;
+            if(!planned)reading=net=="power"?Circuit(cell):net=="automation"?Signal(b,cell):Contents(net,cell);
+            objects.Add(new{kind="segment",key,type,prefab=b.Def.PrefabID,net,cell=visible[cell],links,planned,reading});
+        }
+        // The whole-circuit numbers of the game's own energy panel.
+        static object Circuit(int cell){
+            var m=Game.Instance.circuitManager;
+            ushort id=m.GetCircuitID(cell);
+            if(id==CircuitManager.INVALID_ID)return null;
+            float used=m.GetWattsUsedByCircuit(id),safe=m.GetMaxSafeWattageForCircuit(id),needed=m.GetWattsNeededWhenActive(id),
+                slack=TUNING.POWER.FLOAT_FUDGE_FACTOR;
+            string state=used<=0?"I":used>safe+slack?"X":needed>safe+slack && safe>0 && used/safe>=0.75f?"S":"A";
+            return new{state,used=Mathf.Max(0,used),needed,safe,generated=m.GetWattsGeneratedByCircuit(id),
+                potential=m.GetPotentialWattsGeneratedByCircuit(id),joules=m.GetJoulesAvailableOnCircuit(id)};
+        }
+        static object Signal(Building b,int cell){
+            var wire=b.GetComponent<LogicWire>();
+            bool ribbon=wire && wire.MaxBitDepth==LogicWire.BitDepth.FourBit;
+            var net=Game.Instance.logicCircuitManager.GetNetworkForCell(cell);
+            return new{ribbon,value=net==null?0:ribbon?net.OutputValue&15:net.IsBitActive(0)?1:0};
+        }
+        object Contents(string net,int cell){
+            if(net=="conveyor"){
+                var rail=Game.Instance.solidConduitFlow;
+                if(!rail.HasConduit(cell))return null;
+                var handle=rail.GetContents(cell).pickupableHandle;
+                var item=handle.IsValid()?rail.GetPickupable(handle):null;
+                if(!item)return null;
+                var k=item.GetComponent<KPrefabID>();
+                var pe=item.GetComponent<PrimaryElement>();
+                return new{symbol=Cargo(k,pe),type=Clean(item.GetComponent<KSelectable>().GetName())};
+            }
+            var flow=net=="gas"?Game.Instance.gasConduitFlow:Game.Instance.liquidConduitFlow;
+            if(!flow.HasConduit(cell))return null;
+            var c=flow.GetContents(cell);
+            return c.mass>0?new{element=Material(ElementLoader.FindElementByHash(c.element))}:null;
+        }
+        static string Cargo(KPrefabID k,PrimaryElement pe){
+            if(k.HasTag(GameTags.Egg))return "E";
+            if(k.HasTag(GameTags.Seed))return "S";
+            if(k.GetComponent<Edible>())return "F";
+            if(k.PrefabID()==pe.Element.tag){
+                Func<string,bool> tagged=names=>names.Split(' ').Any(t=>pe.Element.materialCategory==new Tag(t) || pe.Element.HasTag(new Tag(t)));
+                if(pe.ElementID==SimHashes.Polypropylene || pe.ElementID==SimHashes.HardPolypropylene)return "P";
+                if(tagged("RefinedMetal"))return "R";
+                string[] symbols={"r","m","f","c","o","s"};
+                for(int i=0;i<symbols.Length;i++)if(tagged(categories[i]))return symbols[i];
+            }
+            return k.HasTag(GameTags.IndustrialIngredient)?"I":"X";
+        }
+
+        // ---- other records
+        static object Priority(GameObject go){
+            var p=go.GetComponent<Prioritizable>();
+            if(!p || !p.IsPrioritizable())return null;
+            if(p.IsTopPriority())return "!";
+            int v=p.GetMasterPriority().priority_value;
+            return v>=1 && v<=9?(object)v:null;
+        }
+        static string Farm(GameObject go){
+            var wilt=go.GetComponent<WiltCondition>();
+            if(wilt && wilt.IsWilting())return "W";
+            var ripe=go.GetComponent<Harvestable>();
+            if(ripe && ripe.CanBeHarvested)return "H";
+            var grow=go.GetComponent<Growing>();
+            if(!grow || grow.IsGrown())return "A";                // grown without a harvest, such as an Arbor Tree's trunk
+            if(!grow.IsGrowing())return "S";
+            return Mathf.Clamp(Mathf.FloorToInt(10*grow.PercentOfCurrentHarvest()),0,9).ToString();
+        }
+        static string Debris(KPrefabID k,PrimaryElement pe,Edible food){
+            if(k.HasTag(GameTags.Egg))return "E";
+            if(k.HasTag(GameTags.Seed))return "S";
+            if(food)return "F";
+            if(k.HasTag(GameTags.Clothes) || k.HasTag(GameTags.Suit) || k.GetComponent<Equippable>())return "C";
+            if(pe.Element.IsGas || pe.Element.IsLiquid)return "B";
+            if(k.PrefabID()==pe.Element.tag)return "";             // a plain material: Python uses its terrain digit
+            return new[]{GameTags.IndustrialProduct,GameTags.IndustrialIngredient,GameTags.ManufacturedMaterial,GameTags.TechComponents,
+                GameTags.MedicalSupplies,GameTags.Medicine}.Any(t=>k.HasTag(t))?"M":"X";
+        }
+        // A reissued order is a new chore, or a new handle for a sweep, so it gets a new key.
+        static string Chosen(string key,FieldInfo field,object owner){
+            var chore=(Chore)field.GetValue(owner);
+            return key+(chore==null?"":":"+chore.id);
+        }
+        static IEnumerable<T> All<T>() where T:Component {
+            return UnityEngine.Object.FindObjectsByType<T>(FindObjectsSortMode.None);
+        }
+
+        void Scan(){
+            // Grid.Objects alone loses stacked pickups and co-occupying entities.
+            var living=Entities();
+            var candidates=new HashSet<GameObject>();
+            foreach(var b in All<Building>())candidates.Add(b.gameObject);
+            foreach(var a in All<OccupyArea>())candidates.Add(a.gameObject);
+            foreach(var d in All<Diggable>())candidates.Add(d.gameObject);
+            foreach(var m in All<Moppable>())candidates.Add(m.gameObject);
+            var loose=new HashSet<GameObject>(All<Pickupable>().Select(p=>p.gameObject));
+            candidates.ExceptWith(living);candidates.ExceptWith(loose);loose.ExceptWith(living);
+            foreach(var go in living)Entity(go);
+            foreach(var go in candidates)Observe(go,false);
+            foreach(var go in loose)Observe(go,true);
+        }
+        static HashSet<GameObject> Entities(){
+            var found=new HashSet<GameObject>();
+            foreach(MinionIdentity identity in Components.LiveMinionIdentities.Items)if(identity!=null)found.Add(identity.gameObject);
+            foreach(Brain brain in Components.Brains.Items)if(brain!=null && brain is CreatureBrain)found.Add(brain.gameObject);
+            return found;
+        }
+        bool Hidden(GameObject go){
+            var s=go.GetComponent<KSelectable>();
+            return s && !s.IsSelectable;                            // such as a geyser the player hasn't dug out
+        }
+        static object Germs(PrimaryElement pe){return pe?Germ(pe.DiseaseIdx,pe.DiseaseCount):null;}
+        void Entity(GameObject go){
+            int cell=Grid.PosToCell(go),i;
+            if(!visible.TryGetValue(cell,out i))return;
+            var k=go.GetComponent<KPrefabID>();
+            if(!k || k.HasTag(GameTags.Dead) || k.HasTag(GameTags.Stored) || k.HasTag(GameTags.StoredPrivate) || Hidden(go))return;
+            var s=go.GetComponent<KSelectable>();
+            string name=s?Clean(s.GetName()):k.PrefabID().Name,type="Duplicant",initial="D";
+            if(!go.GetComponent<MinionIdentity>()){
+                var kind=Assets.GetPrefab(k.PrefabID());
+                var shown=kind?kind.GetComponent<KSelectable>():null;
+                type=shown?Clean(shown.GetName()):name;
+                StringEntry family;                                 // Every morph and baby shares its family's letter.
+                string full=Strings.TryGet("STRINGS.CREATURES.FAMILY_PLURAL."+go.GetComponent<CreatureBrain>().species.Name.ToUpperInvariant(),out family)?Clean(family.String):type;
+                initial=full.Where(Char.IsLetter).Select(c=>Char.ToUpperInvariant(c).ToString()).FirstOrDefault()??"X";
+                if(name==type)name=null;
+            }
+            var p=Grid.CellToXY(cell);
+            objects.Add(new{kind="entity",key="o"+go.GetInstanceID(),type,name,initial,at=new[]{i},rect=new[]{p.x,p.y,1,1},germ=Germs(go.GetComponent<PrimaryElement>())});
+        }
+        // Ruins, geysers and other things on the building layer without a Building component.
+        static bool Feature(OccupyArea area){
+            return area && area.objectLayers!=null && area.objectLayers.Contains(ObjectLayer.Building);
+        }
+        void Observe(GameObject go,bool item){
+            // Position and footprint decide first. Nothing else is read for an object without a visible cell.
+            int cell=Grid.PosToCell(go);
+            if(!Grid.IsValidCell(cell) || Grid.WorldIdx[cell]!=world.id)return;
+            var b=go.GetComponent<Building>();
+            var area=go.GetComponent<OccupyArea>();
+            bool built=b && b.Def!=null;
+            int[] occupied=built?b.Def.PlacementOffsets.Select(o=>Grid.OffsetCell(cell,b.GetRotatedOffset(o))).ToArray():
+                area && area.OccupiedCellsOffsets!=null?area.OccupiedCellsOffsets.Select(o=>Grid.OffsetCell(cell,o)).ToArray():null;
+            if(occupied==null || occupied.Length==0 || item)occupied=new[]{cell};
+            int[] at=occupied.Where(visible.ContainsKey).Select(c=>visible[c]).Distinct().OrderBy(i=>i).ToArray();
+            if(at.Length==0)return;
+
+            var k=go.GetComponent<KPrefabID>();
+            var pickup=item?go.GetComponent<Pickupable>():null;
+            if((pickup && (pickup.storage || pickup.IsEntombed)) || (k && (k.HasTag(GameTags.Stored) || k.HasTag(GameTags.StoredPrivate))))return;
+            var dig=go.GetComponent<Diggable>();
+            var mop=go.GetComponent<Moppable>();
+            if(!dig && !mop && Hidden(go))return;
+            var receptacle=go.GetComponent<ReceptacleMonitor>();
+            var uproot=go.GetComponent<Uprootable>();
+            // Several wild plants lack the Plant tag, such as the Buried Muckroot and the Wheezewort.
+            bool plant=!built && !pickup && k && (k.HasTag(GameTags.Plant) || receptacle || uproot);
+            string key="o"+go.GetInstanceID(),net=null;
+            var pe=go.GetComponent<PrimaryElement>();
+            object germ=Germs(pe),priority=Priority(go);
+            Func<IEnumerable<int>,int[]> box=cells=>{
+                var points=cells.Select(c=>Grid.CellToXY(c)).ToArray();
+                int x=points.Min(p=>p.x),y=points.Min(p=>p.y);
+                return new[]{x,y,points.Max(p=>p.x)-x+1,points.Max(p=>p.y)-y+1};
+            };
+            var rect=box(occupied);
+            bool utility=false;
+            string type=k?k.PrefabID().Name:"",symbol=null;
+            var shown=go.GetComponent<KSelectable>();
+            if(shown)type=Clean(shown.GetName());
+            Action<string,string> order=(action,token)=>objects.Add(new{kind="order",key=token,action,type,rect,at,priority,utility,net,symbol});
+
+            if(built){
+                bool planned=go.GetComponent<Constructable>(),done=go.GetComponent<BuildingComplete>();
+                if(!planned && !done)return;                         // a cursor preview
+                type=TypeName(b.Def);symbol=Category(b.Def);
+                string line=Net(b.Def);
+                int from=-1,to=-1;
+                string bridge=line==null?Bridge(b,cell,out from,out to):null;
+                net=line??bridge;
+                utility=net!=null && !b.Def.IsFoundation;             // A joint plate is also a tile.
+                if(utility)rect=box(occupied.Where(visible.ContainsKey));   // A hidden bridge end stays hidden.
+                if(done)objects.Add(new{kind="building",key,type,symbol,rect,at,priority,utility,net,germ,element=pe?Material(pe.Element):null,
+                    backwall=b.Def.ObjectLayer==ObjectLayer.Backwall,layer=(int)b.Def.ObjectLayer,
+                    solid=b.Def.IsFoundation || Part<Door>(b.Def)!=null || Part<SimCellOccupier>(b.Def)!=null,battery=done?Stored(go):null});
+                else order("build",key);
+                if(line!=null)Segment(b,cell,key,type,line,planned);
+                else if(bridge!=null){
+                    bool flows=bridge!="power" && bridge!="automation";
+                    int i,j;
+                    bool first=visible.TryGetValue(from,out i),second=visible.TryGetValue(to,out j);
+                    if(first)objects.Add(new{kind="bridge",key,type,net,role=flows?"input":"link",cell=i,pair=second?(int?)j:null,way=Direction(from,to),planned});
+                    if(second)objects.Add(new{kind="bridge",key,type,net,role=flows?"output":"link",cell=j,pair=first?(int?)i:null,way=Direction(from,to),planned});
+                }else Ports(b,cell,key,type,planned);
+                var d=go.GetComponent<Deconstructable>();
+                if(done && d && d.IsMarkedForDeconstruction())order("deconstruct",key+":"+(d.chore==null?"":"d"+d.chore.id));
+            }else if(plant){
+                objects.Add(new{kind="plant",key,type,prefab=k.PrefabID().Name,rect,at,wild=!receptacle || !receptacle.Replanted,farm=Farm(go),germ});
+                var h=go.GetComponent<Harvestable>();
+                if(uproot && uproot.IsMarkedForUproot)order("uproot",Chosen(key+":u",uprootChore,uproot));
+                if(h && h.HasChore())order("harvest",Chosen(key+":h",harvestChore,h));
+            }else if(dig || mop){
+                type=Clean(Grid.Element[cell].name);
+                order(dig?"dig":"mop",key);
+            }else if(pickup){
+                if(!pe || !k || pe.Mass<=0)return;
+                var food=go.GetComponent<Edible>();
+                string prefab=k.PrefabID().Name,element=Material(pe.Element);
+                symbol=Debris(k,pe,food);
+                bool units=symbol=="S" || symbol=="E" || GameTags.DisplayAsUnits.Any(t=>k.HasTag(t));
+                if(symbol=="B"){prefab+="/"+element;type=Clean(pe.Element.name);}
+                objects.Add(new{kind="debris",key,type,prefab,symbol,rect,at,element,kg=pe.Mass,
+                    count=units?(int?)Mathf.RoundToInt(pe.Units):null,kcal=food?(float?)(food.Calories/1000):null,germ});
+                var sweep=go.GetComponent<Clearable>();
+                if(sweep && k.HasTag(GameTags.Garbage))order("sweep",key+":s"+((HandleVector<int>.Handle)sweepHandle.GetValue(sweep)).index);
+            }else if(Feature(area)){
+                // The ground covers its buried part, so only open cells show it.
+                at=occupied.Where(c=>visible.ContainsKey(c) && !Grid.Solid[c]).Select(c=>visible[c]).Distinct().OrderBy(i=>i).ToArray();
+                if(at.Length==0)return;
+                objects.Add(new{kind="building",key,type=Regex.Replace(type,@"\s",""),symbol="Z",rect,at,priority,utility,net,germ,element=(string)null,
+                    backwall=false,layer=(int)ObjectLayer.Building,solid=false,battery=(object)null});
+            }
+        }
+        static object Stored(GameObject go){
+            var battery=go.GetComponent<Battery>();
+            return battery && !go.GetComponent<PowerTransformer>()?new{joules=battery.JoulesAvailable,capacity=battery.Capacity}:null;
+        }
+    }
+}

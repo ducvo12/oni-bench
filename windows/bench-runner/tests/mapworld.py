@@ -1,0 +1,125 @@
+"""A made-up colony that answers like game/MapReader.cs: only what is revealed and in view enters a snapshot. Used by standin.py and test_map.py."""
+import csv
+import json
+from pathlib import Path
+
+COLUMNS = 'Metal|Mineral|Filtration Medium|Consumable Ore|Organic|Cultivable Soil|Liquefiable|Gas|Liquid|Miscellaneous'.split('|')
+with open(Path(__file__).resolve().parents[1] / 'docs/materials.csv', encoding='utf-8') as file:
+    ELEMENTS = {r['element_id']: dict(name=r['english_name'], state=r['state'], filters=[n for n, c in enumerate(COLUMNS) if r[c]]) for r in csv.DictReader(file)}
+ELEMENTS['Mystery'] = dict(name='Mystery Ore', state='Solid', filters=[0, 1])     # new elements without letters
+ELEMENTS['Halfway'] = dict(name='Halfway Ore', state='Solid', filters=[1, 4])
+CELL = dict(element='Oxygen', foundation=False, air='3', temperature=26.85, room=None, light=0, decor=0.0, radiation=0.0, germ=None)
+STEPS = {1: (-1, 0), 2: (1, 0), 4: (0, 1), 8: (0, -1)}
+
+
+def area(x, y, w=1, h=1):
+    return [(x + i, y + j) for i in range(w) for j in range(h)]
+
+
+def box(cells):
+    xs, ys = [c[0] for c in cells], [c[1] for c in cells]
+    return [min(xs), min(ys), max(xs) - min(xs) + 1, max(ys) - min(ys) + 1]
+
+
+class World:
+    def __init__(self, x=0, y=0, w=256, h=384):
+        self.inside, self.cells, self.fog, self.objects, self.count = set(area(x, y, w, h)), {}, set(), [], 0
+        self.pod, self.has_radiation = (x + w // 2, y + h // 2), False
+
+    def set(self, cells, **values):
+        for c in cells:
+            self.cells[c] = {**self.cells.get(c, CELL), **values}
+            if 'element' in values and 'air' not in values:
+                self.cells[c]['air'] = '.' if ELEMENTS[values['element']]['state'] != 'Gas' else '3' if values['element'] == 'Oxygen' else '0'
+
+    def add(self, kind, cells, key=None, **values):
+        self.count += 1
+        self.objects.append(dict(values, kind=kind, key=key or f'o{self.count}', cells=[tuple(c) for c in cells]))
+        return self.objects[-1]
+
+    def building(self, type, symbol, cells, **values):
+        return self.add('building', cells, **{**dict(type=type, symbol=symbol, priority=None, utility=False, net=None, germ=None, element=None, backwall=False,
+                                                     layer=1, solid=False, battery=None), **values})
+
+    def order(self, action, type, cells, priority=5, symbol=None, utility=False, net=None, key=None):
+        return self.add('order', cells, key, action=action, type=type, priority=priority, symbol=symbol, utility=utility, net=net)
+
+    def plant(self, type, prefab, cells, wild=True, farm='5', germ=None):
+        return self.add('plant', cells, type=type, prefab=prefab, wild=wild, farm=farm, germ=germ)
+
+    def entity(self, type, name, x, y, germ=None):
+        return self.add('entity', [(x, y)], type=type, name=name, initial=type[0], germ=germ)
+
+    def debris(self, element, x, y, kg, symbol='', type=None, prefab=None, count=None, kcal=None, germ=None):
+        return self.add('debris', [(x, y)], type=type or ELEMENTS[element]['name'], prefab=prefab or element, symbol=symbol, element=element, kg=kg,
+                        count=count, kcal=kcal, germ=germ)
+
+    def segment(self, net, prefab, type, x, y, links, planned=False, reading=None, priority=None):
+        """A line with its building, or with its order."""
+        s = self.add('segment', [(x, y)], net=net, prefab=prefab, type=type, links=links, planned=planned, reading=reading)
+        if planned:
+            self.order('build', type, [(x, y)], priority or 5, 'P', True, net, s['key'])
+        else:
+            self.building(type, 'P', [(x, y)], utility=True, net=net, key=s['key'], element='Copper', priority=priority)
+        return s
+
+    def bridge(self, net, type, first, second, way, planned=False):
+        return self.add('bridge', [first, second], net=net, type=type, way=way, planned=planned)
+
+    def port(self, owner, net, role, x, y, planned=False):
+        return self.add('port', [(x, y)], owner['key'], type=owner['type'], net=net, role=role, planned=planned)
+
+    def start(self):
+        return json.dumps(dict(x=self.pod[0], y=self.pod[1], radiation=self.has_radiation))
+
+    def snapshot(self, left, bottom, w, h):
+        cells, visible, used, objects = [], {}, set(), []
+        for i in range(w * h):
+            c = left + i % w, bottom + h - 1 - i // w
+            if c not in self.inside or c in self.fog:
+                cells.append('~' if c not in self.inside else '?')
+                continue
+            visible[c] = i
+            cells.append(dict(self.cells.get(c, CELL)))
+            used.add(cells[-1]['element'])
+        for o in self.objects:
+            shown = [c for c in o['cells'] if c in visible]
+            if not shown:
+                continue
+            out = {k: v for k, v in o.items() if k != 'cells'}
+            if o['kind'] == 'bridge':
+                ends = [visible.get(e) for e in o['cells']]
+                roles = ('link', 'link') if o['net'] in ('power', 'automation') else ('input', 'output')
+                objects += [dict(out, role=roles[n], cell=ends[n], pair=ends[1 - n]) for n in (0, 1) if ends[n] is not None]
+                continue
+            if o['kind'] in ('segment', 'port'):
+                out['cell'] = visible[shown[0]]
+                if o['kind'] == 'segment':
+                    x, y = shown[0]
+                    out['links'] = sum(n for n, (dx, dy) in STEPS.items() if o['links'] & n and (x + dx, y + dy) in visible)
+                    used |= {(o['reading'] or {}).get('element')} - {None}
+            else:
+                out.update(at=sorted(visible[c] for c in shown), rect=box(shown if o.get('utility') else o['cells']))
+                used |= {o.get('element')} - {None}
+            objects.append(out)
+        return dict(cells=cells, elements={e: ELEMENTS[e] for e in sorted(used)}, objects=objects)
+
+
+def worked():
+    """The worked First Night example of docs/mcp-design.md, with the numeric IDs it uses."""
+    world = World()
+    world.pod = 106, 51
+    world.fog = {(110, 53), (111, 53), (111, 52)}
+    world.set(area(80, 40, 60, 10), element='SandStone')
+    world.set([(110, 50), (111, 50)], element='CarbonDioxide')
+    things = {
+        12: world.building('Cot', 'F', area(103, 50, 2, 2), element='SandStone', priority=5),
+        8: world.building('Tile', 'T', [(109, 49)], element='SandStone', priority=5, solid=True, layer=9),
+        9: world.plant('Mealwood', 'BasicSingleHarvestPlant', area(101, 50, 1, 2)),
+        1: world.entity('Duplicant', 'Ada', 102, 50), 3: world.entity('Duplicant', 'Ren', 102, 50), 2: world.entity('Duplicant', 'Bo', 109, 50),
+        10: world.entity('Hatch', None, 110, 50),
+        13: world.order('build', 'Cot', area(105, 50, 2, 2), symbol='F'), 14: world.order('build', 'Cot', area(107, 50, 2, 2), symbol='F'),
+        15: world.order('build', 'InsulatedTile', [(109, 49)], 7, 'I')}
+    for element, x, kg in ('SandStone', 102, 400.0), ('SandStone', 109, 150.0), ('Cuprite', 109, 50.0), ('SandStone', 109, 50.0):
+        world.debris(element, x, 50, kg)
+    return world, {thing['key']: number for number, thing in things.items()}

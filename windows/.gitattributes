@@ -1,0 +1,2 @@
+# Keep every byte. The builds and saved runs compare SHA-256 hashes, and a changed line ending breaks them.
+* -text

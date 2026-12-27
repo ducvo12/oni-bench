@@ -6,6 +6,7 @@ An independent research project on how agents plan and adapt in Oxygen Not Inclu
 
 - For a local experiment without ONI, follow the [offline construction pilot](CONTRACT.md).
 - For the agent interface, see the [MCP design record](research/mcp-design.md) and [material dictionary](research/materials.csv). The design includes tools still under development.
+- Start with the [Windows runner and dashboard](windows/README.md), [build instructions](windows/SETUP.md) and [source credits](windows/ATTRIBUTION.md). The default six-tool profile is preserved alongside the opt-in `map-v1` profile. The configurable runner has only been tested offline.
 - The Windows pilot requires a separately installed game. Game files, colonies, raw captures and account settings stay local. Historical notes refer to earlier experiments and local artifacts.
 
 ## Offline tools
