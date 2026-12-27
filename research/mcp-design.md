@@ -205,16 +205,18 @@ Silently skip each expansion whose metric is absent from the selected summary. K
 **Agreed split.** Replace upstream `inspect` with three tools. Use arrays for both single and multiple targets.
 
 - `inspect_cell` accepts `cells` and filters the visible contents of the requested cells. For example, `{"cells":[[100,98]],"filters":["debris"]}` returns only loose debris at that tile, even if a duplicant and gas also occupy it. Apply the same visibility rules to every cell in a bulk request.
-- `inspect_id` accepts `ids` such as `[42,57]` and inspects those exact objects or orders. Both tools use the same internal object reader. Cell inspection reads environmental and room data directly by coordinate.
+- `inspect_id` accepts only an `ids` array, for example `{"ids":[42,57]}`. It returns the standard record for each requested visible object or order. Reject `filters` on this tool. Both tools use the same internal object reader. Cell inspection reads environmental and room data directly by coordinate.
 - `inspect_dupe` handles detailed duplicant inspection. Both general tools return only the seven `get_status` duplicant columns in order, `id`, `name`, `world`, `status`, `stress_pct`, `health`, `morale`.
 
 **Agreed grouping.** Group object records by type in the shared `fields` and `rows` format. Collect matching visible object IDs across all requested cells and inspect each distinct object once. Omit a separate cell-to-ID table. Four selected cells occupied by the same building yield one building record and at most one copy of its inventory. Different objects on the same cell remain distinct. The compact duplicant row alone cannot identify which requested tile contained the duplicant.
 
-**Agreed categories.** Environment, buildings, storage, configuration, utilities, duplicants, critters, plants, debris, orders and room. Preserve individual critter identities and omit their current activity. For replacement construction, keep the current building and the pending replacement order separate. Inspecting an order omits the assigned duplicant.
+**Agreed cell filters.** Only `inspect_cell` accepts `filters`. The nine categories are `environment`, `buildings`, `utilities`, `duplicants`, `critters`, `plants`, `debris`, `orders` and `room`. Filters select what to inspect. Both tools return the same building record, including its player-visible storage and configuration where applicable. Reject `storage` and `configuration` as independent filters.
+
+**Object details.** Preserve individual critter identities and omit their current activity. For replacement construction, keep the current building and the pending replacement order separate. Inspecting an order omits the assigned duplicant.
 
 Use `inspect_cell` for detailed readings such as terrain material, mass in kilograms, temperature in °C, germs by type and count, light in lux, decor and radiation in rads per cycle where available. Include pipe packet details when visible to the player. For plants, report player-visible growth progress and causes of wilting or stifling even when the Farming board shows only the health state.
 
-**Open for review.** Settle how storage and configuration relate to building filters, whether ID inspection accepts filters, individual debris ID allocation, limits, mixed request errors, room details and the detailed duplicant contract. The current debris board groups by cell and item type without exposing individual pile IDs.
+**Open for review.** Settle individual debris ID allocation, limits, mixed request errors, room details and the detailed duplicant contract. The current debris board groups by cell and item type without exposing individual pile IDs.
 
 ## Decision for tool 6 — `get_events`
 
