@@ -1,0 +1,29 @@
+# v0.15 evaluator review and local acceptance
+
+The Windows evaluation instructions (`evaluation/README.md`), exporter (`renderer/v0.15/BenchmarkBundle.cs`), capture (`renderer/v0.15/BenchmarkCapture.cs`), reader (`evaluation/scene.py`), starter questions (`evaluation/starter_questions.py`) and runner (`evaluation/runner.py`) were reviewed via linked Windows development history, including the recorded source edits. This is a source review, without a fresh filesystem checksum of the final Windows installation.
+
+The [Mac studio](../perception/studio/README.md) adapts the Windows scene reader, tools, question generator, provider record types and single-session loop. It omits the CLI transports, cloud clients and credential handling. The two implementations do not synchronize automatically. Recheck the source contract when the exporter changes.
+
+## Findings
+
+| Priority | Windows evidence | Local handling |
+| --- | --- | --- |
+| High for comparison | The original summary divides by graded replies. With one correct response and one simulated request error, the extracted code returned 100%. An error is recorded with null correctness. | Accuracy uses every attempted decision, so the same example scores 50%. Failure statuses remain separate. Report completion too if a future runner can stop early. |
+| High before external use | The reader checks PNG structure and CRCs but passes the original bytes. A full path check on text cannot catch ancillary metadata, a visible HUD label or a name inside the scene. | Decode and re-encode RGB with the existing PNG utility. Verify every masked pixel and both private files. Keep human inspection and all outputs local. No claim of automatic privacy detection. |
+| Medium | The recorded reader accepted an extra unused legend symbol and an occupant group with no placements. With synthetic sentinels both appeared in C, D and E only. This required modifying data and refreshing checksums or constructing a Scene directly. No evidence the current exporter writes those fields. | Reject unused symbols and empty groups before producing an observation. Compare cells, duplicates and footprint records with the v4 snapshot. Hashes catch accidental changes, not dishonest capture. |
+| Medium | A blank answer is marked empty and wrong. A multiline response was recorded as answered and wrong. A malformed tool stop can be an excluded error. | Empty, invalid, failed, refusal and exhausted responses remain in the denominator. Exact text match trims only outer whitespace. An explicit unknown is a submitted answer. The mock scripts exercise invalid and error paths. |
+| Medium | The Windows loop binds a response directly to its question and arm. It does not paste anonymous replies. The key's scene ID is optional. A changed session file has no independent verification against a frozen reply. | IDs are required on generated keys. A private digest binds trial, scene fingerprint, question, arm, repeat and completed record. Reject missing, duplicate, cross-run and changed records. This detects accidental mix-ups, not tampering by a writer who recomputes the digest. |
+| Medium | The generator and inspection tool share one data source. Some questions give away category, and an exact ID or lux reading may require a tool. A filter can expose utilities hidden in A. | Retain all legibility ratings. Approve only independently checked targets. Report presentation changes separately from visual recognition. Inspect is deliberately unable to test perception. |
+
+## What the counts mean
+
+- Input and output are inclusive totals for Studio. Reasoning is a subset of output. Cache counters describe portions of input. A future adapter reporting mutually exclusive uncached, cache-read and cache-write counts must normalize those once before aggregation. Do not add them to an already inclusive value. The Windows provider fields have different semantics across adapters. No adapter is selected or connected.
+- Sum input and output over **all** requests including retries and failures, then divide by correct decisions. Missing usage in any request makes that total unknown. Partial sums and reported counts remain in the report. With no correct decisions leave tokens per correct undefined. No usage is invented for a mock.
+- Each session records request and tool durations plus wall time. The overall timer covers the entire five-arm execution and comparison including session setup, excluding import, review and writing the report. Executed and attempted tool calls are separate. Capture timings remain separate. The Windows combined capture ends its internal wall timer before final serialization and disk I/O. It cannot estimate the standalone speed of either arm.
+- The scoring script has no paid calls, throughput estimate or inference latency. A future connected trial needs a clock from observation preparation through final decision, including preprocessing, queuing, follow-ups and failed attempts. The common capture must not be charged repeatedly as if each arm created it.
+
+## Verification and next capture
+
+Local tests round-trip a generated nine-file scene, replay the documented Windows demo facts and eight draft answers, try mismatched images, hashes, fog, timestamps, text extras and references, and verify session isolation, reply binding, accounting and private outputs. Run `python3 -m unittest tests.test_studio`. The Windows reader and scoring functions were also exercised separately using synthetic inputs from the linked source. No Windows files were written.
+
+The existing button supplies the necessary pilot inputs. A useful future change for the Windows lead would be an exporter version and per-frame clock, crop and zoom evidence persisted in the manifest. The present mod checks camera and time in memory, but its single stored time and projected rectangle cannot independently certify both frames after transfer. No mod change is required before the first manual capture.

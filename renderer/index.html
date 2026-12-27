@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ONI snapshot viewer</title>
+<link rel="stylesheet" href="viewer.css">
+</head>
+<body>
+<header>
+  <div class="title">
+    <h1 id="world">ONI snapshot viewer</h1>
+    <p id="facts"></p>
+  </div>
+  <div class="actions">
+    <label class="button">Open JSON…<input id="file" type="file" accept=".json,application/json"></label>
+    <button id="example" type="button">Generator room</button>
+    <button id="routes" type="button">Utility demo</button>
+    <button id="ranch" type="button">Ranch demo</button>
+  </div>
+</header>
+
+<p id="source" role="status"></p>
+<div id="error" role="alert" hidden>
+  <p id="error-text"></p>
+  <button id="error-close" type="button">Dismiss</button>
+</div>
+
+<main>
+  <section class="stage" aria-label="Map">
+    <canvas id="map" tabindex="0" role="application" aria-label="Cell map" aria-describedby="help"></canvas>
+    <div class="zoom">
+      <button id="zoom-in" type="button" aria-label="Zoom in">+</button>
+      <button id="zoom-out" type="button" aria-label="Zoom out">−</button>
+      <button id="fit" type="button">Fit</button>
+    </div>
+    <p id="readout" aria-hidden="true"></p>
+  </section>
+
+  <aside>
+    <fieldset class="modes">
+      <legend>View</legend>
+      <label><input type="radio" name="mode" value="materials" checked><span>Materials</span></label>
+      <label><input type="radio" name="mode" value="gas"><span>Gas overlay</span></label>
+    </fieldset>
+
+    <section id="networks" hidden>
+      <h2>Network focus</h2>
+      <div id="focus-options"></div>
+      <p id="network-note" class="note"></p>
+    </section>
+
+    <fieldset id="layers" hidden>
+      <legend>Reported layers</legend>
+      <label><input type="checkbox" checked value="building">Buildings <output></output></label>
+      <label><input type="checkbox" checked value="feature">Features <output></output></label>
+      <label><input type="checkbox" checked value="blueprint">Blueprints <output></output></label>
+      <label><input type="checkbox" checked value="duplicant">Duplicants <output></output></label>
+      <label><input type="checkbox" checked value="plant">Plants <output></output></label>
+      <label><input type="checkbox" checked value="critter">Critters <output></output></label>
+      <label><input type="checkbox" checked value="egg">Eggs <output></output></label>
+      <label><input type="checkbox" checked value="resource">Loose stacks <output></output></label>
+    </fieldset>
+
+    <section>
+      <h2>Cell inspector</h2>
+      <p class="note">B building or plan · F feature · C critter · P plant · E egg · R resource. Select a cell for all identities.</p>
+      <div id="inspector" aria-live="polite"></div>
+    </section>
+
+    <section>
+      <h2>Local icons</h2>
+      <p class="note">Choose PNGs you have permission to use. Match the exact prefab ID, such as Hatch.png.</p>
+      <div class="actions">
+        <button type="button" id="choose-icons">Choose PNGs…</button>
+        <input type="file" id="icons" accept="image/png" multiple hidden>
+        <button type="button" id="clear-icons" disabled>Clear</button>
+      </div>
+      <p class="note" id="icon-status" role="status">Letter markers · No icons loaded</p>
+    </section>
+
+    <section>
+      <h2>Legend</h2>
+      <p id="legend-note" class="note"></p>
+      <ul id="legend"></ul>
+    </section>
+
+    <section>
+      <h2>Entities</h2>
+      <p id="entity-note" class="note"></p>
+      <ul id="entities"></ul>
+    </section>
+
+    <p id="help" class="note">Drag to pan and scroll to zoom. Click a cell to inspect it. Focus the map to use arrow keys, + and − to zoom, 0 to fit and Esc to clear.</p>
+  </aside>
+</main>
+<div id="drop" aria-hidden="true">Drop a snapshot JSON file</div>
+
+<script src="snapshot.js"></script>
+<script src="fixture.js"></script>
+<script src="entities.js"></script>
+<script src="utilities.js"></script>
+<script src="viewer.js"></script>
+</body>
+</html>
