@@ -1,14 +1,14 @@
 # ONI Bench MCP design record
 
-Tool 1 of 38, `get_map`, implemented and tested offline on Windows · Tool 2, `get_status`, approved for First Night and assigned for implementation · Tool 38, `get_reports`, approved for First Night and awaiting implementation
+Tools 1 and 2 of 38, `get_map` and `get_status`, passed offline tests on Windows. Tool 38, `get_reports`, is approved for First Night and awaits implementation.
 
 Duc is reviewing tools in order and decides keep, defer or remove. The reviewed `get_map` example is the working JSON shape for implementation. Other tools remain in planning.
 
-**Windows implementation.** The opt-in `map-v1` profile adds `get_map` to the six existing tools. `baseline-v1` remains the default.
+**Windows implementation.** The opt-in `map-v1` profile (1.1.0) adds both tools. The six-tool `baseline-v1` remains the default. Edit the specification and dictionary in `research/`. Rebuild the runner after pulling design changes to refresh its generated copies.
 
-**Multi-world follow-up.** Assigned the Windows worker to add world selection and per-world viewports to `get_map`, rebuild, check offline regressions and make a local Conventional Commit. Verification and commit are pending. The assignment excludes implementing `get_status` and `get_reports`.
+**Multi-world support.** Both tools use the same world IDs for viewable planetoids and rocket interiors. The map saves a separate viewport per world. Verify rocket visibility and alert behavior in an attended game before relying on them.
 
-**Offline verification.** The Windows build log records a rebuilt RunHelper.dll (SHA-256 `342FB24C2FFFEE1E7DD8C55F4536078C3FF94ECDB9C1F177E5D89372FDE2DE7E`), a matching baseline snapshot and 42 passing tests. The worker reports that the 61 baseline files matched, the example matched exactly, stand-in game classes verified visibility and ID behavior under fog changes, and the runner used a real Codex executable with simulated game and model. No live ONI runs, installs or model trials were performed for this implementation.
+**Initial single-world tests.** The Windows build log records a rebuilt RunHelper.dll (SHA-256 `342FB24C2FFFEE1E7DD8C55F4536078C3FF94ECDB9C1F177E5D89372FDE2DE7E`), a matching baseline snapshot and 42 passing tests. The worker reports that the 61 baseline files matched, the example matched exactly, stand-in game classes verified visibility and ID behavior under fog changes, and the runner used a real Codex executable with simulated game and model. No live ONI runs, installs or model trials were performed for this implementation.
 
 **Integration notes.** The Windows project now includes the C# reader in `bench-runner/game/MapReader.cs` and Python rendering and serving in `bench-runner/agent/map_boards.py` and `bench-runner/agent/map_server.py`. The worker adapted MIT code for duplicants, critters, ruins and geysers and included the license in `bench-runner/game/THIRD_PARTY_NOTICES.md`. The worker added a profile-specific `answer_tokens` setting of 200000 in `map-v1` after finding long answers could be truncated. Actual token cost and live behavior remain unverified.
 
@@ -76,7 +76,7 @@ Use one run-wide numeric ID space for individual buildings, plants, duplicants, 
 
 ## Tool 2 — `get_status` (First Night)
 
-**Assignment.** Windows builder assigned to implement this contract in the opt-in runner alongside `get_map`. Preserve the six-tool default and baseline snapshot. Reuse compatible parts of the pinned MIT reader. Rebuild, run offline regression tests and commit locally using Conventional Commits. Implementation, commit and verification results are pending. This assignment excludes `get_reports` and `inspect`.
+**Implementation.** Windows commit `4eb8f70` adds all eight sections. The Windows worker reported 74 passing runner tests, including a fresh clone. Live behavior remains unverified. Research progress uses the button fill, printing time follows the displayed precision, and non-warning notifications currently count as informational. A notification that expires between observations can be missed.
 
 **Request.** Both `world` and `sections` are optional. With no arguments, return all eight sections for all player-viewable worlds. Supply a nonempty array of section names to return only those sections. For example, `{"sections":["time","alerts"]}` returns the clock and any matching notifications. Deduplicate repeated names. Reject the whole request for an unknown argument, invalid type, empty selector list or unknown section. Reject booleans and quoted numbers as world IDs. Unknown and inaccessible worlds return the same “World unavailable” error. On failure return no partial data and leave all state unchanged.
 
@@ -258,7 +258,7 @@ Static audit of macOS Steam build 27244950, from `Data/StreamingAssets/elements/
 
 The Windows worker implemented all 20 First Night boards and the other 21 planned boards in `map-v1`. Radiation is conditional on game support. Implementation is verified offline only.
 
-**Open integration work.** Connect `get_map` to the same integer world IDs as `get_status`. The profile currently omits `world` and rejects supplied values as unavailable. Restore references to world selection, `get_status` and `inspect` when supported. Wrangle, attack, disinfect and empty-pipe orders lack symbols and are absent. Critters currently receive new IDs on maturation. Reconcile this with persistent identity. The Windows copy of the design reflects the earlier planning snapshot.
+**Open integration work.** Add references to `inspect` when supported. Wrangle, attack, disinfect and empty-pipe orders lack symbols and are absent. Critters currently receive new IDs on maturation. Reconcile this with persistent identity.
 
 **Worker choices for review.** Utility lines appear on their own boards, Materials, Germs and Priorities, and are omitted from Structures. Bridges show only visible parts. Unassigned plants and room types use `@`. Critter variants use their family initial. Verify power states, plant growth, ports, room names and displayed precision against the game during a separately authorized live check.
 
