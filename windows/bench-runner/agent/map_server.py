@@ -1,10 +1,10 @@
-"""The MCP server of the profile map-v1: the six tools of server.py, unchanged, and get_map.
+"""The MCP server of the profile map-v1: the six tools of server.py, unchanged, get_map and get_status.
 
     python -B map_server.py <session folder>
 
-get_map asks the game for one rectangle through the same numbered calls. The current world, a viewport per world and the run's short IDs are in
-map.state in the session folder, because Codex can start this server more than once. They change only when a call succeeds. The game side gives
-planetoids their numbers (Worlds in game/MapReader.cs).
+Both ask the game for one reading through the same numbered calls. The current world, a viewport per world, the run's short IDs and the information
+alerts given so far are in map.state in the session folder, because Codex can start this server more than once. They change only when a call succeeds.
+The game side gives worlds their numbers (Worlds in game/MapReader.cs).
 """
 import json
 import os
@@ -15,22 +15,22 @@ import time
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import colony_status    # noqa: E402
 import map_boards       # noqa: E402
 import server           # noqa: E402
 
-UNAVAILABLE = 'The map is unavailable.'     # The reason goes to server.jsonl, not to the agent.
+UNAVAILABLE = dict(get_map='The map is unavailable.', get_status='The status is unavailable.')     # The reason goes to server.jsonl, not to the agent.
 
 
 def describe(available):
-    """The wording of research/mcp-design.md, without what this run does not have: get_status and inspect."""
+    """The wording of research/mcp-design.md, without what this run does not have: inspect."""
     groups = [g for g in map_boards.GROUPS if set(map_boards.GROUPS[g]) <= set(available)]
     text = [
         'Shows the colony as character grids. You start each run with an 80 × 60 view centered on the Printing Pod. You can request smaller views. The maximum '
-        'width is 80 tiles and the maximum height is 60 tiles. Use `world` to switch to a viewable world, or omit it to stay on the current world. You start on '
-        'world 1. Other planetoids are numbered 2, 3 and so on when you can first view them and keep their numbers for the whole run. Each world remembers its own '
-        'coordinates, dimensions and anchor. The first view of another world is 80 × 60 and centered on the middle of its revealed area. Calling get_map() or '
-        'requesting overlays without changing the viewport reuses that world’s saved rectangle. Selecting an unavailable world returns an error and keeps your '
-        'current view.',
+        'width is 80 tiles and the maximum height is 60 tiles. Set `world` to an integer ID from `get_status` to switch worlds. Home is always 1. Omit `world` to '
+        'stay on the current world. Your first view of another planetoid or a rocket interior defaults to 80 × 60 centered on the bounding rectangle of its '
+        'revealed cells. Each world remembers its own coordinates, dimensions and anchor. Calling get_map() or requesting overlays without changing the viewport '
+        'reuses that world’s saved rectangle. Selecting an unavailable world returns an error and keeps your current view.',
         'Supply `x` and `y` together to move, `w` and `h` together to resize, or both pairs to do both. Omitted viewport settings keep their previous values. '
         'The initial anchor is "center". Set "anchor":"bottom_left" to use the saved or supplied coordinates as the lower-left corner. The anchor stays in '
         'effect until you change it.',
@@ -39,7 +39,7 @@ def describe(available):
         'Each successful call returns the current x, y, w, h and anchor once for all boards. Every board labels both X endpoints, intervening multiples of 10 '
         'where space permits, and every Y row. X increases rightward and Y increases upward. The first row has the highest Y. An 80 × 60 view centered at '
         '(100, 100) covers x = 60–139 and y = 70–129 inclusive.',
-        'Outside the world, cells show ~. Inside the world, unrevealed cells show ?. A view entirely outside the world returns only ~ cells and becomes your '
+        'Use `get_status` for world size and coordinate limits. Outside the world, cells show ~. Inside the world, unrevealed cells show ?. A view entirely outside the world returns only ~ cells and becomes your '
         'current viewport.',
         'Seeing one occupied tile of a building, plant or construction order gives you its full bottom-left coordinates and dimensions, even if the footprint '
         'extends outside the viewport or into fog. A plant’s tip is enough even if its root is out of view. Boards keep the requested dimensions and '
@@ -67,7 +67,7 @@ def tool(available):
         return dict(type='integer', minimum=low, maximum=high, description=what)
     far = map_boards.FAR
     return dict(name='get_map', description=describe(available), inputSchema=dict(type='object', additionalProperties=False, properties=dict(
-        world=dict(type='integer', minimum=1, description='The number of a viewable world. Omit it to stay on the current world.'),
+        world=dict(type='integer', minimum=1, description='The ID of a viewable world, from get_status. Omit it to stay on the current world.'),
         x=whole(-far, far, 'With y: the anchor point'), y=whole(-far, far, 'With x: the anchor point'),
         w=whole(1, map_boards.MAX_W, 'With h: width in tiles'), h=whole(1, map_boards.MAX_H, 'With w: height in tiles'),
         anchor=dict(type='string', enum=['center', 'bottom_left']),
@@ -78,13 +78,13 @@ def tool(available):
 class MapServer(server.Server):
     def __init__(self, folder):
         super().__init__(folder)
-        self._info = dict(name='oni', version='1.1.0')
+        self._info = dict(name='oni', version='1.2.0')
         try:
             self.start = json.loads(self.read('map.start'))
         except (OSError, ValueError):       # No run yet, only a question which tools there are.
             self.start = {}
         self.available = map_boards.boards_available(self.start.get('radiation') is True)
-        self.session = type('Tools', (), dict(tools=[*server.TOOLS, tool(self.available)]))
+        self.session = type('Tools', (), dict(tools=[*server.TOOLS, tool(self.available), colony_status.TOOL]))
 
     def read(self, name):
         for wait in [.02] * 50 + [0]:       # Windows can refuse a file while the other side replaces it.
@@ -95,13 +95,13 @@ class MapServer(server.Server):
         raise OSError(f'{name} could not be read')
 
     def state(self):
-        """The current world, the saved viewports and the IDs given so far."""
+        """The current world, the saved viewports, the IDs and the information given so far."""
         try:
             return json.loads(self.read('map.state'))
         except FileNotFoundError:
             if type(self.start.get('x')) is not int or type(self.start.get('y')) is not int:
                 raise OSError('no starting point in map.start') from None
-            return dict(world=1, views={'1': dict(x=self.start['x'], y=self.start['y'], w=80, h=60, anchor='center')}, ids={}, last=0)
+            return dict(world=1, views={'1': dict(x=self.start['x'], y=self.start['y'], w=80, h=60, anchor='center')}, ids={}, last=0, told=[])
 
     def save(self, state):
         new = self.mail.folder / f'map.state.{os.getpid()}'
@@ -113,49 +113,66 @@ class MapServer(server.Server):
                 time.sleep(wait)
         raise OSError('map.state could not be saved')
 
-    def snapshot(self, world, view):
-        """(the reading, the viewport with its coordinates). A first view is asked for relative to the middle of the revealed cells."""
+    def ask(self, line, name):
+        """The game's reading for this call. Empty for a world that cannot be viewed, whatever the reason."""
         why = 'already submitted' if (self.mail.folder / 'submitted').exists() else self.mail.problem()
         if why:
             raise OSError(why)
+        answer = self.mail.ask(line)
+        if not re.fullmatch(name + r'\.[0-9]+', answer):
+            raise OSError('the game gave no reading')
+        seen = json.loads(self.read(answer))
+        if not seen:
+            raise map_boards.Refused('World unavailable')
+        return seen
+
+    def snapshot(self, world, view):
+        """(the reading, the viewport with its coordinates). A first view is asked for relative to the middle of the revealed cells."""
         if not 1 <= world <= 9999:
             raise map_boards.Refused('World unavailable')
         first = view['x'] is None
         left, bottom = map_boards.corner(dict(view, x=0, y=0) if first else view)
-        answer = self.mail.ask(f'get_map|{world}|{"~" * first}{left}|{"~" * first}{bottom}|{view["w"]}|{view["h"]}')
-        if not re.fullmatch(r'map\.[0-9]+', answer):
-            raise OSError('the game gave no map')
-        seen = json.loads(self.read(answer))
-        if not seen:
-            raise map_boards.Refused('World unavailable')
+        seen = self.ask(f'get_map|{world}|{"~" * first}{left}|{"~" * first}{bottom}|{view["w"]}|{view["h"]}', 'map')
         if seen.get('unrevealed'):
             raise map_boards.Refused('Nothing is revealed in this world yet. Supply x and y to choose a view.')
         return seen, dict(view, **dict(zip('xy', seen['middle']))) if first else view
 
     def get_map(self, given):
+        """(the answer, the state after it)"""
+        state = self.state()
+        world, view, boards = map_boards.settle(state['world'], state['views'], given, self.available)
+        seen, view = self.snapshot(world, view)
+        body, ids = map_boards.render(view, boards, seen, state['ids'], state['last'])
+        return body, dict(state, world=world, views={**state['views'], str(world): view}, ids=ids.known, last=ids.last)
+
+    def get_status(self, given):
+        world, sections = colony_status.settle(given)
+        state = self.state()
+        seen = self.ask(colony_status.call(world, sections), 'colony')
+        body, ids, told = colony_status.render(sections, seen, state['world'], state['ids'], state['last'], state['told'])
+        return body, dict(state, ids=ids.known, last=ids.last, told=told)
+
+    def reading(self, name, given):
         """(answer, None) or ({'error': ...}, reason for the operator). Nothing is saved before the whole answer exists."""
         try:
-            state = self.state()
-            world, view, boards = map_boards.settle(state['world'], state['views'], given, self.available)
-            seen, view = self.snapshot(world, view)
-            body, ids = map_boards.render(view, boards, seen, state['ids'], state['last'])
+            body, state = dict(get_map=self.get_map, get_status=self.get_status)[name](given)
             text = json.dumps(body, ensure_ascii=False, separators=(',', ':'))
-            self.save(dict(world=world, views={**state['views'], str(world): view}, ids=ids.known, last=ids.last))
+            self.save(state)
             return text, None
         except map_boards.Refused as error:
             return json.dumps(dict(error=str(error)), ensure_ascii=False), str(error)
         except Exception as error:          # A fault here must neither end the server nor tell the agent about hidden things.
-            return json.dumps(dict(error=UNAVAILABLE)), repr(error)
+            return json.dumps(dict(error=UNAVAILABLE[name])), repr(error)
 
     def handle(self, message):
         params = message.get('params') if isinstance(message, dict) and message.get('method') == 'tools/call' else None
-        if not isinstance(params, dict) or self._stage != 'ready' or params.get('name') != 'get_map' or 'id' not in message:
+        if not isinstance(params, dict) or self._stage != 'ready' or params.get('name') not in UNAVAILABLE or 'id' not in message:
             return super().handle(message)
-        began, given = time.monotonic(), params.get('arguments')
+        began, name, given = time.monotonic(), params['name'], params.get('arguments')
         given = {} if given is None else given
-        text, why = self.get_map(given)
+        text, why = self.reading(name, given)
         with open(self.mail.folder / 'server.jsonl', 'a', encoding='utf-8') as log:
-            log.write(json.dumps(dict(at=time.time(), tool='get_map', arguments=given, seconds=round(time.monotonic() - began, 3), answer=text, why=why)) + '\n')
+            log.write(json.dumps(dict(at=time.time(), tool=name, arguments=given, seconds=round(time.monotonic() - began, 3), answer=text, why=why)) + '\n')
         return self._result(message['id'], dict(content=[dict(type='text', text=text)], isError=why is not None))
 
 

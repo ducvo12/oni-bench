@@ -31,6 +31,10 @@ namespace BenchRun {
         // What this build can do for a profile. A new call needs code here and in Host.cs, and then a new name for the set.
         const string Bridge="run-calls/1";
         static readonly string[] Handled={"get_sandstone","get_cots","dig","build_cot","wait","submit"};
+        // Calls that the helper answers with a file of this name, and their exact form.
+        static readonly Dictionary<string,string[]> Readings=new Dictionary<string,string[]>{
+            {"get_map",new[]{"map.",@"\Aget_map\|[1-9][0-9]{0,3}\|(-?[0-9]{1,8}\|-?[0-9]{1,8}|~-?[0-9]{1,2}\|~-?[0-9]{1,2})\|([1-9]|[1-7][0-9]|80)\|([1-9]|[1-5][0-9]|60)\z"}},
+            {"get_status",new[]{"colony.",@"\Aget_status\|(0|[1-9][0-9]{0,3})\|(time|population|worlds|duplicants|alerts|research|schedules|printing)(,(time|population|worlds|duplicants|alerts|research|schedules|printing))*\z"}}};
         sealed class Chosen {
             public string Text,Source,Pin,Rehearsal,Line;
             public string[] Calls;
@@ -45,9 +49,9 @@ namespace BenchRun {
                 Speed=(int)want["speed"];Budget=(int)want["game_seconds"];Wall=60.0*(int)want["wall_minutes"];
                 Rehearsal=(string)profile["rehearsal"];
                 Calls=((System.Collections.ArrayList)profile["calls"]).Cast<string>().ToArray();
-                bool mapBridge=(string)profile["bridge"]==Bridge+"+map";
-                Require(mapBridge || (string)profile["bridge"]==Bridge,"INVALID profile "+want["profile"]+" needs the bridge "+profile["bridge"]+". This build has "+Bridge);
-                var no=Calls.Except(mapBridge?Handled.Concat(new[]{"get_map"}):Handled).ToArray();
+                bool more=(string)profile["bridge"]==Bridge+"+map+status";
+                Require(more || (string)profile["bridge"]==Bridge,"INVALID profile "+want["profile"]+" needs the bridge "+profile["bridge"]+". This build has "+Bridge+" and "+Bridge+"+map+status");
+                var no=Calls.Except(more?Handled.Concat(Readings.Keys):Handled).ToArray();
                 Require(Calls.Length>0 && no.Length==0,"INVALID profile "+want["profile"]+" uses calls this build does not handle: "+String.Join(", ",no));
                 Line="Config "+all["config"]+" | profile "+want["profile"]+" "+profile["version"]+" | objective "+want["objective"]+" | save "+want["save"]+", "+People+" duplicants | "
                     +want["model"]+" "+want["effort"]+" | web "+((bool)want["web"]?"on":"off")+" | "+Speed+"x, "+Budget+" game s | "+want["tokens"]+" tokens | "+want["wall_minutes"]
@@ -235,7 +239,7 @@ namespace BenchRun {
                             step=Step.Map;deadline=now+90;
                         }else if(step==Step.Map){
                             if(!sure)continue;
-                            if(ops==0){ops=1;s.Publish("op.1",s.Id+(c.Calls.Contains("get_map")?"|map|1|0":"|map|0|0"));continue;}
+                            if(ops==0){ops=1;s.Publish("op.1",s.Id+(c.Calls.Intersect(Readings.Keys).Any()?"|map|1|0":"|map|0|0"));continue;}
                             Show(f,"clock","cost","free","total");Show(Get(s,"scout"),"space","dig","cot");
                             s.Publish("first.state",Read(s,"host.state"));
                             step=Step.Ready;deadline=now+60;
@@ -267,16 +271,16 @@ namespace BenchRun {
                             else if(!sure){if(now-asked>40)throw new TimeoutException("The helper gave no reading: "+(f==null?"none":f["why"]));}
                             else if(q[0]=="get_sandstone")answer(Number(f["free"]).ToString("0.#",Session.Ci),"total="+f["total"]);
                             else if(q[0]=="get_cots")answer("{\"completed\":"+Cots(f["cots"])+",\"pending\":"+Cots(f["plans"])+"}","");
-                            else if(q[0]=="get_map"){
+                            else if(Readings.ContainsKey(q[0])){
                                 if(!ordered){
-                                    if(!Regex.IsMatch(ask,@"\Aget_map\|[1-9][0-9]{0,3}\|(-?[0-9]{1,8}\|-?[0-9]{1,8}|~-?[0-9]{1,2}\|~-?[0-9]{1,2})\|([1-9]|[1-7][0-9]|80)\|([1-9]|[1-5][0-9]|60)\z")){
-                                        answer("Error","invalid map rectangle");continue;
+                                    if(!Regex.IsMatch(ask,Readings[q[0]][1])){
+                                        answer("Error","invalid "+q[0]+" call");continue;
                                     }
                                     ops++;ordered=true;s.Publish("op."+ops,s.Id+"|"+ask);
                                 }else if(File.Exists(s.At("op."+ops+".done"))){
                                     var result=Get(s,"op."+ops+".done");
-                                    Require(result["clock.before"]==result["clock.after"],"Clock moved during map");
-                                    answer(result["ok"]=="yes"?"map."+ops:"Error",result["outcome"]);
+                                    Require(result["clock.before"]==result["clock.after"],"Clock moved during a reading");
+                                    answer(result["ok"]=="yes"?Readings[q[0]][0]+ops:"Error",result["outcome"]);
                                 }
                             }
                             else if(!ordered){ops++;ordered=true;s.Publish("op."+ops,s.Id+"|"+(q[0]=="dig"?"dig":"build")+"|"+q[1]+"|"+q[2]);}

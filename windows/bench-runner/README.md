@@ -35,14 +35,22 @@ The 50% usage-window guard, the subscription check and the approvals cannot be c
 
 ## The profile `map-v1`
 
-The six tools of `baseline-v1`, unchanged, and `get_map` as designed in [`research/mcp-design.md`](../../research/mcp-design.md). Choose it with `--set profile=map-v1`. The default stays
+The six tools of `baseline-v1`, unchanged, and `get_map` and `get_status` as designed in [`research/mcp-design.md`](../../research/mcp-design.md). Choose it with `--set profile=map-v1`. The default stays
 `baseline-v1`. **It has only been tested offline. Its first live run should be watched, and compared with the screen.**
 
-- `game/MapReader.cs` reads one rectangle inside ONI, only cells and objects the player can see. Partly adapted from an MIT project: `game/THIRD_PARTY_NOTICES.md`.
-- `agent/map_boards.py` validates requests, keeps the short IDs and draws the 41 boards. `agent/map_server.py` is the server.
-- `world` picks a planetoid by its number: 1 is home, others are numbered when they can first be viewed. `Worlds` in `MapReader.cs` keeps the numbers for a run.
-- The current world, a viewport per world and the IDs are in `map.state` in the session folder. Every raw reading stays there as `map.<n>`.
-- Not there yet: `get_status`, which would list the worlds and their limits. Radiation is only offered when the game has it.
+- `game/MapReader.cs` reads one rectangle inside ONI, only cells and objects the player can see. `game/StatusReader.cs` reads the sections of
+  `get_status`. Both are partly adapted from an MIT project: `game/THIRD_PARTY_NOTICES.md`.
+- `agent/map_boards.py` validates requests, keeps the short IDs and draws the 41 boards. `agent/colony_status.py` does the same for `get_status`. `agent/map_server.py` is the server.
+- `world` picks a planetoid or a rocket interior by its number: 1 is home, others are numbered when they can first be viewed. `get_status` lists them. `Worlds` in
+  `MapReader.cs` keeps the numbers for a run, for both tools.
+- The current world, a viewport per world, the IDs and the information alerts given so far are in `map.state` in the session folder. Every raw reading stays there as
+  `map.<n>` or `colony.<n>`.
+- `get_status` gives numbers with the digits the game shows. `contract.ps1` checks the formats in the installed game. Three things to know:
+  - The game shows no overall research percentage, only the bar on the research button. `progress_pct` is that bar.
+  - The Printing Pod counts in tenths of a cycle until the last 100 seconds, so `remaining_seconds` moves in steps of 60 until then.
+  - The severity `info` is every notification that is not a warning: good news, messages, events and tips. The game removes some by itself after a while, so one that comes
+    and goes during a `wait` is never seen.
+- Radiation is only offered when the game has it.
 - `answer_tokens` in a profile (optional, 200000 here) lets long answers reach the model whole. Without it Codex cuts the middle out of answers over about 10000
   tokens. All boards at 80 x 60 are about 220 kB, so mind the `tokens` limit of the run.
 
@@ -51,7 +59,7 @@ a run records the hash of every file it uses. Build again after a change there. 
 
 ## What needs game-side support first
 
-- **Any new game action.** The controller handles `get_sandstone`, `get_cots`, `dig`, `build_cot`, `wait`, `submit` (`run-calls/1`), and `get_map` for profiles with `run-calls/1+map`. A profile can rename, combine
+- **Any new game action.** The controller handles `get_sandstone`, `get_cots`, `dig`, `build_cot`, `wait`, `submit` (`run-calls/1`), and `get_map` and `get_status` for profiles with `run-calls/1+map+status`. A profile can rename, combine
   or leave out these. Anything else needs code in `Host.cs` and `Controller.cs`, a rebuild and a live check. Such a profile is refused until then.
 - Speeds above 3x, another warm-up, map area or build material. One wait is at most 300 game seconds in `baseline-v1` and 600 in the bridge.
 - A new save has only been tried with mock files. The map is drawn around the Printing Pod with one fixed window size. Rehearse a new save first.
@@ -68,5 +76,5 @@ a run records the hash of every file it uses. Build again after a change there. 
 - Afterwards the session folder holds `config.json`, `prompt.txt`, `calls.log` (every call, clock, reason), `final.state`, `codex/summary.json`,
   `codex/events.jsonl` and `Bench-<id>.sav`. Create `STOP` here to stop. `BenchRunner.exe cleanup <session>` removes the helper if ONI had to be closed by hand.
 
-Offline: `game\build.ps1`, then `python -B -m unittest test_run test_config test_map test_reader` in `tests` (about 2 minutes). They use a stand-in
+Offline: `game\build.ps1`, then `python -B -m unittest test_run test_config test_map test_status test_reader` in `tests` (about 3 minutes). They use a stand-in
 game, a stand-in Codex (`tests/fakecodex.py`) and a mock save. `..\SETUP.md` says how to repeat them with the real Codex program.

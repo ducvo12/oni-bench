@@ -29,7 +29,7 @@ Nothing is installed and ONI is not started. Every build of the mod is a new fil
 ## 3. Offline tests
 
 ```powershell
-cd bench-runner\tests; python -B -m unittest test_run test_config test_map test_reader; cd ..\..       # about 2 minutes
+cd bench-runner\tests; python -B -m unittest test_run test_config test_map test_status test_reader; cd ..\..       # about 3 minutes
 cd interface; python -B -m unittest discover -s tests; cd ..
 ```
 
@@ -64,6 +64,6 @@ bench-runner\game\BenchRunner.exe attend trial         # one Codex session, uses
 ```
 
 A person has to attend. `start-approval.txt` in `bench-runner` needs a line `APPROVED`. Each step then waits for a file in the session folder, as
-[bench-runner/README.md](bench-runner/README.md) explains. Rehearse first. `--set profile=map-v1` adds `get_map`.
+[bench-runner/README.md](bench-runner/README.md) explains. Rehearse first. `--set profile=map-v1` adds `get_map` and `get_status`.
 
 Sessions are in `%USERPROFILE%\ONI-Bench\BenchRunnerLogs`. They hold saves, the full conversation and account facts such as the plan. Never commit them.

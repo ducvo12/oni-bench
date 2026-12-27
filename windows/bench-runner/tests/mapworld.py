@@ -1,4 +1,5 @@
-"""A made-up colony that answers like game/MapReader.cs: only what is revealed and in view enters a snapshot. Used by standin.py and test_map.py."""
+"""A made-up colony that answers like game/MapReader.cs: only what is revealed and in view enters a snapshot. Used by standin.py and the tests.
+Colony answers like game/StatusReader.cs."""
 import csv
 import json
 from pathlib import Path
@@ -23,6 +24,7 @@ def box(cells):
 
 class World:
     def __init__(self, x=0, y=0, w=256, h=384):
+        self.limits = dict(x_min=x, x_max=x + w - 1, y_min=y, y_max=y + h - 1)
         self.inside, self.cells, self.fog, self.objects, self.count = set(area(x, y, w, h)), {}, set(), [], 0
         self.pod, self.has_radiation = (x + w // 2, y + h // 2), False
 
@@ -114,6 +116,35 @@ class World:
                 used |= {o.get('element')} - {None}
             objects.append(out)
         return dict(cells=cells, elements={e: ELEMENTS[e] for e in sorted(used)}, objects=objects)
+
+
+class Colony:
+    """worlds: the viewable ones by number, as in Session.worlds of test_map.py. names: {number: (name, type, kcal)}"""
+
+    def __init__(self, worlds, names):
+        self.worlds, self.names, self.people, self.alerts, self.count = worlds, names, [], [], 0
+        self.time, self.research = dict(cycle=1, seconds=125, is_night=False), None
+        self.schedules, self.printing = [dict(name='Default', current_block='Work')], dict(ready=False, remaining_seconds=1200.0)
+
+    def person(self, key, name, world, status=(), stress=0.0, health=100.0, morale=0.0):
+        self.people.append(dict(key=key, name=name, world=world, status=list(status), stress_pct=stress, health=health, morale=morale))
+
+    def alert(self, severity, title, world=None):
+        self.count += 1
+        self.alerts.append(dict(occurrence=self.count, severity=severity, title=title, world=world))
+        return self.count
+
+    def answer(self, number, sections):
+        if number != '0' and number not in self.worlds:
+            return {}
+
+        def here(world):
+            return str(world) in self.worlds and number in ('0', str(world))
+        whole = dict(time=self.time, population=len(self.people), research=self.research, schedules=self.schedules, printing=self.printing,
+                     duplicants=[p for p in self.people if here(p['world'])], alerts=[a for a in self.alerts if a['world'] is None or here(a['world'])],
+                     worlds=[dict(self.worlds[n].limits, id=int(n), name=name, type=type, population=sum(p['world'] == int(n) for p in self.people), food_kcal=kcal)
+                             for n, (name, type, kcal) in self.names.items() if here(n)])
+        return {s: whole[s] for s in sections.split(',')}
 
 
 def worked():

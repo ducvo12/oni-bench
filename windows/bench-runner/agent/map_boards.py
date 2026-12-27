@@ -246,6 +246,13 @@ class Ids:
             self.last += 1
             self.known[key] = self.last
 
+    def give(self, keys):
+        """Numbers for records without a place, in the order of the table."""
+        for key in keys:
+            if key not in self.known:
+                self.last += 1
+                self.known[key] = self.last
+
     def __getitem__(self, item):
         return self.known[item['key']]
 

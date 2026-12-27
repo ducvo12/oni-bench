@@ -85,13 +85,20 @@ def game():
             op = folder / f'op.{g["done"] + 1}'
             if op.exists():
                 _, verb, x, y, *more = op.read_text(encoding='utf-8-sig').split('|')
-                at, ok = verb != 'get_map' and (int(x), int(y)), True
+                at, ok = verb not in ('get_map', 'get_status') and (int(x), int(y)), True
                 if verb == 'get_map':
                     put('map' + op.suffix, json.dumps(worlds[x].answer(y, *more) if x in worlds else {}))
+                elif verb == 'get_status':
+                    put('colony' + op.suffix, json.dumps(colony.answer(x, y)))
                 elif verb == 'map':
                     if x == '1':
-                        from mapworld import World, worked
+                        from mapworld import Colony, World, worked
                         worlds = {'1': worked()[0], '2': World(300, 0, 40, 40)}
+                        colony = Colony(worlds, {'1': ('Terra', 'planetoid', 14800.0), '2': ('Star Hopper', 'rocket', 0.0)})
+                        for thing in worlds['1'].objects:
+                            if thing.get('type') == 'Duplicant':
+                                colony.person(thing['key'], thing['name'], 1)
+                        colony.alert('info', 'Research complete')
                         put('map.start', worlds['1'].start())
                     put('map', MAP)
                     put('scout', 'space=5\nplaces=\ndig=103,206\ncot=108,206\n')

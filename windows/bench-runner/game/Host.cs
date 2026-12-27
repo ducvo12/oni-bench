@@ -17,7 +17,8 @@ using UnityEngine;
 //
 //   host.state     what holds now: clock, last finished order, stock, blueprints, cots. why= is empty when stock is freshly counted
 //   op.<n>         from the controller: <session>|<verb>|<x>|<y>. Verbs: dig, build, map. Taken in order, each once
-//                  or <session>|get_map|<world>|<left>|<bottom>|<width>|<height>, which writes map.<n>. Only after map with x=1, which writes map.start
+//                  or <session>|get_map|<world>|<left>|<bottom>|<width>|<height>, which writes map.<n>,
+//                  or <session>|get_status|<world or 0>|<sections>, which writes colony.<n>. Both only after map with x=1, which writes map.start
 //   op.<n>.done    its outcome
 //   map, scout     written by the verb map. scout is for the operator only
 //   host.error     the host stopped for good
@@ -92,15 +93,19 @@ namespace BenchRun {
         }
 
         MapReader maps;
+        StatusReader colony;
         void Take(){
             int n=done+1;
             string request=s.Read("op."+n);
-            if(maps!=null && request.StartsWith(s.Id+"|get_map|",StringComparison.Ordinal)){
+            bool map=request.StartsWith(s.Id+"|get_map|",StringComparison.Ordinal);
+            if(maps!=null && (map || request.StartsWith(s.Id+"|get_status|",StringComparison.Ordinal))){
                 if(!s.Fresh("heartbeat",5))throw new FormatException("No controller");
                 using(new FileStream(s.At("op."+n+".taken"),FileMode.CreateNew,FileAccess.Write,FileShare.None)){}
                 startFrame=frame;startClock=Clock;
-                try{s.Publish("map."+n,maps.Read(request.Split('|')));}
-                catch(Exception error){Done(false,"map unavailable",error.GetType().Name,false);return;}
+                try{
+                    if(map)s.Publish("map."+n,maps.Read(request.Split('|')));
+                    else s.Publish("colony."+n,colony.Read(request.Split('|')));
+                }catch(Exception error){Done(false,map?"map unavailable":"status unavailable",error.GetType().Name,false);return;}
                 Done(true,"written",null,false);
                 return;
             }
@@ -113,7 +118,7 @@ namespace BenchRun {
             else if(m.Groups[2].Value=="build")build=new NativeBuild(new[]{new Order(Survey.Cot,x,y,Survey.Material)});
             else{
                 Map();
-                if(x==1){maps=new MapReader();s.Publish("map.start",maps.Start());}
+                if(x==1){var worlds=new Worlds();maps=new MapReader(worlds);colony=new StatusReader(worlds);s.Publish("map.start",maps.Start());}
                 Done(true,"written",null,false);
             }
         }

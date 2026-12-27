@@ -11,7 +11,7 @@ import unicodedata
 import unittest
 
 import mapworld
-from mapworld import World, area
+from mapworld import Colony, World, area
 import test_run
 from test_run import HERE, config
 
@@ -30,6 +30,7 @@ class Session:
 
     def __init__(self, world, ids=None):
         self.world, self.worlds, self.asked = world, {'1': world}, []       # worlds: the ones that can be viewed, by number
+        self.colony = Colony(self.worlds, {'1': ('Terra', 'planetoid', 14800.0)})
         self.room = tempfile.TemporaryDirectory()
         self.folder = Path(self.room.name) / ('a' * 32)
         self.folder.mkdir()
@@ -48,10 +49,11 @@ class Session:
 
     def answer(self, line):
         self.asked.append(line)
-        name, number, *place = line.split('|')
-        assert name == 'get_map', line
-        (self.folder / f'map.{len(self.asked) + 1}').write_text(json.dumps(self.worlds[number].answer(*place) if number in self.worlds else {}))
-        return f'map.{len(self.asked) + 1}'
+        name, number, *rest = line.split('|')
+        file, source = dict(get_map=('map', self.worlds.get(number)), get_status=('colony', self.colony))[name]
+        file += f'.{len(self.asked) + 1}'
+        (self.folder / file).write_text(json.dumps(source.answer(*[number] * (name == 'get_status'), *rest) if source else {}))
+        return file
 
     def raw(self, name='get_map', given=None):
         return self.server.handle(dict(jsonrpc='2.0', id=1, method='tools/call', params=dict(name=name, arguments=given or {})))['result']
@@ -204,7 +206,7 @@ class MapTest(unittest.TestCase):
             self.assertEqual('radiation' in listed, radiation)
             self.assertEqual(schema['world']['type'], 'integer')
             self.assertIn('`world`', text)
-            for absent in 'get_status', '`inspect`', *['radiation'] * (not radiation):
+            for absent in '`inspect`', *['radiation'] * (not radiation):
                 self.assertNotIn(absent, text)
             for quoted in re.findall(r'"([a-z_]+(?:\.[a-z_]+)?)"', text):
                 self.assertIn(quoted, [*listed, 'x', 'y', 'w', 'h', 'anchor', 'center', 'bottom_left'])
@@ -694,7 +696,7 @@ class MapTest(unittest.TestCase):
         s.server.mail.ask = lambda line: 'got ' + line
         self.assertEqual(s.raw('dig', dict(x=3, y=4)), dict(content=[dict(type='text', text='got dig|3|4')], isError=False))
         self.assertEqual(s.raw('dig', dict(x=3))['content'][0]['text'], 'Error')
-        unknown = s.server.handle(dict(jsonrpc='2.0', id=1, method='tools/call', params=dict(name='get_status', arguments={})))
+        unknown = s.server.handle(dict(jsonrpc='2.0', id=1, method='tools/call', params=dict(name='inspect', arguments={})))
         self.assertIn('error', unknown)
 
     def test_generated_copies(self):

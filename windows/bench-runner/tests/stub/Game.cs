@@ -1,4 +1,4 @@
-// Stand-ins for the game classes that game/MapReader.cs uses, so that file itself can run offline. Written for the tests, not taken from the game.
+// Stand-ins for the game classes that game/MapReader.cs and StatusReader.cs use, so that these files themselves can run offline. Written for the tests, not taken from the game.
 // Reading a hidden cell, or a component of an object without a visible cell, is written to Watch.Leaks.
 using System;
 using System.Collections.Generic;
@@ -55,10 +55,12 @@ namespace UnityEngine {
     }
     public class Component:Object {
         public GameObject gameObject;
+        public string GetProperName(){return "unused";}
         public T GetComponent<T>(){return gameObject.GetComponent<T>();}
     }
 }
 public class KMonoBehaviour:Component {}
+public sealed class Transform:Component {}
 public struct Vector2I {public int x,y;}
 public struct CellOffset {public int x,y;public CellOffset(int a,int b){x=a;y=b;}}
 public struct Tag {
@@ -129,13 +131,19 @@ public static class Grid {
     public static int CellBelow(int c){return c-WidthInCells;}
 }
 public sealed class WorldContainer:KMonoBehaviour {
-    public int id;public string worldName="";public bool IsDiscovered,IsModuleInterior;public float DiscoveryTimestamp;public Vector2 minimumBounds,maximumBounds;
+    public int id;public float food;public WorldContainer worldInventory{get{return this;}}public bool IsDiscovered,IsModuleInterior;public float DiscoveryTimestamp;public Vector2 minimumBounds,maximumBounds;
 }
 // Without activeWorld: the reader must not depend on what the game shows.
 public sealed class ClusterManager {
     public static readonly ClusterManager Instance=new ClusterManager();
     public List<WorldContainer> WorldContainers=new List<WorldContainer>();
     public WorldContainer GetStartWorld(){return WorldContainers.First(w=>w.id==0);}
+}
+public sealed class ClusterGridEntity:KMonoBehaviour {public string Name;}
+public static class ClusterUtil {
+    static int World(GameObject go){int w=Grid.WorldIdx[go.cell];return w==255?-1:w;}
+    public static int GetMyWorldId(this GameObject go){return World(go);}
+    public static int GetMyWorldId(this KMonoBehaviour part){return World(part.gameObject);}
 }
 public static class DlcManager {public static bool IsExpansion1Active(){return true;}public static bool FeatureRadiationEnabled(){return true;}}
 public static class GameUtil {
@@ -152,7 +160,56 @@ public sealed class Diseases {
     public Disease FoodGerms=new Disease{Name="Food Poisoning"},SlimeGerms=new Disease{Name="Slimelung"},PollenGerms=new Disease(),ZombieSpores=new Disease(),RadiationPoisoning=new Disease();
     public Disease this[int i]{get{return i==0?FoodGerms:SlimeGerms;}}
 }
-public sealed class Db {static readonly Db db=new Db();public static Db Get(){return db;}public Diseases Diseases=new Diseases();}
+public sealed class Db {static readonly Db db=new Db();public static Db Get(){return db;}public Diseases Diseases=new Diseases();public Amounts Amounts=new Amounts();public Attributes Attributes=new Attributes();}
+public sealed class Vitals:KMonoBehaviour {public float stress,health=100,morale;}
+public sealed class AmountInstance {public float value,max;public float GetMax(){return max;}}
+public sealed class Amount {public Func<Vitals,AmountInstance> of;public AmountInstance Lookup(GameObject go){var v=go.GetComponent<Vitals>();return v?of(v):null;}}
+public sealed class Amounts {public Amount Stress=new Amount{of=v=>new AmountInstance{value=v.stress*2,max=200}},HitPoints=new Amount{of=v=>new AmountInstance{value=v.health,max=100}};}
+public sealed class AttributeInstance {public float total;public float GetTotalDisplayValue(){return total;}}
+public sealed class Attribute {public AttributeInstance Lookup(GameObject go){var v=go.GetComponent<Vitals>();return v?new AttributeInstance{total=v.morale}:null;}}
+public sealed class Attributes {public Attribute QualityOfLife=new Attribute();}
+public sealed class GameClock {
+    public static readonly GameClock Instance=new GameClock();
+    public int cycle;public float seconds=125.9f;
+    public int GetCycle(){return cycle;}
+    public float GetTimeSinceStartOfCycle(){return seconds;}
+    public bool IsNighttime(){return seconds>=525;}
+}
+public class WorldResourceAmountTracker<T> {
+    static readonly WorldResourceAmountTracker<T> it=new WorldResourceAmountTracker<T>();
+    public static WorldResourceAmountTracker<T> Get(){return it;}
+    public float CountAmount(Dictionary<string,float> by,WorldContainer inventory,bool reachable){return reachable?inventory.food:-1;}
+}
+public sealed class RationTracker {}
+public sealed class StatusItemCategory {public string Id;}
+public sealed class StatusItem {public bool showInHoverCardOnly;}
+public sealed class StatusItemGroup {
+    public struct Entry {public StatusItem item;public StatusItemCategory category;public string text;public string GetName(){return text;}}
+    public List<Entry> all=new List<Entry>();
+    public int Count{get{return all.Count;}}
+    public Entry this[int i]{get{return all[i];}}
+}
+public enum NotificationType {Bad=1,Good,BadMinor,Neutral,Tutorial,Messages,DuplicantThreatening,Event,MessageImportant,Custom}
+public sealed class Notification {public NotificationType Type;public string titleText;public Transform clickFocus;public float GameTime;}
+public sealed class NotificationScreen {
+    public static readonly NotificationScreen Instance=new NotificationScreen();
+    List<Notification> notifications=new List<Notification>();
+    public List<Notification> Shown(){return notifications;}
+}
+public sealed class Tech {public string Name;}
+public sealed class TechInstance {public Tech tech;public float part;public float GetTotalPercentageComplete(){return part;}}
+public sealed class Research {public static readonly Research Instance=new Research();public TechInstance active;public TechInstance GetActiveResearch(){return active;}}
+public sealed class ScheduleBlock {public string name;}
+public sealed class Schedule {public string name,now;public ScheduleBlock GetCurrentScheduleBlock(){return new ScheduleBlock{name=now};}}
+public sealed class ScheduleManager {
+    public static readonly ScheduleManager Instance=new ScheduleManager();
+    public List<Schedule> all=new List<Schedule>{new Schedule{name="Default",now="Work"},new Schedule{name="Night Shift",now="Bedtime"}};
+    public List<Schedule> GetSchedules(){return all;}
+}
+public sealed class Immigration {public static readonly Immigration Instance=new Immigration();public bool ImmigrantsAvailable;public float left=1230;public float GetTimeRemaining(){return left;}}
+public sealed class GameFlowManager:UnityEngine.Object {public static readonly GameFlowManager Instance=new GameFlowManager();public bool over;public bool IsGameOver(){return over;}}
+public sealed class Operational:KMonoBehaviour {public bool IsOperational=true;}
+public sealed class Telepad:KMonoBehaviour {}
 public enum ObjectLayer {Building=1,Backwall=2,FoundationTile=9,GasConduit=12,LiquidConduit=16,LiquidConduitConnection=19,SolidConduit=20,Wire=26,WireConnectors=29,LogicGate=30,LogicWire=31}
 public enum ConduitType {None,Gas,Liquid,Solid}
 public enum Orientation {Neutral}
@@ -245,7 +302,7 @@ public sealed class KPrefabID:KMonoBehaviour {
     public bool HasTag(Tag t){return tags.Contains(t.Name);}
 }
 public static class Assets {public static GameObject GetPrefab(Tag t){var g=new GameObject{prefab=true};g.Add(new KSelectable{shown=t.Name=="HatchHard"?"Stone Hatch":t.Name});return g;}}
-public sealed class KSelectable:KMonoBehaviour {public string shown="";public bool IsSelectable=true;public string GetName(){return "<link=\"X\">"+shown+"</link>";}}
+public sealed class KSelectable:KMonoBehaviour {public string shown="";public bool IsSelectable=true;public StatusItemGroup group;public StatusItemGroup GetStatusItemGroup(){return group;}public string GetName(){return "<link=\"X\">"+shown+"</link>";}}
 public sealed class PrimaryElement:KMonoBehaviour {
     public SimHashes ElementID;public float Mass=1,Units=1;public byte DiseaseIdx=255;public int DiseaseCount;
     public Element Element{get{return ElementLoader.All[ElementID];}}
@@ -278,6 +335,7 @@ public static class Components {
     public sealed class Cmps<T> {public List<T> Items=new List<T>();}
     public static readonly Cmps<MinionIdentity> LiveMinionIdentities=new Cmps<MinionIdentity>();
     public static readonly Cmps<Brain> Brains=new Cmps<Brain>();
+    public static readonly Cmps<Telepad> Telepads=new Cmps<Telepad>();
 }
 
 // The colony: a strip of floor with one of most things. "hidden" adds other things behind the fog, which starts at x=30.
@@ -285,10 +343,53 @@ public static class Components {
 public static class Program {
     static void World(int id,int left,int right,int top,int hidden){
         var w=new WorldContainer{id=id,IsDiscovered=id==0,minimumBounds=new Vector2(left,0),maximumBounds=new Vector2(right,top-hidden)};
+        new GameObject{prefab=true}.Add(w);w.gameObject.Add(new ClusterGridEntity{Name="<link=\"X\">World "+id+"</link>"});
         ClusterManager.Instance.WorldContainers.Insert(0,w);                // home is not the first in the list
         for(int x=left;x<=right;x++)for(int y=0;y<=top;y++)Grid.WorldIdx[Grid.XYToCell(x,y)]=(byte)id;
     }
-    // Things that happen between two readings: discover=<world>@<cycle>, rename=<world>, board=<world>, leave=<world>, reveal=<x>,<y>,<w>,<h>
+    // Things that happen between two readings: discover=<world>@<cycle>, rename=<world>, board=<world>@<cycle>, leave=<world>, scrap=<world>,
+    // reveal=<x>,<y>,<w>,<h>, person=<name>,<x>,<y>, food=<world>,<calories>, alert=<title>,<type>,<world or ->, clear=<title>, again=<title>,<time>,
+    // now=<cycle>,<seconds>, tech=<name>,<part>, print=<seconds or ready or off or over>, vitals=<name>,<stress>,<health>,<morale>
+    static readonly Dictionary<string,Notification> notes=new Dictionary<string,Notification>();
+    static float F(string s){return Single.Parse(s,System.Globalization.CultureInfo.InvariantCulture);}
+    static void Person(string name,int x,int y){
+        var g=Thing("Minion",name,x,y,Box(1,1));
+        g.Add(new Vitals{stress=12.4f,health=99.6f,morale=7});
+        var group=g.GetComponent<KSelectable>().group=new StatusItemGroup();
+        foreach(var e in new[]{"Metabolism|Hungry","Main|<b>Idle</b>","|No category"}){
+            var p=e.Split('|');
+            group.all.Add(new StatusItemGroup.Entry{item=new StatusItem(),category=p[0]==""?null:new StatusItemCategory{Id=p[0]},text=p[1]});
+        }
+        group.all.Add(new StatusItemGroup.Entry{item=new StatusItem{showInHoverCardOnly=true},text="Hover only"});
+        Components.LiveMinionIdentities.Items.Add(g.Add(new MinionIdentity()));
+    }
+    static bool StatusEvent(string what,string[] n){
+        var screen=NotificationScreen.Instance.Shown();
+        switch(what){
+            case "person":Person(n[0],Int32.Parse(n[1]),Int32.Parse(n[2]));return true;
+            case "food":ClusterManager.Instance.WorldContainers.First(o=>o.id==Int32.Parse(n[0])).food=F(n[1]);return true;
+            case "alert":
+                var note=new Notification{titleText=n[0],Type=(NotificationType)Enum.Parse(typeof(NotificationType),n[1])};
+                if(n[2]!="-"){
+                    var w=ClusterManager.Instance.WorldContainers.First(o=>o.id==Int32.Parse(n[2]));
+                    note.clickFocus=new GameObject{prefab=true,cell=Grid.XYToCell((int)w.minimumBounds.x,0)}.Add(new Transform());
+                }
+                screen.Add(note);notes[n[0]]=note;return true;
+            case "clear":screen.RemoveAll(o=>o.titleText==n[0]);return true;
+            case "again":screen.Remove(notes[n[0]]);notes[n[0]].GameTime=F(n[1]);screen.Add(notes[n[0]]);return true;
+            case "now":GameClock.Instance.cycle=Int32.Parse(n[0]);GameClock.Instance.seconds=F(n[1]);return true;
+            case "tech":Research.Instance.active=new TechInstance{tech=new Tech{Name="<link=\"X\">"+n[0]+"</link>"},part=F(n[1])};return true;
+            case "print":
+                Immigration.Instance.ImmigrantsAvailable=n[0]=="ready";GameFlowManager.Instance.over=n[0]=="over";
+                Components.Telepads.Items[0].GetComponent<Operational>().IsOperational=n[0]!="off";
+                if(Char.IsDigit(n[0][0]))Immigration.Instance.left=F(n[0]);
+                return true;
+            case "vitals":
+                var v=Components.LiveMinionIdentities.Items.Select(m=>m.gameObject).First(g=>g.GetComponent<KSelectable>().shown==n[0]).GetComponent<Vitals>();
+                v.stress=F(n[1]);v.health=F(n[2]);v.morale=F(n[3]);return true;
+        }
+        return false;
+    }
     static bool Happens(string what){
         var p=what.Split('=');
         if(p.Length==1)return false;
@@ -297,9 +398,11 @@ public static class Program {
             for(int x=0;x<Int32.Parse(n[2]);x++)for(int y=0;y<Int32.Parse(n[3]);y++)Grid.Visible[Grid.XYToCell(Int32.Parse(n[0])+x,Int32.Parse(n[1])+y)]=255;
             return true;
         }
+        if(StatusEvent(p[0],n))return true;
         var w=ClusterManager.Instance.WorldContainers.First(o=>o.id==Int32.Parse(n[0]));
-        if(p[0]=="rename")w.worldName=w.name="Renamed";
+        if(p[0]=="rename")w.GetComponent<ClusterGridEntity>().Name="Renamed";
         else if(p[0]=="leave")w.IsDiscovered=false;
+        else if(p[0]=="scrap")ClusterManager.Instance.WorldContainers.Remove(w);
         else{w.IsDiscovered=true;w.IsModuleInterior=p[0]=="board";if(n.Length>1)w.DiscoveryTimestamp=Single.Parse(n[1]);}
         return true;
     }
@@ -366,20 +469,25 @@ public static class Program {
             Grid.Visible[c]=(byte)(at.x<30?255:0);Grid.WorldIdx[c]=255;
         }
         World(0,0,63,59,0);World(7,64,103,63,4);World(5,104,123,20,0);World(3,124,131,20,0);
-        Thing("Headquarters","Printing Pod",25,30,Box(1,1));
+        var pod=Thing("Headquarters","Printing Pod",25,30,Box(1,1));
+        pod.Add(new Operational());Components.Telepads.Items.Add(pod.Add(new Telepad()));
         Colony(20,true);
         Colony(28,false);                                                 // reaches one or two columns into the fog
         if(a[0]=="hidden")Colony(32,true);
         Build("Bed","Cot",63,30,2,2,false,null);                          // at home, but as wide as if it reached into the next planetoid
         Build("Bed","Cot",80,20,2,2,false,null);
         Thing("Cuprite","Copper Ore",110,5,Box(1,1)).Add(new Pickupable());
-        var reader=new BenchRun.MapReader();
+        var worlds=new BenchRun.Worlds();
+        var reader=new BenchRun.MapReader(worlds);var colony=new BenchRun.StatusReader(worlds);
         Console.OutputEncoding=new System.Text.UTF8Encoding(false);
         string start=reader.Start();
         Console.WriteLine(start);
         foreach(var q in a.Skip(1)){
             if(Happens(q))continue;
-            Watch.On=true;string text=reader.Read(("s|get_map|"+q.Replace(',','|')).Split('|'));Watch.On=false;
+            // <world>,<left>,<bottom>,<width>,<height> is a map, and <world>:<sections> a status
+            Watch.On=true;
+            string text=q.Contains(':')?colony.Read(("s|get_status|"+q.Replace(':','|')).Split('|')):reader.Read(("s|get_map|"+q.Replace(',','|')).Split('|'));
+            Watch.On=false;
             Console.WriteLine(text);
         }
         foreach(var leak in Watch.Leaks.Distinct())Console.WriteLine("LEAK "+leak);

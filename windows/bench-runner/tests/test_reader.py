@@ -1,6 +1,6 @@
-"""game/MapReader.cs itself, compiled against the stand-in game classes of stub/Game.cs. The game's own files are only read: the JSON library is copied.
+"""game/MapReader.cs and StatusReader.cs themselves, compiled against the stand-in game classes of stub/Game.cs. The game's own files are only read: the JSON library is copied.
 
-This shows what the reader does with visible and hidden things. It does not show that the real classes behave like the stand-ins.
+This shows what the readers do with visible and hidden things. It does not show that the real classes behave like the stand-ins.
 """
 import json
 import os
@@ -13,11 +13,14 @@ import unittest
 from test_map import EVERY, rows, table
 from test_run import HERE
 
+from colony_status import SECTIONS      # noqa: E402
 import map_boards       # noqa: E402
 
 GAME = Path(os.environ.get('ONI_GAME_DIR') or r'C:\Program Files (x86)\Steam\steamapps\common\OxygenNotIncluded')
 JSON = GAME / 'OxygenNotIncluded_Data/Managed/Newtonsoft.Json.dll'
 COMPILER = Path(os.environ['WINDIR']) / 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+KINDS = dict(Bad='bad', Good='info', BadMinor='minor', Neutral='info', Tutorial='info', Messages='info', DuplicantThreatening='critical', Event='info',
+             MessageImportant='info', Custom='info')
 VIEW = dict(x=18, y=8, w=16, h=18, anchor='bottom_left')        # fog from x = 30 on
 
 
@@ -28,7 +31,7 @@ class ReaderTest(unittest.TestCase):
         folder = Path(cls.room.name)
         shutil.copy(JSON, folder)
         made = subprocess.run([str(COMPILER), '/nologo', '/nowarn:0649,0169,0414', f'/out:{folder / "reader.exe"}', f'/r:{folder / JSON.name}', '/r:netstandard.dll',
-                               str(HERE / 'stub/Game.cs'), str(HERE.parent / 'game/MapReader.cs')], capture_output=True, text=True)
+                               str(HERE / 'stub/Game.cs'), str(HERE.parent / 'game/MapReader.cs'), str(HERE.parent / 'game/StatusReader.cs')], capture_output=True, text=True)
         assert made.returncode == 0, made.stdout
 
         def run(colony, *views):
@@ -110,14 +113,91 @@ class ReaderTest(unittest.TestCase):
     def test_world_numbers(self):
         at = '{},104,0,1,1'.format                  # a tile of planetoid 5
         near = '{},64,0,1,1'.format                 # a tile of planetoid 7
-        one, two, rocket, three, again, gone, back = self.read(
-            'reveal=64,0,76,21', at(2), 'discover=5@9', at(2), 'board=3@1', at(3), 'discover=7@2', near(3), 'rename=5', 'rename=7', at(2), 'leave=5', at(2), 'discover=5@20', at(2))
-        self.assertEqual((one, rocket, gone), ({}, {}, {}), 'hidden, no planetoid, and no longer viewable')
+        one, two, none, three, again, gone, back = self.read(
+            'reveal=64,0,76,21', at(2), 'discover=5@9', at(2), at(3), 'discover=7@2', near(3), 'rename=5', 'rename=7', at(2), 'leave=5', at(2), 'discover=5@20', at(2))
+        self.assertEqual((one, none, gone), ({}, {}, {}), 'hidden, unused, and no longer viewable')
         self.assertEqual([self.strip(r) for r in (two, three, again, back)], ['.'] * 4)
         first, second = self.read('reveal=64,0,76,21', 'discover=5@9', 'discover=7@2', near(2), at(3))
         self.assertEqual((self.strip(first), self.strip(second)), ('.', '.'), 'both since the last reading: in the order of discovery')
         for number in 0, 2, 4, 9999:
             self.assertEqual(self.read('reveal=64,0,76,21', at(number)), [{}], 'the same answer whether it is hidden or does not exist')
+
+    def test_rocket_interiors(self):
+        """Numbered like planetoids, in the order in which they can first be viewed, and never again after the rocket is gone."""
+        rocket = '{},124,0,1,1'.format
+        first, second, later, gone, still = self.read(
+            'reveal=64,0,76,21', 'board=3@1', 'discover=7@2', rocket(2), '3,64,0,1,1', 'discover=5@3', '4,104,0,1,1', 'scrap=3', rocket(2), '4,104,0,1,1')
+        self.assertEqual([self.strip(r) for r in (first, second, later, still)], ['.'] * 4)
+        self.assertEqual(gone, {})
+
+    # ---- get_status
+
+    def test_status_sections(self):
+        got, = self.read('person=Meep,21,20', 'food=0,14800400', 'food=7,-1', 'alert=Idle,BadMinor,0', 'alert=Research complete,Messages,-', 'print=1230', '0:' + ','.join(SECTIONS))
+        self.assertEqual(list(got), SECTIONS)
+        self.assertEqual(got['time'], dict(cycle=1, seconds=125, is_night=False))
+        self.assertEqual(got['population'], 2)
+        self.assertEqual(got['worlds'], [dict(id=1, name='World 0', type='planetoid', x_min=0, x_max=63, y_min=0, y_max=59, population=2, food_kcal=14800)])
+        self.assertEqual([(d['name'], d['world'], d['status'], d['stress_pct'], d['health'], d['morale']) for d in got['duplicants']],
+                         [('Ada', 1, [], None, None, None), ('Meep', 1, ['Idle', 'Hungry', 'No category'], 12, 100, 7)])
+        self.assertEqual([(a['severity'], a['title'], a['world']) for a in got['alerts']], [('minor', 'Idle', 1), ('info', 'Research complete', None)])
+        self.assertIsNone(got['research'])
+        self.assertEqual(got['schedules'], [dict(name='Default', current_block='Work'), dict(name='Night Shift', current_block='Bedtime')])
+        self.assertEqual(got['printing'], dict(ready=False, remaining_seconds=1260), 'the game shows 2.1 cycles')
+        for name in SECTIONS:
+            one, = self.read('0:' + name)
+            self.assertEqual(list(one), [name])
+
+    def test_status_shares_ids_with_the_map(self):
+        status, view = self.read('0:duplicants', '1,18,8,16,18')
+        self.assertEqual([d['key'] for d in status['duplicants']], [o['key'] for o in view['objects'] if o.get('type') == 'Duplicant'])
+
+    def test_status_worlds(self):
+        steps = 'reveal=64,0,1,1', 'reveal=124,0,1,1', 'person=Kai,64,0', 'person=Lux,124,0', 'person=Hidden,104,0', 'alert=Here,Bad,0', 'alert=There,Bad,7', 'alert=Unseen,Bad,5', 'alert=All,Bad,-', 'board=3@4', 'discover=7@9'
+        every, planet, rocket, unknown, hidden = self.read(*steps, '0:worlds,duplicants,alerts,population', '3:worlds,duplicants,alerts,population', '2:worlds,duplicants', '4:time', '9999:time')
+        self.assertEqual([(w['id'], w['name'], w['type'], w['x_min'], w['x_max'], w['y_min'], w['y_max'], w['population']) for w in every['worlds']],
+                         [(1, 'World 0', 'planetoid', 0, 63, 0, 59, 1), (2, 'World 3', 'rocket', 124, 131, 0, 20, 1), (3, 'World 7', 'planetoid', 64, 103, 0, 59, 1)])
+        self.assertEqual([(d['name'], d['world']) for d in every['duplicants']], [('Ada', 1), ('Kai', 3), ('Lux', 2)], 'nobody in a hidden world')
+        self.assertEqual([(a['title'], a['world']) for a in every['alerts']], [('Here', 1), ('There', 3), ('Unseen', None), ('All', None)])
+        self.assertEqual(([w['id'] for w in planet['worlds']], [d['name'] for d in planet['duplicants']], [a['title'] for a in planet['alerts']]), ([3], ['Kai'], ['There', 'Unseen', 'All']))
+        self.assertEqual((every['population'], planet['population']), (4, 4), 'the whole colony')
+        self.assertEqual([d['name'] for d in rocket['duplicants']], ['Lux'])
+        self.assertEqual((unknown, hidden), ({}, {}), 'the same answer whether it is hidden or does not exist')
+        renamed, view = self.read(*steps, '0:worlds', 'rename=7', '3:worlds', '3,64,0,1,1')[1:]
+        self.assertEqual((renamed['worlds'][0]['name'], self.strip(view)), ('Renamed', '.'))
+
+    def test_status_first_use_numbers_worlds_like_the_map(self):
+        one, two = self.read('discover=5@9', '0:worlds', 'discover=7@2', '0:worlds')
+        self.assertEqual([(w['id'], w['name']) for w in two['worlds']], [(1, 'World 0'), (2, 'World 5'), (3, 'World 7')])
+        gone, = self.read('board=3@1', 'discover=7@2', 'scrap=3', '0:worlds')
+        self.assertEqual([w['id'] for w in gone['worlds']], [1, 2], 'gone before it was ever seen')
+
+    def test_status_occurrences(self):
+        def numbers(*steps):
+            return [[a['occurrence'] for a in r['alerts']] for r in self.read(*steps)]
+        look = '0:alerts'
+        self.assertEqual(numbers('alert=A,Good,-', look, look, 'alert=A,Good,-', look), [[1], [1], [1, 2]])
+        self.assertEqual(numbers('alert=A,Good,-', look, 'clear=A', look, 'again=A,0', look), [[1], [], [2]], 'the same object after it was gone')
+        self.assertEqual(numbers('alert=A,Good,-', look, 'again=A,30', look), [[1], [2]], 'gone and back between two readings')
+        kinds, = self.read(*(f'alert={n},{n},-' for n in KINDS), look)
+        self.assertEqual({a['title']: a['severity'] for a in kinds['alerts']}, KINDS)
+
+    def test_status_numbers_as_shown(self):
+        def first(section, field, *steps):
+            got, = self.read(*steps, '0:' + section)
+            return got[section][0][field] if isinstance(got[section], list) else got[section][field]
+        for raw, shown in ('0', 0), ('0.04', 0.04), ('0.44', 0.4), ('0.96', 1), ('12.4', 12), ('99.4', 99), ('99.7', 99), ('100', 100):
+            self.assertEqual(self.read('person=Zed,22,20', f'vitals=Zed,{raw},84.4,-3', '0:duplicants')[0]['duplicants'][1]['stress_pct'], shown, raw)
+            self.assertEqual(first('research', 'progress_pct', f'tech=Farming,{float(raw) / 100:.6f}'), shown, raw)
+        zed = self.read('person=Zed,22,20', 'vitals=Zed,5,84.4,-3', '0:duplicants')[0]['duplicants'][1]
+        self.assertEqual((zed['health'], zed['morale']), (84, -3))
+        for calories, kcal in ('0', 0), ('512.7', 0.512), ('1234', 1.23), ('9996000', 9996), ('14800400', 14800):
+            self.assertEqual(first('worlds', 'food_kcal', f'food=0,{calories}'), kcal, calories)
+        for state, seconds in ('1500', 1500), ('1530', 1560), ('101', 120), ('100', 100), ('99.9', 99), ('0.4', 0), ('ready', None), ('off', None), ('over', None):
+            self.assertEqual(self.read(f'print={state}', '0:printing')[0]['printing'], dict(ready=state == 'ready', remaining_seconds=seconds), state)
+        self.assertEqual(first('research', 'current', 'tech=Farming,0.5'), 'Farming')
+        for cycle, seconds, shown in (0, '599.99', (1, 599, True)), (1, '0', (2, 0, False)), (1, '600', (2, 599, True)):
+            self.assertEqual(tuple(self.read(f'now={cycle},{seconds}', '0:time')[0]['time'].values()), shown)
 
     def test_only_the_chosen_world_is_read(self):
         everything = 'reveal=0,0,140,64'

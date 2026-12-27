@@ -42,7 +42,9 @@ MOVES = dict(
     lab=[[call('look', 'lab')], [call('step', 'lab', seconds=30)], [call('step', 'lab', seconds=30)], [call('poke', 'lab')], [call('finish', 'lab')], [call('look', 'lab')]],
     map=[[call('get_map', x=100, y=49, w=12, h=5, anchor='bottom_left')], [call('get_map', w=81, h=5)], [call('dig', x=103, y=206)],
          [call('get_map', overlays=['priorities.orders'])], [call('get_map', x=100, y=60, w=80, h=60, anchor='center', overlays=['defaults', 'priorities', 'liquid', 'gas', 'rooms'])],
-         [call('get_map', world=3)], [call('get_map', world=2, overlays=['oxygen'])], [call('submit')]])
+         [call('get_map', world=3)], [call('get_map', world=2, overlays=['oxygen'])], [call('submit')]],
+    status=[[call('get_status')], [call('get_status', sections=['power'])], [call('wait', seconds=30)], [call('get_status', world=2, sections=['alerts', 'worlds', 'alerts'])],
+            [call('get_status', world=3)], [call('get_map', overlays=['entities'])], [call('submit')]])
 
 
 def play_real(folder, moves):

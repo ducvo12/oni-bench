@@ -13,27 +13,35 @@ using UnityEngine;
 // ApiInspectReader.cs at 783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0), Copyright (c) 2026 ONI AI Colony Agent contributors,
 // MIT License. The full notice is in THIRD_PARTY_NOTICES.md beside this file.
 namespace BenchRun {
-    // The benchmark's numbers for planetoids, the same for every tool of a run. Home is 1. Another one gets the next number when it is
-    // first seen to be viewable and keeps it. The game's own IDs and names stay here, and a hidden planetoid never takes a number.
+    // The benchmark's numbers for planetoids and rocket interiors, the same for every tool of a run. Home is 1. Another one gets the next number
+    // when it is first seen to be viewable and keeps it, also after it is gone. The game's own IDs stay here, and a hidden world never takes a number.
     internal sealed class Worlds {
         readonly List<WorldContainer> known=new List<WorldContainer>{ClusterManager.Instance.GetStartWorld()};
-        // As in the game's list of worlds to look at. The inside of a rocket is not a planetoid.
-        static bool Viewable(WorldContainer w){return w && w.IsDiscovered && !w.IsModuleInterior;}
-        // The planetoid with this number if the player can view it now, else null, whatever the reason.
-        public WorldContainer Find(int number){
+        // As in the game's list of worlds to look at, which has rocket interiors too. A dismantled rocket leaves WorldContainers at once.
+        static bool Viewable(WorldContainer w){return w && w.IsDiscovered && ClusterManager.Instance.WorldContainers.Contains(w);}
+        // Every world that the player can view now, by number.
+        public SortedDictionary<int,WorldContainer> All(){
             known.AddRange(ClusterManager.Instance.WorldContainers.Where(w=>Viewable(w) && !known.Contains(w))
                 .OrderBy(w=>w.DiscoveryTimestamp).ThenBy(w=>w.id).ToArray());
-            return number>=1 && number<=known.Count && Viewable(known[number-1])?known[number-1]:null;
+            var all=new SortedDictionary<int,WorldContainer>();
+            for(int i=0;i<known.Count;i++)if(Viewable(known[i]))all.Add(i+1,known[i]);
+            return all;
+        }
+        // The world with this number if the player can view it now, else null, whatever the reason.
+        public WorldContainer Find(int number){
+            WorldContainer w;
+            return All().TryGetValue(number,out w)?w:null;
         }
     }
 
     internal sealed class MapReader {
-        readonly Worlds worlds=new Worlds();
+        readonly Worlds worlds;
+        public MapReader(Worlds shared){worlds=shared;}
         WorldContainer world;                                       // the one being read. The game's active world is never changed
         readonly bool radiation=DlcManager.IsExpansion1Active() && DlcManager.FeatureRadiationEnabled();
         static readonly FieldInfo uprootChore=Field(typeof(Uprootable),"chore"),harvestChore=Field(typeof(Harvestable),"chore"),
             sweepHandle=Field(typeof(Clearable),"clearHandle");
-        static FieldInfo Field(Type type,string name){
+        internal static FieldInfo Field(Type type,string name){
             var f=type.GetField(name,BindingFlags.Instance|BindingFlags.NonPublic);
             if(f==null)throw new MissingFieldException(type.Name,name);
             return f;
@@ -81,7 +89,8 @@ namespace BenchRun {
             }
             return id;
         }
-        static string Clean(string s){return Regex.Replace(s??"","<[^>]*>","").Trim();}
+        internal static string Key(GameObject go){return "o"+go.GetInstanceID();}      // the same for every tool. It becomes a short ID on the agent side
+        internal static string Clean(string s){return Regex.Replace(s??"","<[^>]*>","").Trim();}
         static string Air(Element e,int cell){
             if(!e.IsGas || e.IsVacuum)return ".";
             Color color;LocString label;
@@ -373,7 +382,7 @@ namespace BenchRun {
                 if(name==type)name=null;
             }
             var p=Grid.CellToXY(cell);
-            objects.Add(new{kind="entity",key="o"+go.GetInstanceID(),type,name,initial,at=new[]{i},rect=new[]{p.x,p.y,1,1},germ=Germs(go.GetComponent<PrimaryElement>())});
+            objects.Add(new{kind="entity",key=Key(go),type,name,initial,at=new[]{i},rect=new[]{p.x,p.y,1,1},germ=Germs(go.GetComponent<PrimaryElement>())});
         }
         // Ruins, geysers and other things on the building layer without a Building component.
         static bool Feature(OccupyArea area){
@@ -402,7 +411,7 @@ namespace BenchRun {
             var uproot=go.GetComponent<Uprootable>();
             // Several wild plants lack the Plant tag, such as the Buried Muckroot and the Wheezewort.
             bool plant=!built && !pickup && k && (k.HasTag(GameTags.Plant) || receptacle || uproot);
-            string key="o"+go.GetInstanceID(),net=null;
+            string key=Key(go),net=null;
             var pe=go.GetComponent<PrimaryElement>();
             object germ=Germs(pe),priority=Priority(go);
             Func<IEnumerable<int>,int[]> box=cells=>{
