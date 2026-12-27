@@ -1,4 +1,4 @@
-// Stand-ins for the game classes that game/MapReader.cs and StatusReader.cs use, so that these files themselves can run offline. Written for the tests, not taken from the game.
+// Stand-ins for the game classes that game/MapReader.cs, StatusReader.cs and ReportReader.cs use, so that these files themselves can run offline. Written for the tests, not taken from the game.
 // Reading a hidden cell, or a component of an object without a visible cell, is written to Watch.Leaks.
 using System;
 using System.Collections.Generic;
@@ -338,6 +338,58 @@ public static class Components {
     public static readonly Cmps<Telepad> Telepads=new Cmps<Telepad>();
 }
 
+// The Daily Reports. An entry adds up as in the game: a value with a context counts for the whole line and for its context.
+public sealed class ReportManager {
+    public delegate string FormattingFn(float v);
+    public delegate string GroupFormattingFn(float v,float n);
+    public enum ReportType {DuplicantHeader,CaloriesCreated,StressDelta,LevelUp,DiseaseStatus,DiseaseAdded,ToiletIncident,ChoreStatus,TimeSpentHeader,TimeSpent,WorkTime,TravelTime,PersonalTime,IdleTime,
+        BaseHeader,ContaminatedOxygenFlatulence,ContaminatedOxygenToilet,ContaminatedOxygenSublimation,OxygenCreated,EnergyCreated,EnergyWasted,DomesticatedCritters,WildCritters,RocketsInFlight}
+    public sealed class ReportGroup {public FormattingFn formatfn;public GroupFormattingFn groupFormatfn;public ReportEntry.Order posNoteOrder=ReportEntry.Order.Descending,negNoteOrder=ReportEntry.Order.Descending;}
+    public sealed class ReportEntry {
+        public enum Order {Unordered,Ascending,Descending}
+        public struct Note {public string note;public float value;public Note(string n,float v){note=n;value=v;}}
+        public ReportType reportType;public string context;public List<ReportEntry> contextEntries=new List<ReportEntry>();
+        readonly List<Note> notes=new List<Note>();
+        public float Positive,Negative;public float Net{get{return Positive+Negative;}}
+        public void Count(float v,string note){
+            if(v>0)Positive+=v;else Negative+=v;
+            int i=notes.FindIndex(n=>n.note==note);
+            if(i<0)notes.Add(new Note(note,v));else notes[i]=new Note(note,notes[i].value+v);
+        }
+        public void CollectNotes(List<Note> to){to.AddRange(notes);}
+        public static void Sort(List<Note> list,Order o){if(o!=Order.Unordered)list.Sort((a,b)=>o==Order.Ascending?a.value.CompareTo(b.value):b.value.CompareTo(a.value));}
+    }
+    public sealed class DailyReport {public int day;public List<ReportEntry> reportEntries=new List<ReportEntry>();}
+    public static readonly ReportManager Instance=new ReportManager();
+    readonly List<DailyReport> closed=new List<DailyReport>();
+    DailyReport open=new DailyReport{day=1};
+    public DailyReport TodaysReport{get{return open;}}
+    public DailyReport FindReport(int day){return closed.Concat(new[]{open}).FirstOrDefault(r=>r.day==day);}
+    public void Night(){closed.Add(open);open=new DailyReport{day=open.day+1};}
+    public void Log(ReportType type,float v,string note,string context){
+        var e=open.reportEntries.FirstOrDefault(o=>o.reportType==type);
+        if(e==null)open.reportEntries.Add(e=new ReportEntry{reportType=type});
+        e.Count(v,note);
+        if(context==null)return;
+        var c=e.contextEntries.FirstOrDefault(o=>o.context==context);
+        if(c==null)e.contextEntries.Add(c=new ReportEntry{reportType=type,context=context});
+        c.Count(v,note);
+    }
+    static string Scaled(float v,string small,string big){return Math.Abs(v)>=1000?(v/1000).ToString("#,##0.#")+" "+big:v.ToString(small=="J"?"0.0":"0.#")+" "+small;}
+    static string Percent(float v){return v.ToString("0.#")+"%";}
+    public readonly Dictionary<ReportType,ReportGroup> ReportGroups=new Dictionary<ReportType,ReportGroup>();
+    ReportManager(){
+        foreach(ReportType t in Enum.GetValues(typeof(ReportType)))ReportGroups[t]=new ReportGroup{formatfn=v=>v.ToString()};
+        ReportGroups[ReportType.CaloriesCreated].formatfn=v=>(v/1000).ToString("#,##0.#")+" kcal";
+        ReportGroups[ReportType.StressDelta].formatfn=Percent;
+        ReportGroups[ReportType.OxygenCreated].formatfn=v=>Scaled(v*1000,"g","kg");
+        ReportGroups[ReportType.EnergyCreated].formatfn=ReportGroups[ReportType.EnergyWasted].formatfn=v=>Scaled(v,"J","kJ");
+        foreach(var t in new[]{ReportType.WorkTime,ReportType.TravelTime,ReportType.PersonalTime,ReportType.IdleTime}){
+            ReportGroups[t].formatfn=v=>Percent(v/600*100);ReportGroups[t].groupFormatfn=(v,n)=>Percent(v/n/600*100);
+        }
+    }
+}
+
 // The colony: a strip of floor with one of most things. "hidden" adds other things behind the fog, which starts at x=30.
 // To its right, without a gap, a planetoid (7, whose top four rows the game still hides), a small one (5) and the inside of a rocket (3).
 public static class Program {
@@ -390,6 +442,15 @@ public static class Program {
         }
         return false;
     }
+    // log=<report type>,<value>,<note>[,<context>] in the open report, night=<how many>, culture=<name>
+    static bool ReportEvent(string what,string[] n){
+        switch(what){
+            case "log":ReportManager.Instance.Log((ReportManager.ReportType)Enum.Parse(typeof(ReportManager.ReportType),n[0]),F(n[1]),n[2],n.Length>3?n[3]:null);return true;
+            case "night":for(int i=0;i<Int32.Parse(n[0]);i++)ReportManager.Instance.Night();return true;
+            case "culture":System.Threading.Thread.CurrentThread.CurrentCulture=new System.Globalization.CultureInfo(n[0]);return true;
+        }
+        return false;
+    }
     static bool Happens(string what){
         var p=what.Split('=');
         if(p.Length==1)return false;
@@ -398,7 +459,7 @@ public static class Program {
             for(int x=0;x<Int32.Parse(n[2]);x++)for(int y=0;y<Int32.Parse(n[3]);y++)Grid.Visible[Grid.XYToCell(Int32.Parse(n[0])+x,Int32.Parse(n[1])+y)]=255;
             return true;
         }
-        if(StatusEvent(p[0],n))return true;
+        if(StatusEvent(p[0],n) || ReportEvent(p[0],n))return true;
         var w=ClusterManager.Instance.WorldContainers.First(o=>o.id==Int32.Parse(n[0]));
         if(p[0]=="rename")w.GetComponent<ClusterGridEntity>().Name="Renamed";
         else if(p[0]=="leave")w.IsDiscovered=false;
@@ -484,9 +545,9 @@ public static class Program {
         Console.WriteLine(start);
         foreach(var q in a.Skip(1)){
             if(Happens(q))continue;
-            // <world>,<left>,<bottom>,<width>,<height> is a map, and <world>:<sections> a status
+            // <world>,<left>,<bottom>,<width>,<height> is a map, <world>:<sections> a status, and reports|<cycles>|<metrics>|<expand> the Daily Reports
             Watch.On=true;
-            string text=q.Contains(':')?colony.Read(("s|get_status|"+q.Replace(':','|')).Split('|')):reader.Read(("s|get_map|"+q.Replace(',','|')).Split('|'));
+            string text=q.StartsWith("reports|")?BenchRun.ReportReader.Read(("s|get_"+q).Split('|')):q.Contains(':')?colony.Read(("s|get_status|"+q.Replace(':','|')).Split('|')):reader.Read(("s|get_map|"+q.Replace(',','|')).Split('|'));
             Watch.On=false;
             Console.WriteLine(text);
         }

@@ -11,7 +11,7 @@ import unicodedata
 import unittest
 
 import mapworld
-from mapworld import Colony, World, area
+from mapworld import Colony, Reports, World, area
 import test_run
 from test_run import HERE, config
 
@@ -31,6 +31,7 @@ class Session:
     def __init__(self, world, ids=None):
         self.world, self.worlds, self.asked = world, {'1': world}, []       # worlds: the ones that can be viewed, by number
         self.colony = Colony(self.worlds, {'1': ('Terra', 'planetoid', 14800.0)})
+        self.reports = Reports()
         self.room = tempfile.TemporaryDirectory()
         self.folder = Path(self.room.name) / ('a' * 32)
         self.folder.mkdir()
@@ -50,9 +51,9 @@ class Session:
     def answer(self, line):
         self.asked.append(line)
         name, number, *rest = line.split('|')
-        file, source = dict(get_map=('map', self.worlds.get(number)), get_status=('colony', self.colony))[name]
+        file, source = dict(get_map=('map', self.worlds.get(number)), get_status=('colony', self.colony), get_reports=('reports', self.reports))[name]
         file += f'.{len(self.asked) + 1}'
-        (self.folder / file).write_text(json.dumps(source.answer(*[number] * (name == 'get_status'), *rest) if source else {}))
+        (self.folder / file).write_text(json.dumps(source.answer(*[number] * (name != 'get_map'), *rest) if source else {}))
         return file
 
     def raw(self, name='get_map', given=None):

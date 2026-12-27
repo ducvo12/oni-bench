@@ -1,4 +1,4 @@
-"""game/MapReader.cs and StatusReader.cs themselves, compiled against the stand-in game classes of stub/Game.cs. The game's own files are only read: the JSON library is copied.
+"""game/MapReader.cs, StatusReader.cs and ReportReader.cs themselves, compiled against the stand-in game classes of stub/Game.cs. The game's own files are only read: the JSON library is copied.
 
 This shows what the readers do with visible and hidden things. It does not show that the real classes behave like the stand-ins.
 """
@@ -14,6 +14,7 @@ from test_map import EVERY, rows, table
 from test_run import HERE
 
 from colony_status import SECTIONS      # noqa: E402
+from daily_reports import METRICS       # noqa: E402
 import map_boards       # noqa: E402
 
 GAME = Path(os.environ.get('ONI_GAME_DIR') or r'C:\Program Files (x86)\Steam\steamapps\common\OxygenNotIncluded')
@@ -31,7 +32,7 @@ class ReaderTest(unittest.TestCase):
         folder = Path(cls.room.name)
         shutil.copy(JSON, folder)
         made = subprocess.run([str(COMPILER), '/nologo', '/nowarn:0649,0169,0414', f'/out:{folder / "reader.exe"}', f'/r:{folder / JSON.name}', '/r:netstandard.dll',
-                               str(HERE / 'stub/Game.cs'), str(HERE.parent / 'game/MapReader.cs'), str(HERE.parent / 'game/StatusReader.cs')], capture_output=True, text=True)
+                               str(HERE / 'stub/Game.cs'), *(str(HERE.parent / f'game/{name}Reader.cs') for name in ('Map', 'Status', 'Report'))], capture_output=True, text=True)
         assert made.returncode == 0, made.stdout
 
         def run(colony, *views):
@@ -198,6 +199,58 @@ class ReaderTest(unittest.TestCase):
         self.assertEqual(first('research', 'current', 'tech=Farming,0.5'), 'Farming')
         for cycle, seconds, shown in (0, '599.99', (1, 599, True)), (1, '0', (2, 0, False)), (1, '600', (2, 599, True)):
             self.assertEqual(tuple(self.read(f'now={cycle},{seconds}', '0:time')[0]['time'].values()), shown)
+
+    # ---- get_reports
+
+    def report(self, *steps, which='today', metrics=METRICS, expand=()):
+        got, = self.read(*steps, f'reports|{which}|{",".join(metrics)}|{",".join(expand)}')
+        return got['reports']
+
+    def test_reports_selection(self):
+        logs = 'log=ChoreStatus,5,Dig', 'night=1', 'log=ChoreStatus,7,Dig', 'night=1', 'log=ChoreStatus,9,Dig'
+
+        def errands(which, *steps):
+            return [(r['cycle'], r['rows'][0]['added'][0]) for r in self.report(*steps, which=which, metrics=['errands'])]
+        self.assertEqual([errands('today', *logs[:n]) for n in (1, 2, 5)], [[(1, '5')], [(2, '0')], [(3, '9')]], 'Today moves on at nightfall')
+        self.assertEqual(errands('3,1,8', *logs), [(3, '9'), (1, '5')], 'Today by its number, a closed one, and one that does not exist')
+        self.assertEqual(errands('', *logs), [])
+        many = self.report('night=40', which=','.join(map(str, range(1, 42))), expand=METRICS)
+        self.assertEqual([r['cycle'] for r in many], list(range(1, 42)))
+        self.assertEqual({tuple(row['metric'] for row in r['rows']) for r in many}, {tuple(METRICS)})
+
+    def test_reports_lines_and_hover_texts(self):
+        logs = ('log=OxygenCreated,166.2,Oxygen Diffuser', 'log=OxygenCreated,100,Electrolyzer', 'log=OxygenCreated,-0.5,Breathing,Ada',
+                'log=OxygenCreated,-60.2,Breathing,Bo', 'log=EnergyWasted,-7500,Battery', 'log=LevelUp,1,Digging')
+        oxygen, power, level = self.report(*logs, metrics=['oxygen_generation', 'power_wasted', 'attribute_increases'], expand=['oxygen_generation', 'attribute_increases'])[0]['rows']
+        self.assertEqual((oxygen['added'], oxygen['removed'], oxygen['net']), (['266.2', 'kg'], ['60.7', 'kg'], ['205.5', 'kg']))
+        self.assertEqual(oxygen['lines'], [
+            ['Ada', ['0', 'g'], ['500', 'g'], ['-500', 'g'], None], ['Bo', ['0', 'g'], ['60.2', 'kg'], ['-60.2', 'kg'], None],
+            ['Oxygen Diffuser', ['166.2', 'kg'], None, None, None], ['Electrolyzer', ['100', 'kg'], None, None, None], ['Breathing', None, ['-60.7', 'kg'], None, None],
+            ['Breathing', None, ['-500', 'g'], None, 'Ada'], ['Breathing', None, ['-60.2', 'kg'], None, 'Bo']])
+        self.assertEqual((power['added'], power['removed'], power['net'], power['lines']), (['0.0', 'J'], ['7.5', 'kJ'], ['-7.5', 'kJ'], []), 'two units in a row, and not expanded')
+        self.assertEqual((level['added'], level['lines']), (['1', None], [['Digging', ['1', None], None, None, None]]))
+
+    def test_reports_shares_of_the_time(self):
+        """Two duplicants with 300 and 60 of the 600 seconds: 30% on average in the menu, 50% and 10% below it."""
+        logs = 'log=WorkTime,240,Digging,Ada', 'log=WorkTime,60,Building,Ada', 'log=WorkTime,60,Digging,Bo', 'log=IdleTime,60,Idle', 'log=IdleTime,180,Resting'
+        work, idle = self.report(*logs, metrics=['work_time', 'idle_time'], expand=['work_time', 'idle_time'])[0]['rows']
+        self.assertEqual((work['added'], work['removed'], work['net']), (['30', '%'], ['0', '%'], ['30', '%']))
+        self.assertEqual([(source, added[0], under) for source, added, _, _, under in work['lines']], [
+            ('Ada', '50', None), ('Bo', '10', None), ('Digging', '25', None), ('Building', '5', None), ('Digging', '40', 'Ada'), ('Building', '10', 'Ada'), ('Digging', '10', 'Bo')])
+        self.assertEqual((idle['added'][0], [line[1][0] for line in idle['lines']]), ('20', ['30', '10']), 'without duplicants: shared by the notes, and those are whole')
+
+    def test_reports_only_read(self):
+        ask = 'reports|1,2|' + ','.join(METRICS) + '|' + ','.join(METRICS)
+        before, _, after = self.read('log=StressDelta,-4.5,Sleep,Ada', 'night=1', ask, 'reports|today|errands|errands', ask)
+        self.assertEqual(before, after)
+        self.assertEqual({row[cell][0] for row in before['reports'][1]['rows'] for cell in ('added', 'removed', 'net')}, {'0', '0.0'}, 'zeros without a minus sign')
+
+    def test_reports_in_another_language(self):
+        """The game formats with the settings of Windows. The answer does not depend on them."""
+        logs = 'log=CaloriesCreated,14800400,Mealwood', 'log=CaloriesCreated,-1234500,Eating'
+        for culture in 'en-US', 'de-DE', 'fr-FR', 'sv-SE':
+            row, = self.report(f'culture={culture}', *logs, metrics=['calorie_generation'])[0]['rows']
+            self.assertEqual((row['added'], row['removed'], row['net']), (['14800.4', 'kcal'], ['1234.5', 'kcal'], ['13565.9', 'kcal']), culture)
 
     def test_only_the_chosen_world_is_read(self):
         everything = 'reveal=0,0,140,64'

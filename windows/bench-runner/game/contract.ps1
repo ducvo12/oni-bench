@@ -50,13 +50,37 @@ Test-Fact ResearchButtonImageToggleState RefreshProgressBar @('TechInstance::Get
 Test-Fact MinionTodoSideScreen PopulateElements @('Schedule::GetCurrentScheduleBlock','ScheduleBlock::name') @() 'the current activity'
 Test-Fact TelepadSideScreen Update @('Operational::get_IsOperational','GameFlowManager::IsGameOver','Immigration::get_ImmigrantsAvailable') @() 'when the Printing Pod shows its time'
 Test-Fact TelepadSideScreen get_TimeRemainingString @('Telepad::GetTimeRemaining','ldstr F1','GameUtil::GetFormattedCycles') @() 'the time until the next print'
+# What get_reports reports is what the Daily Reports screen shows
+Test-Fact ReportScreen OnShow @('ReportManager::get_TodaysReport') @() 'opens with Today'
+Test-Fact ReportScreen ShowReport @('ReportManager::FindReport') @() 'shows other cycles by their number'
+Test-Fact ReportScreen Refresh @('ReportManager::ReportGroups','DailyReport::GetEntry','ReportEntry::accumulate','ReportGroup::reportIfZero','DailyReport::day') @() 'its lines and its title'
+Test-Fact ReportManager FindReport @('ReportManager::dailyReports','ReportManager::todaysReport','DailyReport::day') @('newobj','GetNewNoteId') 'closed reports and Today'
+Test-Fact ReportManager OnNightTime @('ReportManager::dailyReports','ReportManager::todaysReport','GameUtil::GetCurrentCycle','DailyReport::day') @('RemoveAt','RemoveRange','Clear()') 'closes Today at nightfall, opens the next cycle, and drops no report'
+Test-Fact ReportScreenEntry SetMainEntry @('ReportEntry::contextEntries','ReportScreenEntryRow::SetLine') @() 'the unfolded lines have the same three columns'
+Test-Fact ReportScreenEntryRow SetLine @('ReportEntry::get_Positive','ReportEntry::get_Negative','ReportEntry::get_Net','neg','ReportGroup::formatfn','ReportGroup::groupFormatfn','NoteCounter::get_PositiveCount','NoteCounter::get_NegativeCount','ReportEntry::contextEntries') @() 'the cells'
+Test-Fact ReportScreenEntryRow OnNoteTooltip @('ReportEntry::CollectNotes','ReportEntry::Sort','GameObject::get_activeInHierarchy','GroupFormattingFn::Invoke','FormattingFn::Invoke') @() 'the hover texts'
+Test-Fact ReportScreenEntryRow OnPositiveNoteTooltip @('ReportGroup::posNoteOrder') @() 'over Added'
+Test-Fact ReportScreenEntryRow OnNegativeNoteTooltip @('ReportGroup::negNoteOrder') @() 'over Removed'
+Test-Fact ReportManager/ReportEntry CollectNotes @('NoteStorage::CollectNotes') @('stfld') 'reads only'
+Test-Fact ReportManager .ctor @('GameUtil::GetFormattedRoundedJoules') @() 'power in J or kJ'
+# Every line that the screen can have, as <ReportType>:<name>. ReportReader.cs has the same types for the 15 metrics
+$lines=@();$before='';$type=''
+foreach($i in ($game.GetType('ReportManager').Methods | Where-Object {$_.Name -eq '.ctor'}).Body.Instructions){
+    $code="$($i.OpCode)"
+    if($before -eq 'dup' -and $code -match '^ldc\.i4'){$type=if($code -match '\d$' -and $code -notmatch 'i4$' -and $null -eq $i.Operand){$code -replace '.*\.',''}else{"$($i.Operand)"}}
+    if("$($i.Operand)" -match 'ENDOFDAYREPORT/(\w+)::NAME$'){$lines+="${type}:$($Matches[1])"}
+    $before=$code
+}
+Confirm-That (($lines -join ' ') -eq ('1:CALORIES_CREATED 2:STRESS_DELTA 5:DISEASE_ADDED 4:DISEASE_STATUS 3:LEVEL_UP 6:TOILET_INCIDENT 7:CHORE_STATUS 21:NUMBER_OF_DOMESTICATED_CRITTERS ' +
+    '22:NUMBER_OF_WILD_CRITTERS 23:ROCKETS_IN_FLIGHT 10:WORK_TIME 11:TRAVEL_TIME 12:PERSONAL_TIME 13:IDLE_TIME 18:OXYGEN_CREATED 19:ENERGY_USAGE 20:ENERGY_WASTED ' +
+    '16:CONTAMINATED_OXYGEN_TOILET 17:CONTAMINATED_OXYGEN_SUBLIMATION')) 'the lines of the Daily Reports and their order'
 Confirm-That (@($game.GetType('SpeedControlScreen').Fields | Where-Object {$_.Name -eq 'pauseCount' -and "$($_.FieldType)" -eq 'System.Int32'}).Count -eq 1) 'SpeedControlScreen.pauseCount is a number'
 Confirm-That (@($game.GetType('WorldInventory').Fields | Where-Object {$_.Name -eq 'Inventory' -and "$($_.FieldType)" -like 'System.Collections.Generic.Dictionary*'}).Count -eq 1) 'WorldInventory.Inventory is a dictionary'
 Confirm-That (@($bridgeModule.GetType('Bench.Bridge').Fields | Where-Object {$_.Name -eq 'phase' -and $_.IsStatic -and "$($_.FieldType)" -eq 'System.String'}).Count -eq 1) 'the bridge has the static text field phase'
 Confirm-That (@($own.Types | Where-Object {"$($_.BaseType)" -eq 'KMod.UserMod2'}).Count -eq 1) 'the helper has exactly one mod entry point'
 $used=@($own.GetMemberReferences() | ForEach-Object {"$_"})
-$forbidden=@($used | Where-Object {$_ -match 'BuildingDef::(TryPlace|TryReplaceTile|Build|Instantiate)\(|::KInstantiate|::Instantiate|SimMessages::|::PlaceDig|ObjectLayerIndexer::set_Item|SpeedControlScreen::(Pause|Unpause|SetSpeed|TogglePause)|SaveLoader::|LoadScreen::|::set_timeScale|::set_captureDeltaTime|MaterialNeeds::UpdateNeed|KPlayerPrefs::|DebugHandler::set_|::set_SandboxModeActive|::(SetActiveWorld|ActiveWorldStarWipe|TimelapseModeOverrideActiveWorld|SetDiscovered|LookAtSurface|RevealSurface|RevealHiddenY)\(|Grid::Reveal|Notifier::(Add|Remove)|Notification::(Clear|set_)|NotificationManager::|Messenger::|Research::(Set|Cancel)|Immigration::(End|set_)'})
-Confirm-That ($used.Count -gt 0 -and !$forbidden) "no direct placement, spawning, digging, pausing, saving, loading, revealing, switching worlds or dismissing notifications ($($used.Count) member references) $forbidden"
+$forbidden=@($used | Where-Object {$_ -match 'BuildingDef::(TryPlace|TryReplaceTile|Build|Instantiate)\(|::KInstantiate|::Instantiate|SimMessages::|::PlaceDig|ObjectLayerIndexer::set_Item|SpeedControlScreen::(Pause|Unpause|SetSpeed|TogglePause)|SaveLoader::|LoadScreen::|::set_timeScale|::set_captureDeltaTime|MaterialNeeds::UpdateNeed|KPlayerPrefs::|DebugHandler::set_|::set_SandboxModeActive|::(SetActiveWorld|ActiveWorldStarWipe|TimelapseModeOverrideActiveWorld|SetDiscovered|LookAtSurface|RevealSurface|RevealHiddenY)\(|Grid::Reveal|Notifier::(Add|Remove)|Notification::(Clear|set_)|NotificationManager::|Messenger::|Research::(Set|Cancel)|Immigration::(End|set_)|ReportManager::(ReportValue|OnNightTime)|DailyReport::(GetEntry|AddData|\.ctor)|ReportEntry::(Add|\.ctor)|NoteStorage::|ReportScreen::'})
+Confirm-That ($used.Count -gt 0 -and !$forbidden) "no direct placement, spawning, digging, pausing, saving, loading, revealing, switching worlds, dismissing notifications or changing reports ($($used.Count) member references) $forbidden"
 $writes=@($own.Types | Where-Object {$_.Namespace -in 'BenchRun','CotPilot','DigPilot','NativePlacement'} | ForEach-Object {$_.Methods;$_.NestedTypes | ForEach-Object {$_.Methods}} | Where-Object {$_.HasBody} | ForEach-Object {$_.Body.Instructions} |
     Where-Object {"$($_.OpCode)" -match '^stfld|^stsfld' -and "$($_.Operand.DeclaringType.Scope)" -ne "$($own.Name)"} | ForEach-Object {"$($_.Operand)"} |
     Where-Object {$_ -ne 'System.Int32 HarmonyLib.HarmonyMethod::priority'})

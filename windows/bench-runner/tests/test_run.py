@@ -44,7 +44,9 @@ MOVES = dict(
          [call('get_map', overlays=['priorities.orders'])], [call('get_map', x=100, y=60, w=80, h=60, anchor='center', overlays=['defaults', 'priorities', 'liquid', 'gas', 'rooms'])],
          [call('get_map', world=3)], [call('get_map', world=2, overlays=['oxygen'])], [call('submit')]],
     status=[[call('get_status')], [call('get_status', sections=['power'])], [call('wait', seconds=30)], [call('get_status', world=2, sections=['alerts', 'worlds', 'alerts'])],
-            [call('get_status', world=3)], [call('get_map', overlays=['entities'])], [call('submit')]])
+            [call('get_status', world=3)], [call('get_map', overlays=['entities'])], [call('submit')]],
+    reports=[[call('get_reports')], [call('get_reports', cycles=[34, 2, 40, 2], metrics=['oxygen_generation', 'errands'], expand=['oxygen_generation', 'idle_time'])],
+             [call('get_reports', metrics=['power'])], [call('get_reports', cycles=list(range(1, 41)), expand=['all'])], [call('get_reports', cycles=[99])], [call('submit')]])
 
 
 def play_real(folder, moves):

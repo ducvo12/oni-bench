@@ -31,10 +31,14 @@ namespace BenchRun {
         // What this build can do for a profile. A new call needs code here and in Host.cs, and then a new name for the set.
         const string Bridge="run-calls/1";
         static readonly string[] Handled={"get_sandstone","get_cots","dig","build_cot","wait","submit"};
+        const string Reading=Bridge+"+map+status+reports";
+        const string Metric="(calorie_generation|stress_change|disease_status|attribute_increases|errands|domesticated_critters|wild_critters|rocket_missions_underway|work_time|travel_time|personal_time|idle_time|oxygen_generation|power_usage|power_wasted)";
+        const string Cycle="[1-9][0-9]{0,8}";
         // Calls that the helper answers with a file of this name, and their exact form.
         static readonly Dictionary<string,string[]> Readings=new Dictionary<string,string[]>{
             {"get_map",new[]{"map.",@"\Aget_map\|[1-9][0-9]{0,3}\|(-?[0-9]{1,8}\|-?[0-9]{1,8}|~-?[0-9]{1,2}\|~-?[0-9]{1,2})\|([1-9]|[1-7][0-9]|80)\|([1-9]|[1-5][0-9]|60)\z"}},
-            {"get_status",new[]{"colony.",@"\Aget_status\|(0|[1-9][0-9]{0,3})\|(time|population|worlds|duplicants|alerts|research|schedules|printing)(,(time|population|worlds|duplicants|alerts|research|schedules|printing))*\z"}}};
+            {"get_status",new[]{"colony.",@"\Aget_status\|(0|[1-9][0-9]{0,3})\|(time|population|worlds|duplicants|alerts|research|schedules|printing)(,(time|population|worlds|duplicants|alerts|research|schedules|printing))*\z"}},
+            {"get_reports",new[]{"reports.",@"\Aget_reports\|(today|("+Cycle+"(,"+Cycle+@")*)?)\|"+Metric+"(,"+Metric+@")*\|("+Metric+"(,"+Metric+@")*)?\z"}}};
         sealed class Chosen {
             public string Text,Source,Pin,Rehearsal,Line;
             public string[] Calls;
@@ -49,8 +53,8 @@ namespace BenchRun {
                 Speed=(int)want["speed"];Budget=(int)want["game_seconds"];Wall=60.0*(int)want["wall_minutes"];
                 Rehearsal=(string)profile["rehearsal"];
                 Calls=((System.Collections.ArrayList)profile["calls"]).Cast<string>().ToArray();
-                bool more=(string)profile["bridge"]==Bridge+"+map+status";
-                Require(more || (string)profile["bridge"]==Bridge,"INVALID profile "+want["profile"]+" needs the bridge "+profile["bridge"]+". This build has "+Bridge+" and "+Bridge+"+map+status");
+                bool more=(string)profile["bridge"]==Reading;
+                Require(more || (string)profile["bridge"]==Bridge,"INVALID profile "+want["profile"]+" needs the bridge "+profile["bridge"]+". This build has "+Bridge+" and "+Reading);
                 var no=Calls.Except(more?Handled.Concat(Readings.Keys):Handled).ToArray();
                 Require(Calls.Length>0 && no.Length==0,"INVALID profile "+want["profile"]+" uses calls this build does not handle: "+String.Join(", ",no));
                 Line="Config "+all["config"]+" | profile "+want["profile"]+" "+profile["version"]+" | objective "+want["objective"]+" | save "+want["save"]+", "+People+" duplicants | "

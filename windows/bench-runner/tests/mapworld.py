@@ -1,5 +1,5 @@
 """A made-up colony that answers like game/MapReader.cs: only what is revealed and in view enters a snapshot. Used by standin.py and the tests.
-Colony answers like game/StatusReader.cs."""
+Colony answers like game/StatusReader.cs, and Reports like game/ReportReader.cs."""
 import csv
 import json
 from pathlib import Path
@@ -145,6 +145,33 @@ class Colony:
                      worlds=[dict(self.worlds[n].limits, id=int(n), name=name, type=type, population=sum(p['world'] == int(n) for p in self.people), food_kcal=kcal)
                              for n, (name, type, kcal) in self.names.items() if here(n)])
         return {s: whole[s] for s in sections.split(',')}
+
+
+class Reports:
+    """days: {cycle: {metric: (added, removed, net, lines)}}, each cell as [text, unit]. today is the open report. Without an entry a row is zero."""
+
+    def __init__(self, today=1):
+        self.today, self.days = today, {today: {}}
+
+    def answer(self, which, metrics, expand):
+        """For the text after get_reports|"""
+        cycles = [self.today] if which == 'today' else [int(c) for c in which.split(',') if c]
+
+        def row(metric, entry):
+            added, removed, net, lines = entry or (['0', None], ['0', None], ['0', None], [])
+            return dict(metric=metric, added=added, removed=removed, net=net, lines=lines if metric in expand.split(',') else [])
+        return dict(reports=[dict(cycle=c, rows=[row(m, self.days[c].get(m)) for m in metrics.split(',')]) for c in cycles if c in self.days])
+
+
+def history(last):
+    """Reports 1 to last, which is today. Every cycle has its own numbers, and errands and oxygen have a breakdown."""
+    reports = Reports(last)
+    for c in range(1, last + 1):
+        reports.days[c] = dict(
+            errands=([str(c + 100), None], [str(c), None], ['100', None], [['Dig', [str(c + 100), None], [str(c), None], ['100', None], None]]),
+            oxygen_generation=([f'{c}.5', 'kg'], ['500', 'g'], [str(c), 'kg'], [
+                ['Ada', ['0', 'g'], ['500', 'g'], ['-500', 'g'], None], ['Oxygen Diffuser', [f'{c}.5', 'kg'], None, None, None], ['Breathing', None, ['-500', 'g'], None, 'Ada']]))
+    return reports
 
 
 def worked():

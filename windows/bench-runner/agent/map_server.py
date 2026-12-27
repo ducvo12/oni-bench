@@ -1,9 +1,10 @@
-"""The MCP server of the profile map-v1: the six tools of server.py, unchanged, get_map and get_status.
+"""The MCP server of the profile map-v1: the six tools of server.py, unchanged, get_map, get_status and get_reports.
 
     python -B map_server.py <session folder>
 
-Both ask the game for one reading through the same numbered calls. The current world, a viewport per world, the run's short IDs and the information
-alerts given so far are in map.state in the session folder, because Codex can start this server more than once. They change only when a call succeeds.
+The three ask the game for one reading through the same numbered calls. The current world, a viewport per world, the run's short IDs and the information
+alerts given so far are in map.state in the session folder, because Codex can start this server more than once. They change only when a call succeeds,
+and never with get_reports.
 The game side gives worlds their numbers (Worlds in game/MapReader.cs).
 """
 import json
@@ -16,10 +17,12 @@ import time
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import colony_status    # noqa: E402
+import daily_reports    # noqa: E402
 import map_boards       # noqa: E402
 import server           # noqa: E402
 
-UNAVAILABLE = dict(get_map='The map is unavailable.', get_status='The status is unavailable.')     # The reason goes to server.jsonl, not to the agent.
+# The reason goes to server.jsonl, not to the agent.
+UNAVAILABLE = dict(get_map='The map is unavailable.', get_status='The status is unavailable.', get_reports='The reports are unavailable.')
 
 
 def describe(available):
@@ -78,13 +81,13 @@ def tool(available):
 class MapServer(server.Server):
     def __init__(self, folder):
         super().__init__(folder)
-        self._info = dict(name='oni', version='1.2.0')
+        self._info = dict(name='oni', version='1.3.0')
         try:
             self.start = json.loads(self.read('map.start'))
         except (OSError, ValueError):       # No run yet, only a question which tools there are.
             self.start = {}
         self.available = map_boards.boards_available(self.start.get('radiation') is True)
-        self.session = type('Tools', (), dict(tools=[*server.TOOLS, tool(self.available), colony_status.TOOL]))
+        self.session = type('Tools', (), dict(tools=[*server.TOOLS, tool(self.available), colony_status.TOOL, daily_reports.TOOL]))
 
     def read(self, name):
         for wait in [.02] * 50 + [0]:       # Windows can refuse a file while the other side replaces it.
@@ -152,12 +155,17 @@ class MapServer(server.Server):
         body, ids, told = colony_status.render(sections, seen, state['world'], state['ids'], state['last'], state['told'])
         return body, dict(state, ids=ids.known, last=ids.last, told=told)
 
+    def get_reports(self, given):
+        wanted = daily_reports.settle(given)
+        return daily_reports.render(*wanted, self.ask(daily_reports.call(*wanted), 'reports')), None
+
     def reading(self, name, given):
         """(answer, None) or ({'error': ...}, reason for the operator). Nothing is saved before the whole answer exists."""
         try:
-            body, state = dict(get_map=self.get_map, get_status=self.get_status)[name](given)
+            body, state = dict(get_map=self.get_map, get_status=self.get_status, get_reports=self.get_reports)[name](given)
             text = json.dumps(body, ensure_ascii=False, separators=(',', ':'))
-            self.save(state)
+            if state is not None:
+                self.save(state)
             return text, None
         except map_boards.Refused as error:
             return json.dumps(dict(error=str(error)), ensure_ascii=False), str(error)

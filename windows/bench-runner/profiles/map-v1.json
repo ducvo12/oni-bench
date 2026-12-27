@@ -1,6 +1,6 @@
 {
   "name": "map-v1",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "server_name": "oni",
   "server": "agent/map_server.py",
   "uses": [
@@ -8,6 +8,7 @@
     "agent/server.py",
     "agent/map_boards.py",
     "agent/colony_status.py",
+    "agent/daily_reports.py",
     "docs/materials.csv",
     "docs/mcp-design.md"
   ],
@@ -19,9 +20,10 @@
     "wait",
     "submit",
     "get_map",
-    "get_status"
+    "get_status",
+    "get_reports"
   ],
-  "bridge": "run-calls/1+map+status",
+  "bridge": "run-calls/1+map+status+reports",
   "calls": [
     "get_sandstone",
     "get_cots",
@@ -30,7 +32,8 @@
     "wait",
     "submit",
     "get_map",
-    "get_status"
+    "get_status",
+    "get_reports"
   ],
   "instructions": "You are playing Oxygen Not Included through the tools of the oni server.",
   "web_instructions": "You may also search the web for information about the game.",
