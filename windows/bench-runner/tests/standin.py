@@ -2,6 +2,7 @@
 
     python standin.py game|scripted.py|contestant.py <session folder> <scenario>
 """
+import base64
 import json
 import os
 import sys
@@ -33,6 +34,14 @@ def take(name):
         return text
     except (FileNotFoundError, PermissionError):
         return ''
+
+
+def panel(verb, more):
+    """A storage bin, enough for the way of a call through the runner. test_configure.py has the real rules."""
+    if verb == 'get_configure':
+        return dict(type='StorageBin', settings=dict(sweep_only=dict(type='boolean')))
+    wanted = json.loads(base64.urlsafe_b64decode(more + '=' * (-len(more) % 4)))['settings']
+    return dict(error='out_of_range', setting='capacity_kg', min=0, max=20000) if 'capacity_kg' in wanted else dict(applied=wanted, pending={})
 
 
 def game():
@@ -85,13 +94,15 @@ def game():
             op = folder / f'op.{g["done"] + 1}'
             if op.exists():
                 _, verb, x, y, *more = op.read_text(encoding='utf-8-sig').split('|')
-                at, ok = verb not in ('get_map', 'get_status', 'get_reports') and (int(x), int(y)), True
+                at, ok = verb in ('dig', 'build', 'map') and (int(x), int(y)), True
                 if verb == 'get_map':
                     put('map' + op.suffix, json.dumps(worlds[x].answer(y, *more) if x in worlds else {}))
                 elif verb == 'get_status':
                     put('colony' + op.suffix, json.dumps(colony.answer(x, y)))
                 elif verb == 'get_reports':
                     put('reports' + op.suffix, json.dumps(reports.answer(x, y, *more)))
+                elif verb in ('get_configure', 'configure'):
+                    put('configure' + op.suffix, json.dumps(panel(verb, y)))
                 elif verb == 'map':
                     if x == '1':
                         from mapworld import Colony, World, history, worked

@@ -35,17 +35,18 @@ The 50% usage-window guard, the subscription check and the approvals cannot be c
 
 ## The profile `map-v1`
 
-The six tools of `baseline-v1`, unchanged, and `get_map`, `get_status` and `get_reports` as designed in [`research/mcp-design.md`](../../research/mcp-design.md). Choose it with `--set profile=map-v1`. The default stays
+The six tools of `baseline-v1`, unchanged, and `get_map`, `get_status`, `get_reports`, `get_configure` and `configure` as designed in [`research/mcp-design.md`](../../research/mcp-design.md). Choose it with `--set profile=map-v1`. The default stays
 `baseline-v1`. **It has only been tested offline. Its first live run should be watched, and compared with the screen.**
 
 - `game/MapReader.cs` reads one rectangle inside ONI, only cells and objects the player can see. `game/StatusReader.cs` reads the sections of
   `get_status`. Both are partly adapted from an MIT project: `game/THIRD_PARTY_NOTICES.md`. `game/ReportReader.cs` reads the Daily Reports.
+  `game/Controls.cs` lists the settings of one object with the setters of its panels, and `game/Configurator.cs` checks and applies a request.
 - `agent/map_boards.py` validates requests, keeps the short IDs and draws the 41 boards. `agent/colony_status.py` does the same for `get_status`,
-  and `agent/daily_reports.py` for `get_reports`. `agent/map_server.py` is the server.
+  `agent/daily_reports.py` for `get_reports` and `agent/configuration.py` for the last two. `agent/map_server.py` is the server.
 - `world` picks a planetoid or a rocket interior by its number: 1 is home, others are numbered when they can first be viewed. `get_status` lists them. `Worlds` in
   `MapReader.cs` keeps the numbers for a run, for both tools.
 - The current world, a viewport per world, the IDs and the information alerts given so far are in `map.state` in the session folder. Every raw reading stays there as
-  `map.<n>`, `colony.<n>` or `reports.<n>`. `get_reports` changes none of the rest.
+  `map.<n>`, `colony.<n>`, `reports.<n>` or `configure.<n>`. `get_reports` changes none of the rest. The last two only add IDs for the objects that they name.
 - `get_status` gives numbers with the digits the game shows. `contract.ps1` checks the formats in the installed game. Three things to know:
   - The game shows no overall research percentage, only the bar on the research button. `progress_pct` is that bar.
   - The Printing Pod counts in tenths of a cycle until the last 100 seconds, so `remaining_seconds` moves in steps of 60 until then.
@@ -58,6 +59,19 @@ The six tools of `baseline-v1`, unchanged, and `get_map`, `get_status` and `get_
   - All 15 rows are always there. The game hides Attribute Increases while it is zero. It also has four more lines, shown only when not zero, that the design does not
     list: Diseases Contracted, Restroom Accidents, Toilet Emissions and Sublimation. They are not returned.
   - Any number of cycles can be asked for at once. Only `answer_tokens` below limits the answer.
+- `configure` is the only one of the five that changes the game. `get_configure` lists what it accepts for one object. To know:
+  - It covers the side screens of buildings and the menu buttons that switch something: storage, filters, sensors and other automation, doors and access, owners, recipes, planting,
+    suits, rockets, looks. `contract.ps1` compares `Controls.cs` with the installed game: every side screen and menu button is either covered or in its list of the others, every
+    setter is one that those panels call, and the 18 fields without a setter are the ones that the panels write.
+  - **Left out on purpose:** the pause and zoom options of the Automated Notifier, because the runner owns the clock and the view. Buttons that do something once, such as launch, empty, cancel a
+    stored item, reset or self-destruct. The change of building material, which is a construction order. Priority, sweeping, harvesting and the other orders, which have their own tools.
+    Copying settings. Settings of duplicants. Development and sandbox controls. The rocket on the star map has no ID, so its settings are on its modules and its control station.
+  - Current values are not in the answer of `get_configure`. The design leaves them to inspection, which does not exist yet. Until then an agent only sees a value after setting it.
+  - `pending` means that the native control still waits, mostly for a duplicant: valves, doors, enabling, switches, planting, geotuners. The design's example has a valve under `applied`,
+    but in this game a duplicant turns it.
+  - Two additions to the design: the error `not_fully_applied`, for a fault of the game after the first change, and `"incomplete":true` in `get_configure`, when a control could not be
+    read. `faults` in `server.jsonl` names the reason for the operator.
+  - An option is named as in the game. Options with the same name also have what tells them apart: the ingredients of a recipe, otherwise the internal name.
 - Radiation is only offered when the game has it.
 - `answer_tokens` in a profile (optional, 200000 here) lets long answers reach the model whole. Without it Codex cuts the middle out of answers over about 10000
   tokens. All boards at 80 x 60 are about 220 kB, so mind the `tokens` limit of the run.
@@ -67,7 +81,7 @@ a run records the hash of every file it uses. Build again after a change there. 
 
 ## What needs game-side support first
 
-- **Any new game action.** The controller handles `get_sandstone`, `get_cots`, `dig`, `build_cot`, `wait`, `submit` (`run-calls/1`), and `get_map`, `get_status` and `get_reports` for profiles with `run-calls/1+map+status+reports`. A profile can rename, combine
+- **Any new game action.** The controller handles `get_sandstone`, `get_cots`, `dig`, `build_cot`, `wait`, `submit` (`run-calls/1`), and `get_map`, `get_status`, `get_reports`, `get_configure` and `configure` for profiles with `run-calls/1+map+status+reports+configure`. A profile can rename, combine
   or leave out these. Anything else needs code in `Host.cs` and `Controller.cs`, a rebuild and a live check. Such a profile is refused until then.
 - Speeds above 3x, another warm-up, map area or build material. One wait is at most 300 game seconds in `baseline-v1` and 600 in the bridge.
 - A new save has only been tried with mock files. The map is drawn around the Printing Pod with one fixed window size. Rehearse a new save first.
@@ -75,7 +89,8 @@ a run records the hash of every file it uses. Build again after a change there. 
 
 ## Files and approvals
 
-- `game/` helper inside ONI (`Host.cs`) and the runner (`Controller.cs`). Orders go through the native handlers of the dig and cot pilots, unchanged.
+- `game/` helper inside ONI (`Host.cs`) and the runner (`Controller.cs`). Orders go through the native handlers of the dig and cot pilots, unchanged,
+  and settings through the setters of the native panels.
 - `agent/config.py` the settings. `agent/server.py` the six tools. `agent/codex.py` and `contestant.py` the Codex session.
 - `saves.json` the start saves on this computer. Not in git. `saves.example.json` shows its form.
 - Approvals: `start-approval.txt` with a line `APPROVED`, then `allow-load`, `allow-review`, `allow-warm`, `allow-run` in the session folder, each holding the
@@ -84,5 +99,5 @@ a run records the hash of every file it uses. Build again after a change there. 
 - Afterwards the session folder holds `config.json`, `prompt.txt`, `calls.log` (every call, clock, reason), `final.state`, `codex/summary.json`,
   `codex/events.jsonl` and `Bench-<id>.sav`. Create `STOP` here to stop. `BenchRunner.exe cleanup <session>` removes the helper if ONI had to be closed by hand.
 
-Offline: `game\build.ps1`, then `python -B -m unittest test_run test_config test_map test_status test_reports test_reader` in `tests` (about 3 minutes). They use a stand-in
+Offline: `game\build.ps1`, then `python -B -m unittest test_run test_config test_map test_status test_reports test_reader test_configure` in `tests` (about 4 minutes). They use a stand-in
 game, a stand-in Codex (`tests/fakecodex.py`) and a mock save. `..\SETUP.md` says how to repeat them with the real Codex program.

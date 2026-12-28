@@ -46,7 +46,9 @@ MOVES = dict(
     status=[[call('get_status')], [call('get_status', sections=['power'])], [call('wait', seconds=30)], [call('get_status', world=2, sections=['alerts', 'worlds', 'alerts'])],
             [call('get_status', world=3)], [call('get_map', overlays=['entities'])], [call('submit')]],
     reports=[[call('get_reports')], [call('get_reports', cycles=[34, 2, 40, 2], metrics=['oxygen_generation', 'errands'], expand=['oxygen_generation', 'idle_time'])],
-             [call('get_reports', metrics=['power'])], [call('get_reports', cycles=list(range(1, 41)), expand=['all'])], [call('get_reports', cycles=[99])], [call('submit')]])
+             [call('get_reports', metrics=['power'])], [call('get_reports', cycles=list(range(1, 41)), expand=['all'])], [call('get_reports', cycles=[99])], [call('submit')]],
+    configure=[[call('get_map', overlays=['structures'])], [call('get_configure', id=1)], [call('configure', id=1, settings=dict(sweep_only=True, name='Größe "|" €'))],
+               [call('configure', id=1, settings=dict(capacity_kg=20001))], [call('configure', id=9999, settings=dict(sweep_only=True))], [call('submit')]])
 
 
 def play_real(folder, moves):

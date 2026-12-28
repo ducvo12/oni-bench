@@ -1,8 +1,8 @@
 # Third-party notices
 
-Parts of `MapReader.cs` and `StatusReader.cs` (the functions named in their headers) are adapted from
+Parts of `MapReader.cs`, `StatusReader.cs` and `Controls.cs` (the functions named in their headers) are adapted from
 [oni-ai-colony-agent](https://github.com/ZAHOASPLUS/oni-ai-colony-agent) at commit `783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0`,
-files `mod/Source/Api/ApiCritters.cs`, `ApiStatusReader.cs` and `ApiInspectReader.cs`. Its license:
+files `mod/Source/Api/ApiCritters.cs`, `ApiStatusReader.cs`, `ApiInspectReader.cs` and `ApiPlayTools.cs`. Its license:
 
 MIT License
 

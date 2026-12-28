@@ -1,4 +1,5 @@
-"""game/MapReader.cs, StatusReader.cs and ReportReader.cs themselves, compiled against the stand-in game classes of stub/Game.cs. The game's own files are only read: the JSON library is copied.
+"""game/MapReader.cs, StatusReader.cs and ReportReader.cs themselves, compiled against the stand-in game classes of stub/. test_configure.py
+uses the same program. The game's own files are only read: the JSON library is copied.
 
 This shows what the readers do with visible and hidden things. It does not show that the real classes behave like the stand-ins.
 """
@@ -25,19 +26,25 @@ KINDS = dict(Bad='bad', Good='info', BadMinor='minor', Neutral='info', Tutorial=
 VIEW = dict(x=18, y=8, w=16, h=18, anchor='bottom_left')        # fog from x = 30 on
 
 
+def build(folder):
+    """Compiles the readers with the stand-ins. Returns what runs them: a colony and the steps to (exit code, lines)."""
+    shutil.copy(JSON, folder)
+    made = subprocess.run([str(COMPILER), '/nologo', '/nowarn:0649,0169,0414', f'/out:{folder / "reader.exe"}', f'/r:{folder / JSON.name}', '/r:netstandard.dll',
+                           *(str(HERE / f'stub/{name}.cs') for name in ('Game', 'Panels')),
+                           *(str(HERE.parent / f'game/{name}.cs') for name in ('MapReader', 'StatusReader', 'ReportReader', 'Configurator', 'Controls'))], capture_output=True, text=True)
+    assert made.returncode == 0, made.stdout
+
+    def run(colony, *views):
+        done = subprocess.run([str(folder / 'reader.exe'), colony, *views], capture_output=True, encoding='utf-8')
+        return done.returncode, done.stdout.splitlines()
+    return run
+
+
 class ReaderTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.room = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-        folder = Path(cls.room.name)
-        shutil.copy(JSON, folder)
-        made = subprocess.run([str(COMPILER), '/nologo', '/nowarn:0649,0169,0414', f'/out:{folder / "reader.exe"}', f'/r:{folder / JSON.name}', '/r:netstandard.dll',
-                               str(HERE / 'stub/Game.cs'), *(str(HERE.parent / f'game/{name}Reader.cs') for name in ('Map', 'Status', 'Report'))], capture_output=True, text=True)
-        assert made.returncode == 0, made.stdout
-
-        def run(colony, *views):
-            done = subprocess.run([str(folder / 'reader.exe'), colony, *views], capture_output=True, encoding='utf-8')
-            return done.returncode, done.stdout.splitlines()
+        run = build(Path(cls.room.name))
         cls.run_reader = staticmethod(run)
         cls.code, cls.lines = run('seen', '1,18,8,16,18')
         cls.seen = json.loads(cls.lines[1])

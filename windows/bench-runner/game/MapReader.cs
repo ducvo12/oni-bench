@@ -172,7 +172,7 @@ namespace BenchRun {
             if(plan=="HVAC" && id.StartsWith("Gas"))return "V";
             return plan==null?"Z":"BOPFKKWHREENUCJXZ"[Array.IndexOf(names,plan)].ToString();
         }
-        static string TypeName(BuildingDef def){                // "Insulated Tile" becomes InsulatedTile
+        internal static string TypeName(BuildingDef def){                // "Insulated Tile" becomes InsulatedTile
             string name=Regex.Replace(Clean(def.Name),@"\s","");
             return name==""?def.PrefabID:name;
         }
@@ -360,7 +360,7 @@ namespace BenchRun {
             foreach(Brain brain in Components.Brains.Items)if(brain!=null && brain is CreatureBrain)found.Add(brain.gameObject);
             return found;
         }
-        bool Hidden(GameObject go){
+        static bool Hidden(GameObject go){
             var s=go.GetComponent<KSelectable>();
             return s && !s.IsSelectable;                            // such as a geyser the player hasn't dug out
         }
@@ -388,6 +388,24 @@ namespace BenchRun {
         static bool Feature(OccupyArea area){
             return area && area.objectLayers!=null && area.objectLayers.Contains(ObjectLayer.Building);
         }
+        static int[] Occupied(int cell,Building b,OccupyArea area){
+            int[] all=b && b.Def!=null?b.Def.PlacementOffsets.Select(o=>Grid.OffsetCell(cell,b.GetRotatedOffset(o))).ToArray():
+                area && area.OccupiedCellsOffsets!=null?area.OccupiedCellsOffsets.Select(o=>Grid.OffsetCell(cell,o)).ToArray():null;
+            return all==null || all.Length==0?new[]{cell}:all;
+        }
+        // Can the player see and select this object now, in one of these worlds? The rules of Observe, for the tools that take an ID.
+        internal static bool Shown(GameObject go,IEnumerable<WorldContainer> viewable){
+            int cell=Grid.PosToCell(go);
+            if(!Grid.IsValidCell(cell) || !viewable.Any(w=>w.id==Grid.WorldIdx[cell]))return false;
+            var b=go.GetComponent<Building>();
+            var area=go.GetComponent<OccupyArea>();
+            var at=Occupied(cell,b,area).Where(c=>Grid.IsValidCell(c) && Grid.WorldIdx[c]==Grid.WorldIdx[cell] && Grid.Visible[c]!=0).ToArray();
+            if(at.Length==0 || Hidden(go) && !go.GetComponent<Diggable>() && !go.GetComponent<Moppable>())return false;
+            var k=go.GetComponent<KPrefabID>();
+            var pickup=go.GetComponent<Pickupable>();
+            if((pickup && (pickup.storage || pickup.IsEntombed)) || (k && (k.HasTag(GameTags.Stored) || k.HasTag(GameTags.StoredPrivate))))return false;
+            return b || !Feature(area) || at.Any(c=>!Grid.Solid[c]);
+        }
         void Observe(GameObject go,bool item){
             // Position and footprint decide first. Nothing else is read for an object without a visible cell.
             int cell=Grid.PosToCell(go);
@@ -395,9 +413,7 @@ namespace BenchRun {
             var b=go.GetComponent<Building>();
             var area=go.GetComponent<OccupyArea>();
             bool built=b && b.Def!=null;
-            int[] occupied=built?b.Def.PlacementOffsets.Select(o=>Grid.OffsetCell(cell,b.GetRotatedOffset(o))).ToArray():
-                area && area.OccupiedCellsOffsets!=null?area.OccupiedCellsOffsets.Select(o=>Grid.OffsetCell(cell,o)).ToArray():null;
-            if(occupied==null || occupied.Length==0 || item)occupied=new[]{cell};
+            int[] occupied=item?new[]{cell}:Occupied(cell,b,area);
             int[] at=occupied.Where(visible.ContainsKey).Select(c=>visible[c]).Distinct().OrderBy(i=>i).ToArray();
             if(at.Length==0)return;
 

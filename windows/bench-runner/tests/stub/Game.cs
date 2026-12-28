@@ -1,4 +1,4 @@
-// Stand-ins for the game classes that game/MapReader.cs, StatusReader.cs and ReportReader.cs use, so that these files themselves can run offline. Written for the tests, not taken from the game.
+// Stand-ins for the game classes that game/MapReader.cs, StatusReader.cs and ReportReader.cs use (those for Configurator.cs and Controls.cs are in Panels.cs), so that these files themselves can run offline. Written for the tests, not taken from the game.
 // Reading a hidden cell, or a component of an object without a visible cell, is written to Watch.Leaks.
 using System;
 using System.Collections.Generic;
@@ -24,7 +24,7 @@ public sealed class Cells<T> {
 }
 namespace UnityEngine {
     public enum FindObjectsSortMode {None}
-    public struct Color {}
+    public struct Color {public float r,g,b,a;public Color(float x,float y,float z){r=x;g=y;b=z;a=1;}}
     public struct Vector2 {public float x,y;public Vector2(float a,float b){x=a;y=b;}}
     public static class Mathf {
         public static float Max(float a,float b){return Math.Max(a,b);}
@@ -44,6 +44,7 @@ namespace UnityEngine {
         }
     }
     public sealed class GameObject:Object {
+        public readonly List<object> machines=new List<object>();
         public readonly List<Component> parts=new List<Component>();
         public int cell;
         public bool prefab;
@@ -63,7 +64,7 @@ public class KMonoBehaviour:Component {}
 public sealed class Transform:Component {}
 public struct Vector2I {public int x,y;}
 public struct CellOffset {public int x,y;public CellOffset(int a,int b){x=a;y=b;}}
-public struct Tag {
+public partial struct Tag {
     public string Name;
     public Tag(string n){Name=n;}
     public static bool operator==(Tag a,Tag b){return a.Name==b.Name;}
@@ -79,7 +80,7 @@ public struct HashedString {
     public override bool Equals(object o){return false;}
     public override int GetHashCode(){return 0;}
 }
-public sealed class LocString {public string text;public static implicit operator LocString(string s){return new LocString{text=s};}}
+public sealed class LocString {public string text;public static implicit operator LocString(string s){return new LocString{text=s};}public static implicit operator string(LocString s){return s.text;}}
 public sealed class StringEntry {public string String;}
 public static class Strings {
     public static bool TryGet(string key,out StringEntry e){e=key.EndsWith(".HATCHSPECIES")?new StringEntry{String="<link=\"HATCH\">Hatches</link>"}:null;return e!=null;}
@@ -130,37 +131,37 @@ public static class Grid {
     public static int CellAbove(int c){return c+WidthInCells;}
     public static int CellBelow(int c){return c-WidthInCells;}
 }
-public sealed class WorldContainer:KMonoBehaviour {
+public sealed partial class WorldContainer:KMonoBehaviour {
     public int id;public float food;public WorldContainer worldInventory{get{return this;}}public bool IsDiscovered,IsModuleInterior;public float DiscoveryTimestamp;public Vector2 minimumBounds,maximumBounds;
 }
 // Without activeWorld: the reader must not depend on what the game shows.
-public sealed class ClusterManager {
+public sealed partial class ClusterManager {
     public static readonly ClusterManager Instance=new ClusterManager();
     public List<WorldContainer> WorldContainers=new List<WorldContainer>();
     public WorldContainer GetStartWorld(){return WorldContainers.First(w=>w.id==0);}
 }
-public sealed class ClusterGridEntity:KMonoBehaviour {public string Name;}
-public static class ClusterUtil {
+public partial class ClusterGridEntity:KMonoBehaviour {public string Name;}
+public static partial class ClusterUtil {
     static int World(GameObject go){int w=Grid.WorldIdx[go.cell];return w==255?-1:w;}
     public static int GetMyWorldId(this GameObject go){return World(go);}
     public static int GetMyWorldId(this KMonoBehaviour part){return World(part.gameObject);}
 }
-public static class DlcManager {public static bool IsExpansion1Active(){return true;}public static bool FeatureRadiationEnabled(){return true;}}
-public static class GameUtil {
+public static partial class DlcManager {public static bool IsExpansion1Active(){return true;}public static bool FeatureRadiationEnabled(){return true;}}
+public static partial class GameUtil {
     public static GameObject GetTelepad(int world){return UnityEngine.Object.World.First(g=>g.name=="Headquarters");}
     public static void GetBreathableLegend(Element e,float mass,out Color c,out LocString l){c=new Color();l=e.id==SimHashes.Oxygen?STRINGS.UI.OVERLAYS.OXYGEN.LEGEND1:STRINGS.UI.OVERLAYS.OXYGEN.LEGEND4;}
     public static float GetDecorAtCell(int c){Watch.Cell(c,"decor");return 12.4f;}
 }
-public sealed class RoomType {public string Id;}
-public sealed class Room {public RoomType roomType;}
+public sealed partial class RoomType {public string Id;}
+public sealed class Room:IAssignableIdentity {public RoomType roomType;public string GetProperName(){return roomType.Id;}}
 public sealed class CavityInfo {public Room room;}
-public sealed class RoomProber {public CavityInfo GetCavityForCell(int c){Watch.Cell(c,"room");return c%Grid.WidthInCells==20?new CavityInfo{room=new Room{roomType=new RoomType{Id="Barracks"}}}:null;}}
+public sealed partial class RoomProber {public CavityInfo GetCavityForCell(int c){Watch.Cell(c,"room");return c%Grid.WidthInCells==20?new CavityInfo{room=new Room{roomType=new RoomType{Id="Barracks"}}}:null;}}
 public sealed class Disease {public string Name;}
 public sealed class Diseases {
     public Disease FoodGerms=new Disease{Name="Food Poisoning"},SlimeGerms=new Disease{Name="Slimelung"},PollenGerms=new Disease(),ZombieSpores=new Disease(),RadiationPoisoning=new Disease();
     public Disease this[int i]{get{return i==0?FoodGerms:SlimeGerms;}}
 }
-public sealed class Db {static readonly Db db=new Db();public static Db Get(){return db;}public Diseases Diseases=new Diseases();public Amounts Amounts=new Amounts();public Attributes Attributes=new Attributes();}
+public sealed partial class Db {static readonly Db db=new Db();public static Db Get(){return db;}public Diseases Diseases=new Diseases();public Amounts Amounts=new Amounts();public Attributes Attributes=new Attributes();}
 public sealed class Vitals:KMonoBehaviour {public float stress,health=100,morale;}
 public sealed class AmountInstance {public float value,max;public float GetMax(){return max;}}
 public sealed class Amount {public Func<Vitals,AmountInstance> of;public AmountInstance Lookup(GameObject go){var v=go.GetComponent<Vitals>();return v?of(v):null;}}
@@ -212,10 +213,10 @@ public sealed class Operational:KMonoBehaviour {public bool IsOperational=true;}
 public sealed class Telepad:KMonoBehaviour {}
 public enum ObjectLayer {Building=1,Backwall=2,FoundationTile=9,GasConduit=12,LiquidConduit=16,LiquidConduitConnection=19,SolidConduit=20,Wire=26,WireConnectors=29,LogicGate=30,LogicWire=31}
 public enum ConduitType {None,Gas,Liquid,Solid}
-public enum Orientation {Neutral}
+public enum Orientation {Neutral,R90}
 public interface ISecondaryInput {bool HasSecondaryConduitType(ConduitType t);CellOffset GetSecondaryConduitOffset(ConduitType t);}
 public interface ISecondaryOutput {bool HasSecondaryConduitType(ConduitType t);CellOffset GetSecondaryConduitOffset(ConduitType t);}
-public sealed class BuildingDef {
+public sealed partial class BuildingDef {
     public string PrefabID,Name;public bool IsFoundation;public ObjectLayer ObjectLayer=ObjectLayer.Building;
     public CellOffset[] PlacementOffsets;public GameObject BuildingComplete=new GameObject{prefab=true};
     public string needs="";public CellOffset input,output,powerIn,powerOut;
@@ -242,7 +243,7 @@ public class Building:KMonoBehaviour {
 public sealed class BuildingComplete:Building {}
 public sealed class BuildingUnderConstruction:Building {}
 public sealed class Constructable:KMonoBehaviour {}
-public sealed class Door:KMonoBehaviour {}
+public sealed partial class Door:KMonoBehaviour {}
 public sealed class SimCellOccupier:KMonoBehaviour {}
 public class Chore {public int id;}
 public sealed class Deconstructable:KMonoBehaviour {public Chore chore;public bool IsMarkedForDeconstruction(){return chore!=null;}}
@@ -284,12 +285,12 @@ public sealed class SolidConduitFlow {
     public ConduitContents GetContents(int c){Watch.Cell(c,"rail");return new ConduitContents();}
     public Pickupable GetPickupable(HandleVector<int>.Handle h){return null;}
 }
-public sealed class Game {
+public sealed partial class Game {
     public static readonly Game Instance=new Game();
     public RoomProber roomProber=new RoomProber();public CircuitManager circuitManager=new CircuitManager();public LogicCircuitManager logicCircuitManager=new LogicCircuitManager();
     public ConduitFlow gasConduitFlow=new ConduitFlow(),liquidConduitFlow=new ConduitFlow();public SolidConduitFlow solidConduitFlow=new SolidConduitFlow();
 }
-public static class GameTags {
+public static partial class GameTags {
     public static readonly Tag Egg=new Tag("Egg"),Seed=new Tag("Seed"),Clothes=new Tag("Clothes"),Suit=new Tag("Suit"),IndustrialProduct=new Tag("IndustrialProduct"),
         IndustrialIngredient=new Tag("IndustrialIngredient"),ManufacturedMaterial=new Tag("ManufacturedMaterial"),TechComponents=new Tag("TechComponents"),
         MedicalSupplies=new Tag("MedicalSupplies"),Medicine=new Tag("Medicine"),Dead=new Tag("Dead"),Stored=new Tag("Stored"),StoredPrivate=new Tag("StoredPrivate"),
@@ -301,7 +302,7 @@ public sealed class KPrefabID:KMonoBehaviour {
     public Tag PrefabID(){return new Tag(id);}
     public bool HasTag(Tag t){return tags.Contains(t.Name);}
 }
-public static class Assets {public static GameObject GetPrefab(Tag t){var g=new GameObject{prefab=true};g.Add(new KSelectable{shown=t.Name=="HatchHard"?"Stone Hatch":t.Name});return g;}}
+public static partial class Assets {public static GameObject GetPrefab(Tag t){var g=new GameObject{prefab=true};g.Add(new KSelectable{shown=t.Name=="HatchHard"?"Stone Hatch":t.Name});return g;}}
 public sealed class KSelectable:KMonoBehaviour {public string shown="";public bool IsSelectable=true;public StatusItemGroup group;public StatusItemGroup GetStatusItemGroup(){return group;}public string GetName(){return "<link=\"X\">"+shown+"</link>";}}
 public sealed class PrimaryElement:KMonoBehaviour {
     public SimHashes ElementID;public float Mass=1,Units=1;public byte DiseaseIdx=255;public int DiseaseCount;
@@ -331,8 +332,8 @@ public sealed class OccupyArea:KMonoBehaviour {public ObjectLayer[] objectLayers
 public sealed class MinionIdentity:KMonoBehaviour {}
 public class Brain:KMonoBehaviour {}
 public sealed class CreatureBrain:Brain {public Tag species;}
-public static class Components {
-    public sealed class Cmps<T> {public List<T> Items=new List<T>();}
+public static partial class Components {
+    public sealed class Cmps<T> {public List<T> Items=new List<T>();public List<T> GetWorldItems(int world,bool more){return Items;}}
     public static readonly Cmps<MinionIdentity> LiveMinionIdentities=new Cmps<MinionIdentity>();
     public static readonly Cmps<Brain> Brains=new Cmps<Brain>();
     public static readonly Cmps<Telepad> Telepads=new Cmps<Telepad>();
@@ -392,7 +393,7 @@ public sealed class ReportManager {
 
 // The colony: a strip of floor with one of most things. "hidden" adds other things behind the fog, which starts at x=30.
 // To its right, without a gap, a planetoid (7, whose top four rows the game still hides), a small one (5) and the inside of a rocket (3).
-public static class Program {
+public static partial class Program {
     static void World(int id,int left,int right,int top,int hidden){
         var w=new WorldContainer{id=id,IsDiscovered=id==0,minimumBounds=new Vector2(left,0),maximumBounds=new Vector2(right,top-hidden)};
         new GameObject{prefab=true}.Add(w);w.gameObject.Add(new ClusterGridEntity{Name="<link=\"X\">World "+id+"</link>"});
@@ -544,7 +545,7 @@ public static class Program {
         string start=reader.Start();
         Console.WriteLine(start);
         foreach(var q in a.Skip(1)){
-            if(Happens(q))continue;
+            if(Configured(worlds,q) || Happens(q))continue;
             // <world>,<left>,<bottom>,<width>,<height> is a map, <world>:<sections> a status, and reports|<cycles>|<metrics>|<expand> the Daily Reports
             Watch.On=true;
             string text=q.StartsWith("reports|")?BenchRun.ReportReader.Read(("s|get_"+q).Split('|')):q.Contains(':')?colony.Read(("s|get_status|"+q.Replace(':','|')).Split('|')):reader.Read(("s|get_map|"+q.Replace(',','|')).Split('|'));

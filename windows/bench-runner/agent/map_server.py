@@ -1,12 +1,13 @@
-"""The MCP server of the profile map-v1: the six tools of server.py, unchanged, get_map, get_status and get_reports.
+"""The MCP server of the profile map-v1: the six tools of server.py, unchanged, get_map, get_status, get_reports, get_configure and configure.
 
     python -B map_server.py <session folder>
 
-The three ask the game for one reading through the same numbered calls. The current world, a viewport per world, the run's short IDs and the information
-alerts given so far are in map.state in the session folder, because Codex can start this server more than once. They change only when a call succeeds,
-and never with get_reports.
+The five ask the game for one answer each through the same numbered calls. Only configure changes something there. The current world, a viewport per
+world, the run's short IDs and the information alerts given so far are in map.state in the session folder, because Codex can start this server more than once. They change only when a call succeeds,
+and never with get_reports. The configuration tools only use the IDs, and give new ones to the objects that they name.
 The game side gives worlds their numbers (Worlds in game/MapReader.cs).
 """
+import functools
 import json
 import os
 from pathlib import Path
@@ -17,12 +18,14 @@ import time
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import colony_status    # noqa: E402
+import configuration    # noqa: E402
 import daily_reports    # noqa: E402
 import map_boards       # noqa: E402
 import server           # noqa: E402
 
 # The reason goes to server.jsonl, not to the agent.
-UNAVAILABLE = dict(get_map='The map is unavailable.', get_status='The status is unavailable.', get_reports='The reports are unavailable.')
+UNAVAILABLE = dict(get_map='The map is unavailable.', get_status='The status is unavailable.', get_reports='The reports are unavailable.',
+                   get_configure='The settings are unavailable.', configure='The settings are unavailable. It is unknown whether something was changed.')
 
 
 def describe(available):
@@ -81,13 +84,14 @@ def tool(available):
 class MapServer(server.Server):
     def __init__(self, folder):
         super().__init__(folder)
-        self._info = dict(name='oni', version='1.3.0')
+        self._info = dict(name='oni', version='1.4.0')
         try:
             self.start = json.loads(self.read('map.start'))
         except (OSError, ValueError):       # No run yet, only a question which tools there are.
             self.start = {}
         self.available = map_boards.boards_available(self.start.get('radiation') is True)
-        self.session = type('Tools', (), dict(tools=[*server.TOOLS, tool(self.available), colony_status.TOOL, daily_reports.TOOL]))
+        self.session = type('Tools', (), dict(tools=[*server.TOOLS, tool(self.available), colony_status.TOOL, daily_reports.TOOL, *configuration.TOOLS]))
+        self.faults = None
 
     def read(self, name):
         for wait in [.02] * 50 + [0]:       # Windows can refuse a file while the other side replaces it.
@@ -159,14 +163,33 @@ class MapServer(server.Server):
         wanted = daily_reports.settle(given)
         return daily_reports.render(*wanted, self.ask(daily_reports.call(*wanted), 'reports')), None
 
+    def configure(self, name, given):
+        """get_configure and configure"""
+        wanted = configuration.settle(name, given)
+        state = self.state()
+        seen = self.ask(configuration.call(name, wanted, state['ids']), 'configure')
+        self.faults = seen.pop('faults', None)
+        body, ids = configuration.render(wanted['id'], seen, state['ids'], state['last'])
+        state = dict(state, ids=ids.known, last=ids.last) if ids.last != state['last'] else None
+        if 'error' in body:
+            if state is not None:       # what was changed before the game failed can name new objects
+                self.save(state)
+            raise configuration.Refusal(body)
+        if self.faults:
+            body['incomplete'] = True
+        return body, state
+
     def reading(self, name, given):
         """(answer, None) or ({'error': ...}, reason for the operator). Nothing is saved before the whole answer exists."""
         try:
-            body, state = dict(get_map=self.get_map, get_status=self.get_status, get_reports=self.get_reports)[name](given)
+            body, state = dict(get_map=self.get_map, get_status=self.get_status, get_reports=self.get_reports,
+                               **{t['name']: functools.partial(self.configure, t['name']) for t in configuration.TOOLS})[name](given)
             text = json.dumps(body, ensure_ascii=False, separators=(',', ':'))
             if state is not None:
                 self.save(state)
             return text, None
+        except configuration.Refusal as error:
+            return json.dumps(error.body, ensure_ascii=False, separators=(',', ':')), str(error)
         except map_boards.Refused as error:
             return json.dumps(dict(error=str(error)), ensure_ascii=False), str(error)
         except Exception as error:          # A fault here must neither end the server nor tell the agent about hidden things.
@@ -178,9 +201,11 @@ class MapServer(server.Server):
             return super().handle(message)
         began, name, given = time.monotonic(), params['name'], params.get('arguments')
         given = {} if given is None else given
+        self.faults = None
         text, why = self.reading(name, given)
         with open(self.mail.folder / 'server.jsonl', 'a', encoding='utf-8') as log:
-            log.write(json.dumps(dict(at=time.time(), tool=name, arguments=given, seconds=round(time.monotonic() - began, 3), answer=text, why=why)) + '\n')
+            log.write(json.dumps(dict(at=time.time(), tool=name, arguments=given, seconds=round(time.monotonic() - began, 3), answer=text, why=why,
+                                      **(dict(faults=self.faults) if self.faults else {}))) + '\n')
         return self._result(message['id'], dict(content=[dict(type='text', text=text)], isError=why is not None))
 
 
