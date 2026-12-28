@@ -2,12 +2,12 @@
 
 ## Session recap — December 28, 2026
 
-**Reviews 3 and 23 approved for First Night.** Windows added [configuration discovery and editing](#configuration-discovery-and-editing) and started [inspection](#approved-inspection-contract). Finish designing [agent-written scripts](#agent-written-scripts-for-review). Once scripting implementation starts, review the configuration gaps with Duc, then resume the [tool order](#wider-review) with `get_resources`. The programmable environment is approved in principle. Its interface and milestone remain open.
+**Reviews 3 and 23 approved for First Night.** Windows added [configuration discovery and editing](#configuration-discovery-and-editing) and started [inspection](#approved-inspection-contract). [Agent-written scripts](#agent-written-scripts) are approved for First Night. Once scripting implementation starts, review the configuration gaps with Duc, then resume the [tool order](#wider-review) with `get_resources`.
 
 - **Working offline.** `get_map` has 41 boards including conditional radiation. `get_status` has eight sections. The two tools share world and object IDs. Live verification is outstanding. Keep the six-tool baseline as the default.
 - **Offline tested on Windows.** `get_reports` covers current and historical Daily Reports, metric selection and optional expansions per metric.
 - **Inspection decisions.** Use `inspect_cell` to select by tile and category, `inspect_id` for complete object records and `inspect_dupe` for detailed duplicant records. Only cell inspection accepts filters. Both general tools include storage and configuration with buildings. Return each object once, grouped by type.
-- **Scripting.** Agents may process observations locally before returning a result to the model. The proposed `run_script` name remains outside the 41-tool count pending interface review. [Compute charging](#compute-charging-after-first-night) is deferred.
+- **Scripting.** Agents may process observations locally before returning a result to the model. First Night adds `run_script` and five workspace operations. [Compute charging](#compute-charging-after-first-night) is deferred.
 
 Mac maintains this record and `research/materials.csv`. Windows owns implementation, builds and offline verification in the full checkout. Keep conversations in place and hand off approved scope by commit ID. Live game or model runs require separate approval.
 
@@ -283,7 +283,7 @@ Discovery takes an object ID and describes only the settings available for that 
 
 **Upstream reference.** The upstream [schema](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/tools/oni-tools.json) separates reading settings from changing them. [Inspection](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api/ApiInspectReader.cs#L168-L172) reads selected tags. Upstream `configure({"id":42,"storage_filter":["Sandstone"]})` replaces the accepted set. The [setter](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api/ApiPlayTools.cs#L250-L260) deduplicates tags, calls `UpdateFilters` and returns the submitted set without reading it back. It rejects buildings lacking a storage filter. The schema has no bin capacity or sweep-only control.
 
-### Agent-written scripts for review
+### Agent-written scripts
 
 **Established constraint.** The agent may write scripts and explicitly invoke its own blueprints while awake. The game stays paused during thinking. No agent code runs during `advance` or while asleep. The runner owns timing, evaluation and budget. The benchmark supplies no strategic helpers.
 
@@ -293,26 +293,30 @@ Discovery takes an object ID and describes only the settings available for that 
 
 **Approved workspace.** Give each contestant a private, isolated filesystem workspace for one benchmark run. The contestant and its scripts share ordinary files and directories for code, data, notes and blueprints. The agent chooses the layout. Files survive context compaction and time advancement. Start each new run with a fresh workspace. This replaces the proposed server-side memory dictionary and named script registry.
 
-**Language note (recommendation only).** If scripting ships in First Night, start with Python. Measure script CPU, memory, time spent on game calls and model tokens spent writing and debugging code. Consider Rust via WebAssembly later if local computation proves a bottleneck.
+**First Night language.** Use Python with approved standard-library modules only. Allow reuse of agent-authored workspace code. Measure script CPU, memory, time spent on game calls and model tokens spent writing and debugging code. Consider Rust via WebAssembly later if local computation proves a bottleneck.
 
 **Approved file access.** Allow native file tools for coding agents such as Codex and Claude Code where they can be confined to the contestant workspace. Offer standardized MCP file operations to raw API contestants and agents without suitable native tools. Apply the same workspace boundaries and permissions to both. Gameplay scripts use the controlled runner in either case. No unrestricted shell access.
 
-**Open design.** Decide the language, sandbox, standardized file operations, execution limits and First Night scope. Consider letting `run_script` accept either inline code or a workspace-relative file with per-invocation arguments. The current Codex runner sets a working directory but uses a read-only sandbox with shell and patch tools disabled. Changing the working directory alone does not enforce isolation.
+**Invocation.** `run_script` accepts exactly one of inline Python `code` or a workspace-relative `file`, plus an optional JSON object `args` for that invocation. Return any JSON-serializable value. For example, `{"code":"return args['n'] + 1","args":{"n":2}}` returns `3`. A saved script can be called with `{"file":"scripts/inventory.py","args":{"building_id":42}}`.
+
+**Workspace operations.** Support `read_file`, `write_file` (create or replace), `edit_file`, `list_files` and `delete_file` through the common interface where needed. The initial workspace quota is 32 MB per run across all access methods.
+
+**Initial limits.** Allow 5 seconds of script CPU time and 256 MB of memory per invocation. Keep the game paused. Windows chooses the isolation mechanism and verifies enforcement offline. The current Codex runner uses a read-only sandbox with shell and patch tools disabled. Changing the working directory alone does not enforce isolation.
 
 **Example.** The agent asks its script to inspect storage bin 42, read the returned inventory and select Copper Ore. Only the script’s final result, for example `[{"type":"Copper Ore","kg":1250}]`, would enter model context. The script sees the same benchmark-visible records as a direct call. Other possible agent-written routines compare maps, combine reports, search visible orders or reuse a blueprint. None are built-in shortcuts.
 
-**Proposed execution rules.**
+**Execution rules.**
 
-- Decide which read and action tools scripts can call.
+- Expose all gameplay observation and action tools allowed by the active profile except time advancement. Keep timing, lifecycle and evaluation under runner control.
 - Apply normal profile permissions, validation, visibility and call accounting to every inner call. Keep raw game state, files outside the workspace, network and credentials inaccessible. Restrict libraries, bound time, memory and output, and prohibit background tasks.
 - Charge the normal model tokens for authoring and invoking scripts and reading their results. Intermediate records stay local. Token savings remain unmeasured.
-- Decide how partial failures affect actions and viewport state. Decide how errors reach the agent without exposing discarded output.
+- Preserve completed actions and normal side effects of successful calls if a later step fails. Return a bounded error without exposing discarded output.
 
-**Verification if approved.** The current runner disables contestant shell execution. The MCP server prepares the response and next state before serializing and saving them in `windows/bench-runner/agent/map_server.py`. Verify the model receives only the intended output, compare total token usage with direct calls, and test timeouts, isolation, run resets, alert handling and interruption during attempted time advancement. Keep raw intermediate data out of model-facing errors and logs accessible to the agent.
+**Offline verification.** The current runner disables contestant shell execution. The MCP server prepares the response and next state before serializing and saving them in `windows/bench-runner/agent/map_server.py`. Test both invocation forms, invalid inputs, JSON results, all five file operations, quota enforcement, blocked time advancement and failure after a completed action. Verify the model receives only the intended output, compare total token usage with direct calls, and test timeouts, isolation, run resets, alert handling and interruption during attempted time advancement. Keep raw intermediate data out of model-facing errors and logs accessible to the agent.
 
 ### Compute charging after First Night
 
-**Deferred, optional.** Do not charge for local computation in First Night. Revisit only after First Night, if warranted. Measure script CPU, peak memory, tool calls and intermediate response sizes separately from model tokens. Compare compilation, startup, game calls and processing time before choosing a language for performance. Execution limits remain separate from charging.
+**Deferred, optional.** Do not charge for local computation in First Night. Revisit only after First Night, if warranted. Measure script CPU, peak memory, tool calls and intermediate response sizes separately from model tokens. Compare compilation, startup, game calls and processing time before considering a language change. Execution limits remain separate from charging.
 
 ## Decision for tool 6 — `get_events`
 
@@ -761,6 +765,6 @@ Reference [upstream schema](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/bl
 | 35–37 | get_lifecycle, load_save, save_checkpoint |
 | 38 | get_reports (reviewed alongside get_status) |
 
-The 38 review positions cover 41 planned tool names. Review 3 splits inspection into three tools. Review 23 adds configuration discovery alongside editing. First Night includes positions 2, 3, 23 and 38. Positions 1, 4–7, 14–16 and 31–32 are also in the provisional First Night set. Keep planned, deferred, excluded and runner-only tools separate. Verify actual dispatch restrictions as well as the published schema.
+The 38 review positions cover 41 planned tool names. First Night also adds `run_script` and five workspace operations outside that order. Review 3 splits inspection into three tools. Review 23 adds configuration discovery alongside editing. First Night includes positions 2, 3, 23 and 38. Positions 1, 4–7, 14–16 and 31–32 are also in the provisional First Night set. Keep planned, deferred, excluded and runner-only tools separate. Verify actual dispatch restrictions as well as the published schema.
 
 First Night context — Windows headless, 3× simulation, build three cots before night and check the original duplicants sleeping at second 599. Pause while thinking. Bounded game-time advances with interrupts, no agent code while asleep. While awake the agent can script and explicitly invoke its own blueprints. Native placement, ordered partial batches, no strategic helpers. Runner owns lifecycle, speed, evaluation and budget. These constraints come from the original brief. The remaining tools have no final contracts yet.
