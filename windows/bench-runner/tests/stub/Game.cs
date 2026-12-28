@@ -1,4 +1,4 @@
-// Stand-ins for the game classes that game/MapReader.cs, StatusReader.cs and ReportReader.cs use (those for Configurator.cs and Controls.cs are in Panels.cs), so that these files themselves can run offline. Written for the tests, not taken from the game.
+// Stand-ins for the game classes that game/MapReader.cs, StatusReader.cs and ReportReader.cs use (those for Configurator.cs and Controls.cs are in Panels.cs, more for InspectReader.cs in Inspect.cs), so that these files themselves can run offline. Written for the tests, not taken from the game.
 // Reading a hidden cell, or a component of an object without a visible cell, is written to Watch.Leaks.
 using System;
 using System.Collections.Generic;
@@ -29,6 +29,7 @@ namespace UnityEngine {
     public static class Mathf {
         public static float Max(float a,float b){return Math.Max(a,b);}
         public static int Clamp(int v,int a,int b){return Math.Min(b,Math.Max(a,v));}
+        public static float Clamp01(float v){return Math.Min(1,Math.Max(0,v));}
         public static int FloorToInt(float v){return (int)Math.Floor(v);}
         public static int RoundToInt(float v){return (int)Math.Round(v);}
     }
@@ -53,6 +54,7 @@ namespace UnityEngine {
         public T Add<T>(T part) where T:Component {part.gameObject=this;parts.Add(part);return part;}
         public T GetComponent<T>(){Watch.Part(this,typeof(T));return parts.OfType<T>().FirstOrDefault();}
         public T[] GetComponents<T>(){Watch.Part(this,typeof(T));return parts.OfType<T>().ToArray();}
+        public T[] GetComponentsInChildren<T>(){return GetComponents<T>();}
     }
     public class Component:Object {
         public GameObject gameObject;
@@ -74,7 +76,7 @@ public partial struct Tag {
 }
 public struct HashedString {
     string s;
-    public HashedString(string n){s=n;}
+    public HashedString(string n){s=n;}public override string ToString(){return s;}
     public static bool operator==(HashedString a,HashedString b){return a.s==b.s;}
     public static bool operator!=(HashedString a,HashedString b){return a.s!=b.s;}
     public override bool Equals(object o){return false;}
@@ -97,9 +99,9 @@ namespace TUNING {
         }
     }
 }
-public enum SimHashes {Oxygen,Vacuum,SandStone,Cuprite,Water,Creature,Polypropylene,HardPolypropylene}
+public enum SimHashes {Oxygen,Vacuum,SandStone,Cuprite,Water,Obsidian,Milk,Creature,Polypropylene,HardPolypropylene}
 public sealed class Element {
-    public SimHashes id;public string name;public Tag tag,materialCategory;public string state;public string[] tags=new string[0];
+    public SimHashes id;public byte hardness;public string name;public bool IsSolid{get{return state=="Solid";}}public Tag tag,materialCategory;public string state;public string[] tags=new string[0];
     public bool IsVacuum{get{return state=="Vacuum";}}
     public bool IsGas{get{return state=="Gas";}}
     public bool IsLiquid{get{return state=="Liquid";}}
@@ -152,23 +154,15 @@ public static partial class GameUtil {
     public static void GetBreathableLegend(Element e,float mass,out Color c,out LocString l){c=new Color();l=e.id==SimHashes.Oxygen?STRINGS.UI.OVERLAYS.OXYGEN.LEGEND1:STRINGS.UI.OVERLAYS.OXYGEN.LEGEND4;}
     public static float GetDecorAtCell(int c){Watch.Cell(c,"decor");return 12.4f;}
 }
-public sealed partial class RoomType {public string Id;}
 public sealed class Room:IAssignableIdentity {public RoomType roomType;public string GetProperName(){return roomType.Id;}}
-public sealed class CavityInfo {public Room room;}
-public sealed partial class RoomProber {public CavityInfo GetCavityForCell(int c){Watch.Cell(c,"room");return c%Grid.WidthInCells==20?new CavityInfo{room=new Room{roomType=new RoomType{Id="Barracks"}}}:null;}}
+public sealed class CavityInfo {public Room room;public int NumCells=48;}
+public sealed partial class RoomProber {public CavityInfo GetCavityForCell(int c){Watch.Cell(c,"room");return c%Grid.WidthInCells==20?new CavityInfo{room=new Room{roomType=Db.Get().RoomTypes.Barracks}}:null;}}
 public sealed class Disease {public string Name;}
 public sealed class Diseases {
     public Disease FoodGerms=new Disease{Name="Food Poisoning"},SlimeGerms=new Disease{Name="Slimelung"},PollenGerms=new Disease(),ZombieSpores=new Disease(),RadiationPoisoning=new Disease();
     public Disease this[int i]{get{return i==0?FoodGerms:SlimeGerms;}}
 }
 public sealed partial class Db {static readonly Db db=new Db();public static Db Get(){return db;}public Diseases Diseases=new Diseases();public Amounts Amounts=new Amounts();public Attributes Attributes=new Attributes();}
-public sealed class Vitals:KMonoBehaviour {public float stress,health=100,morale;}
-public sealed class AmountInstance {public float value,max;public float GetMax(){return max;}}
-public sealed class Amount {public Func<Vitals,AmountInstance> of;public AmountInstance Lookup(GameObject go){var v=go.GetComponent<Vitals>();return v?of(v):null;}}
-public sealed class Amounts {public Amount Stress=new Amount{of=v=>new AmountInstance{value=v.stress*2,max=200}},HitPoints=new Amount{of=v=>new AmountInstance{value=v.health,max=100}};}
-public sealed class AttributeInstance {public float total;public float GetTotalDisplayValue(){return total;}}
-public sealed class Attribute {public AttributeInstance Lookup(GameObject go){var v=go.GetComponent<Vitals>();return v?new AttributeInstance{total=v.morale}:null;}}
-public sealed class Attributes {public Attribute QualityOfLife=new Attribute();}
 public sealed class GameClock {
     public static readonly GameClock Instance=new GameClock();
     public int cycle;public float seconds=125.9f;
@@ -183,9 +177,9 @@ public class WorldResourceAmountTracker<T> {
 }
 public sealed class RationTracker {}
 public sealed class StatusItemCategory {public string Id;}
-public sealed class StatusItem {public bool showInHoverCardOnly;}
+public sealed class StatusItem {public string Id="";public bool showInHoverCardOnly;}
 public sealed class StatusItemGroup {
-    public struct Entry {public StatusItem item;public StatusItemCategory category;public string text;public string GetName(){return text;}}
+    public struct Entry {public object data;public StatusItem item;public StatusItemCategory category;public string text;public string GetName(){if(text==null)throw new InvalidOperationException();return text;}}
     public List<Entry> all=new List<Entry>();
     public int Count{get{return all.Count;}}
     public Entry this[int i]{get{return all[i];}}
@@ -209,11 +203,11 @@ public sealed class ScheduleManager {
 }
 public sealed class Immigration {public static readonly Immigration Instance=new Immigration();public bool ImmigrantsAvailable;public float left=1230;public float GetTimeRemaining(){return left;}}
 public sealed class GameFlowManager:UnityEngine.Object {public static readonly GameFlowManager Instance=new GameFlowManager();public bool over;public bool IsGameOver(){return over;}}
-public sealed class Operational:KMonoBehaviour {public bool IsOperational=true;}
+public sealed class Operational:KMonoBehaviour {public bool IsOperational=true,IsActive;}
 public sealed class Telepad:KMonoBehaviour {}
 public enum ObjectLayer {Building=1,Backwall=2,FoundationTile=9,GasConduit=12,LiquidConduit=16,LiquidConduitConnection=19,SolidConduit=20,Wire=26,WireConnectors=29,LogicGate=30,LogicWire=31}
 public enum ConduitType {None,Gas,Liquid,Solid}
-public enum Orientation {Neutral,R90}
+public enum Orientation {Neutral,R90,R180,R270,NumRotations,FlipH,FlipV}
 public interface ISecondaryInput {bool HasSecondaryConduitType(ConduitType t);CellOffset GetSecondaryConduitOffset(ConduitType t);}
 public interface ISecondaryOutput {bool HasSecondaryConduitType(ConduitType t);CellOffset GetSecondaryConduitOffset(ConduitType t);}
 public sealed partial class BuildingDef {
@@ -242,13 +236,19 @@ public class Building:KMonoBehaviour {
 }
 public sealed class BuildingComplete:Building {}
 public sealed class BuildingUnderConstruction:Building {}
-public sealed class Constructable:KMonoBehaviour {}
+public class Workable:KMonoBehaviour {public Worker worker;public float percent=-1;public virtual float GetPercentComplete(){return percent;}}
+public sealed class Worker:KMonoBehaviour {}
+public sealed class Recipe {
+    public sealed class Ingredient {public Tag tag;public float amount;}
+    public Ingredient[] all=new Ingredient[0];public Ingredient[] GetAllIngredients(IList<Tag> t){return all;}
+}
+public sealed class Constructable:Workable {public Recipe Recipe=new Recipe();public IList<Tag> SelectedElementsTags=new Tag[0];}
 public sealed partial class Door:KMonoBehaviour {}
 public sealed class SimCellOccupier:KMonoBehaviour {}
-public class Chore {public int id;}
-public sealed class Deconstructable:KMonoBehaviour {public Chore chore;public bool IsMarkedForDeconstruction(){return chore!=null;}}
-public sealed class Uprootable:KMonoBehaviour {Chore chore;public void Mark(int id){chore=new Chore{id=id};}public bool IsMarkedForUproot{get{return chore!=null;}}}
-public sealed class Harvestable:KMonoBehaviour {Chore chore;public void Mark(int id){chore=new Chore{id=id};}public bool HasChore(){return chore!=null;}public bool CanBeHarvested;}
+public class Chore {public int id;public ChoreTarget target;}
+public sealed class Deconstructable:Workable {public Tag[] constructionElements;public Chore chore;public bool IsMarkedForDeconstruction(){return chore!=null;}}
+public sealed class Uprootable:Workable {Chore chore;public void Mark(int id){chore=new Chore{id=id};}public bool IsMarkedForUproot{get{return chore!=null;}}}
+public sealed class Harvestable:Workable {Chore chore;public void Mark(int id){chore=new Chore{id=id};}public bool HasChore(){return chore!=null;}public bool CanBeHarvested;}
 public struct HandleVector<T> {public struct Handle {public int index;public bool IsValid(){return index!=0;}}}
 public sealed class Clearable:KMonoBehaviour {HandleVector<int>.Handle clearHandle;public void Mark(int n){clearHandle=new HandleVector<int>.Handle{index=n};}public int Now(){return clearHandle.index;}}
 public class UtilityNetworkLink:KMonoBehaviour {public CellOffset link1,link2;public void GetCells(int cell,Orientation o,out int a,out int b){a=Grid.OffsetCell(cell,link1);b=Grid.OffsetCell(cell,link2);}}
@@ -260,9 +260,13 @@ public sealed class KAnimGraphTileVisualizer:KMonoBehaviour {public int Connecti
 public sealed class Battery:KMonoBehaviour {public float JoulesAvailable,Capacity;}
 public sealed class PowerTransformer:KMonoBehaviour {}
 public sealed class LogicWire:KMonoBehaviour {public enum BitDepth {OneBit,FourBit}public BitDepth MaxBitDepth;}
-public sealed class LogicPorts:KMonoBehaviour {public struct Port {public CellOffset cellOffset;}public Port[] inputPortInfo,outputPortInfo;}
+public enum LogicPortSpriteType {Input,Output,ResetUpdate,ControlInput,RibbonInput,RibbonOutput}
+public sealed class LogicPorts:KMonoBehaviour {
+    public struct Port {public CellOffset cellOffset;public HashedString id;public LogicPortSpriteType spriteType;}public Port[] inputPortInfo,outputPortInfo;
+    public int GetInputValue(HashedString id){return 5;}public int GetOutputValue(HashedString id){return 0;}
+}
 public class LogicGateBase:KMonoBehaviour {public CellOffset[] inputPortOffsets,outputPortOffsets,controlPortOffsets;}
-public sealed class LogicCircuitNetwork {public int OutputValue;public bool IsBitActive(int b){return (OutputValue>>b&1)!=0;}}
+public sealed class LogicCircuitNetwork {public int OutputValue;public bool IsBitActive(int b){return IsBitActive(b,OutputValue);}public static bool IsBitActive(int b,int v){return (v>>b&1)!=0;}}
 public sealed class LogicCircuitManager {public LogicCircuitNetwork GetNetworkForCell(int c){Watch.Cell(c,"signal");return new LogicCircuitNetwork{OutputValue=1};}}
 public sealed class CircuitManager {
     public const ushort INVALID_ID=65535;
@@ -275,15 +279,16 @@ public sealed class CircuitManager {
     public float GetJoulesAvailableOnCircuit(ushort i){return 5000;}
 }
 public sealed class ConduitFlow {
-    public struct ConduitContents {public SimHashes element;public float mass;}
+    public struct ConduitContents {public SimHashes element;public float mass,temperature;public byte diseaseIdx;public int diseaseCount;}
     public bool HasConduit(int c){Watch.Cell(c,"pipe");return true;}
-    public ConduitContents GetContents(int c){Watch.Cell(c,"contents");return new ConduitContents{element=SimHashes.Water,mass=c%2};}
+    public ConduitContents GetContents(int c){Watch.Cell(c,"contents");return new ConduitContents{element=SimHashes.Water,mass=c%2,temperature=293.17f,diseaseIdx=1,diseaseCount=c%2*77};}
 }
 public sealed class SolidConduitFlow {
     public struct ConduitContents {public HandleVector<int>.Handle pickupableHandle;}
     public bool HasConduit(int c){return true;}
-    public ConduitContents GetContents(int c){Watch.Cell(c,"rail");return new ConduitContents();}
-    public Pickupable GetPickupable(HandleVector<int>.Handle h){return null;}
+    public ConduitContents GetContents(int c){Watch.Cell(c,"rail");return new ConduitContents{pickupableHandle=new HandleVector<int>.Handle{index=cargo.ContainsKey(c)?c:0}};}
+    public readonly Dictionary<int,Pickupable> cargo=new Dictionary<int,Pickupable>();
+    public Pickupable GetPickupable(HandleVector<int>.Handle h){return cargo[h.index];}
 }
 public sealed partial class Game {
     public static readonly Game Instance=new Game();
@@ -305,7 +310,7 @@ public sealed class KPrefabID:KMonoBehaviour {
 public static partial class Assets {public static GameObject GetPrefab(Tag t){var g=new GameObject{prefab=true};g.Add(new KSelectable{shown=t.Name=="HatchHard"?"Stone Hatch":t.Name});return g;}}
 public sealed class KSelectable:KMonoBehaviour {public string shown="";public bool IsSelectable=true;public StatusItemGroup group;public StatusItemGroup GetStatusItemGroup(){return group;}public string GetName(){return "<link=\"X\">"+shown+"</link>";}}
 public sealed class PrimaryElement:KMonoBehaviour {
-    public SimHashes ElementID;public float Mass=1,Units=1;public byte DiseaseIdx=255;public int DiseaseCount;
+    public SimHashes ElementID;public float Mass=1,Units=1,Temperature=300;public byte DiseaseIdx=255;public int DiseaseCount;
     public Element Element{get{return ElementLoader.All[ElementID];}}
 }
 public sealed class PrioritySetting {public int priority_value;}
@@ -315,21 +320,21 @@ public sealed class Prioritizable:KMonoBehaviour {
     public bool IsTopPriority(){return top;}
     public PrioritySetting GetMasterPriority(){return new PrioritySetting{priority_value=value};}
 }
-public sealed class WiltCondition:KMonoBehaviour {public bool wilting;public bool IsWilting(){return wilting;}}
+public sealed class WiltCondition:KMonoBehaviour {public bool wilting;public bool IsWilting(){return wilting;}public string causes="";public string WiltCausesString(){return causes;}}
 public sealed class Growing:KMonoBehaviour {
     public float grown;public bool growing=true;
     public bool IsGrown(){return grown>=1;}
     public bool IsGrowing(){return growing;}
     public float PercentOfCurrentHarvest(){return grown;}
 }
-public sealed class ReceptacleMonitor:KMonoBehaviour {public bool Replanted;}
+public sealed class ReceptacleMonitor:KMonoBehaviour {public bool Replanted,working=true;public bool HasOperationalReceptacle(){return working;}}
 public sealed class Edible:KMonoBehaviour {public float Calories;}
 public sealed class Equippable:KMonoBehaviour {}
-public sealed class Pickupable:KMonoBehaviour {public UnityEngine.Object storage;public bool IsEntombed;}
-public sealed class Diggable:KMonoBehaviour {}
-public sealed class Moppable:KMonoBehaviour {}
+public sealed class Pickupable:KMonoBehaviour {public Component storage;public bool IsEntombed;}
+public sealed class Diggable:Workable {}
+public sealed class Moppable:Workable {}
 public sealed class OccupyArea:KMonoBehaviour {public ObjectLayer[] objectLayers;public CellOffset[] OccupiedCellsOffsets;}
-public sealed class MinionIdentity:KMonoBehaviour {}
+public sealed class MinionIdentity:KMonoBehaviour {public Equipment equipment=new Equipment();public Equipment GetEquipment(){return equipment;}}
 public class Brain:KMonoBehaviour {}
 public sealed class CreatureBrain:Brain {public Tag species;}
 public static partial class Components {
@@ -411,7 +416,7 @@ public static partial class Program {
         var group=g.GetComponent<KSelectable>().group=new StatusItemGroup();
         foreach(var e in new[]{"Metabolism|Hungry","Main|<b>Idle</b>","|No category"}){
             var p=e.Split('|');
-            group.all.Add(new StatusItemGroup.Entry{item=new StatusItem(),category=p[0]==""?null:new StatusItemCategory{Id=p[0]},text=p[1]});
+            group.all.Add(new StatusItemGroup.Entry{item=new StatusItem{Id=p[1]},category=p[0]==""?null:new StatusItemCategory{Id=p[0]},text=p[1]});
         }
         group.all.Add(new StatusItemGroup.Entry{item=new StatusItem{showInHoverCardOnly=true},text="Hover only"});
         Components.LiveMinionIdentities.Items.Add(g.Add(new MinionIdentity()));
@@ -519,9 +524,10 @@ public static partial class Program {
         ada.Add(new Pickupable());Components.LiveMinionIdentities.Items.Add(ada.Add(new MinionIdentity()));
     }
     public static int Main(string[] a){
-        foreach(var e in new[]{"Oxygen|Oxygen|Gas|Breathable","SandStone|Sandstone|Solid|BuildableRaw","Cuprite|Copper Ore|Solid|Metal","Water|Water|Liquid|Liquid"}){
+        foreach(var e in new[]{"Oxygen|Oxygen|Gas|Breathable","SandStone|Sandstone|Solid|BuildableRaw","Cuprite|Copper Ore|Solid|Metal","Water|Water|Liquid|Liquid","Obsidian|Obsidian|Solid|BuildableRaw","Vacuum|Vacuum|Vacuum|","Milk|Brackene|Liquid|Liquid"}){
             var p=e.Split('|');ElementLoader.Add((SimHashes)Enum.Parse(typeof(SimHashes),p[0]),p[1],p[2],p[3]);
         }
+        ElementLoader.All[SimHashes.SandStone].hardness=10;ElementLoader.All[SimHashes.Obsidian].hardness=150;
         TUNING.BUILDINGS.Menu("Base","Tile","InsulationTile");TUNING.BUILDINGS.Menu("Furniture","Bed");
         TUNING.BUILDINGS.Menu("Power","Battery","Wire","WireBridge");TUNING.BUILDINGS.Menu("Plumbing","LiquidPump","LiquidConduit","LiquidConduitBridge");
         for(int c=0;c<Grid.WidthInCells*Grid.HeightInCells;c++){
@@ -545,7 +551,7 @@ public static partial class Program {
         string start=reader.Start();
         Console.WriteLine(start);
         foreach(var q in a.Skip(1)){
-            if(Configured(worlds,q) || Happens(q))continue;
+            if(Inspected(worlds,reader,q) || Configured(worlds,q) || Happens(q))continue;
             // <world>,<left>,<bottom>,<width>,<height> is a map, <world>:<sections> a status, and reports|<cycles>|<metrics>|<expand> the Daily Reports
             Watch.On=true;
             string text=q.StartsWith("reports|")?BenchRun.ReportReader.Read(("s|get_"+q).Split('|')):q.Contains(':')?colony.Read(("s|get_status|"+q.Replace(':','|')).Split('|')):reader.Read(("s|get_map|"+q.Replace(',','|')).Split('|'));

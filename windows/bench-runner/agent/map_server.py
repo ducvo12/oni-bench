@@ -1,10 +1,11 @@
-"""The MCP server of the profile map-v1: the six tools of server.py, unchanged, get_map, get_status, get_reports, get_configure and configure.
+"""The MCP server of the profile map-v1: the six tools of server.py, unchanged, get_map, get_status, get_reports, get_configure, configure,
+inspect_cell, inspect_id and inspect_dupe.
 
     python -B map_server.py <session folder>
 
-The five ask the game for one answer each through the same numbered calls. Only configure changes something there. The current world, a viewport per
+All but the six ask the game for one answer each through the same numbered calls. Only configure changes something there. The current world, a viewport per
 world, the run's short IDs and the information alerts given so far are in map.state in the session folder, because Codex can start this server more than once. They change only when a call succeeds,
-and never with get_reports. The configuration tools only use the IDs, and give new ones to the objects that they name.
+and never with get_reports. The configuration and inspection tools only use the IDs and the current world, and give new IDs to the objects that they name.
 The game side gives worlds their numbers (Worlds in game/MapReader.cs).
 """
 import functools
@@ -20,16 +21,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import colony_status    # noqa: E402
 import configuration    # noqa: E402
 import daily_reports    # noqa: E402
+import inspection       # noqa: E402
 import map_boards       # noqa: E402
 import server           # noqa: E402
 
 # The reason goes to server.jsonl, not to the agent.
 UNAVAILABLE = dict(get_map='The map is unavailable.', get_status='The status is unavailable.', get_reports='The reports are unavailable.',
-                   get_configure='The settings are unavailable.', configure='The settings are unavailable. It is unknown whether something was changed.')
+                   get_configure='The settings are unavailable.', configure='The settings are unavailable. It is unknown whether something was changed.',
+                   **{t['name']: 'The inspection is unavailable.' for t in inspection.TOOLS})
 
 
 def describe(available):
-    """The wording of research/mcp-design.md, without what this run does not have: inspect."""
+    """The wording of research/mcp-design.md, without what this run does not have."""
     groups = [g for g in map_boards.GROUPS if set(map_boards.GROUPS[g]) <= set(available)]
     text = [
         'Shows the colony as character grids. You start each run with an 80 × 60 view centered on the Printing Pod. You can request smaller views. The maximum '
@@ -49,7 +52,7 @@ def describe(available):
         'current viewport.',
         'Seeing one occupied tile of a building, plant or construction order gives you its full bottom-left coordinates and dimensions, even if the footprint '
         'extends outside the viewport or into fog. A plant’s tip is enough even if its root is out of view. Boards keep the requested dimensions and '
-        'unrevealed cells still show ?. The Rooms overlay shows only room types and their legend.',
+        'unrevealed cells still show ?. The Rooms overlay shows only room types and their legend. Use `inspect_cell` on a tile for room details.',
         'Omit `overlays` to receive the five default boards. If you supply `overlays`, you receive only the boards and groups listed for that call. Request any '
         'combination of "structures", "fluids", "entities", "orders" and "debris" individually or alongside other overlays. Use "defaults" as shorthand for all five.',
         'Every requested board includes its grid and legend. If a record table for that board is absent, there are no matching visible records. Nonempty tables '
@@ -57,6 +60,7 @@ def describe(available):
         'If supplied, `overlays` must contain at least one selector and every selector must be valid. You can request all supported boards in one call. Repeated '
         'selectors and overlapping groups are allowed. Each board appears once, in order of first occurrence after expanding groups. Invalid requests return an '
         'error without any boards or changes to your saved view.',
+        'Use `inspect_cell` for detailed measurements at one tile or an explicit list of tiles.',
         'Use a group name such as "priorities" for all its boards or a dotted name such as "priorities.orders" for one board. You can mix individual boards and '
         'groups in the same request. Only materials requires a dotted category, such as "materials.metal".',
         'Groups: ' + '. '.join(f'{g} = {", ".join(map_boards.GROUPS[g])}' for g in groups) + '.']
@@ -84,13 +88,13 @@ def tool(available):
 class MapServer(server.Server):
     def __init__(self, folder):
         super().__init__(folder)
-        self._info = dict(name='oni', version='1.4.0')
+        self._info = dict(name='oni', version='1.5.0')
         try:
             self.start = json.loads(self.read('map.start'))
         except (OSError, ValueError):       # No run yet, only a question which tools there are.
             self.start = {}
         self.available = map_boards.boards_available(self.start.get('radiation') is True)
-        self.session = type('Tools', (), dict(tools=[*server.TOOLS, tool(self.available), colony_status.TOOL, daily_reports.TOOL, *configuration.TOOLS]))
+        self.session = type('Tools', (), dict(tools=[*server.TOOLS, tool(self.available), colony_status.TOOL, daily_reports.TOOL, *configuration.TOOLS, *inspection.TOOLS]))
         self.faults = None
 
     def read(self, name):
@@ -179,11 +183,25 @@ class MapServer(server.Server):
             body['incomplete'] = True
         return body, state
 
+    def inspect(self, name, given):
+        """inspect_cell, inspect_id and inspect_dupe"""
+        wanted = inspection.settle(name, given)
+        state = self.state()
+        line = inspection.call(name, wanted, state['world'], state['ids'])
+        try:
+            seen = self.ask(line, 'inspect') if line else None
+        except map_boards.Refused:
+            raise configuration.Refusal(dict(error='world_unavailable')) from None
+        self.faults = seen and seen['faults']
+        body, ids = inspection.render(name, wanted, seen, state['ids'], state['last'])
+        return body, dict(state, ids=ids.known, last=ids.last) if ids.last != state['last'] else None
+
     def reading(self, name, given):
         """(answer, None) or ({'error': ...}, reason for the operator). Nothing is saved before the whole answer exists."""
         try:
             body, state = dict(get_map=self.get_map, get_status=self.get_status, get_reports=self.get_reports,
-                               **{t['name']: functools.partial(self.configure, t['name']) for t in configuration.TOOLS})[name](given)
+                               **{t['name']: functools.partial(self.configure, t['name']) for t in configuration.TOOLS},
+                               **{t['name']: functools.partial(self.inspect, t['name']) for t in inspection.TOOLS})[name](given)
             text = json.dumps(body, ensure_ascii=False, separators=(',', ':'))
             if state is not None:
                 self.save(state)

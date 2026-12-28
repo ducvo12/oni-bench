@@ -50,6 +50,30 @@ Test-Fact ResearchButtonImageToggleState RefreshProgressBar @('TechInstance::Get
 Test-Fact MinionTodoSideScreen PopulateElements @('Schedule::GetCurrentScheduleBlock','ScheduleBlock::name') @() 'the current activity'
 Test-Fact TelepadSideScreen Update @('Operational::get_IsOperational','GameFlowManager::IsGameOver','Immigration::get_ImmigrantsAvailable') @() 'when the Printing Pod shows its time'
 Test-Fact TelepadSideScreen get_TimeRemainingString @('Telepad::GetTimeRemaining','ldstr F1','GameUtil::GetFormattedCycles') @() 'the time until the next print'
+# What the inspection tools report is what these panels, statuses and overlays show
+Test-Fact Diggable OnSolidChanged @('ldc.i4 255','ldc.i4 251','ldc.i4 200','ldc.i4 150','ldc.i4.s 50','SkillPerks::CanDigVeryFirm','SkillPerks::CanDigNearlyImpenetrable','SkillPerks::CanDigSuperDuperHard','SkillPerks::CanDigRadioactiveMaterials','SkillPerks::CanDigUnobtanium') @() 'the skill that a hardness needs'
+Test-Fact DigToolHoverTextCard UpdateHoverElements @('GameUtil::GetHardnessString') @() 'hardness'
+Test-Fact SelectToolHoverTextCard UpdateHoverElements @('GameUtil::GetDecorAtCell','Grid::Radiation') @() 'decor and radiation of a tile'
+Test-Fact RoomType GetRoomEffectsString @('ROOMS/EFFECTS::HEADER','Effect::CreateTooltip') @() 'bonuses of a room, under a heading'
+Test-Fact RoomType GetCriteriaString @('RoomType::get_primary_constraint','RoomType::get_additional_constraints','Constraint::name') @() 'its requirements'
+Test-Fact SimpleInfoScreen RefreshStoragePanel @('IStorage::ShouldShowInUI') @() 'which contents a panel shows'
+Test-Fact SimpleInfoScreen OnStorageCollapsibleRowExpanded @('IStorage::GetItems') @() 'and all of them'
+Test-Fact AdditionalDetailsPanel RefreshDetailsPanel @('GameUtil::CollectAllDescriptors','PrimaryElement::get_Temperature','PrimaryElement::get_DiseaseCount') @() 'the details panel'
+Test-Fact Geyser CollectDescriptors @('Studyable::get_Studied') @() 'a geyser tells more after its analysis'
+Test-Fact ThresholdSwitchSideScreen UpdateLabels @('IThresholdSwitch::get_CurrentValue','IThresholdSwitch::Format') @() 'reading of a sensor'
+Test-Fact ReachabilityMonitor/Instance .ctor @('UpdateReachability') @() 'reachability is known at once, also while paused'
+Test-Fact Workable GetPercentComplete @('Workable::workTimeRemaining','Workable::workTime','ldc.r4 -1') @() 'progress of an errand'
+Test-Fact MinionVitalsPanel GetInternalTemperatureLabel @('TemperatureVulnerable::get_TemperatureWarningLow','TemperatureVulnerable::get_TemperatureWarningHigh') @() 'needs of a plant'
+Test-Fact MinionVitalsPanel GetAirPressureTooltip @('PressureVulnerable::GetExternalPressure') @() 'the pressure at a plant'
+Test-Fact MinionVitalsPanel check_receptacle @('ReceptacleMonitor::HasOperationalReceptacle') @() 'its planter'
+Test-Fact MinionVitalsPanel GetRadiationLabel @('PlantAttributes::MinRadiationThreshold','PlantAttributes::MaxRadiationThreshold') @() 'its radiation limits'
+Test-Fact MinionVitalsPanel/AmountLine TryUpdate @('AmountInstance::hide') @() 'amounts that the panel leaves out'
+Test-Fact Growing PercentOfCurrentHarvest @('Growing::maturity','AmountInstance::GetMax') @() 'growth'
+Test-Fact MinionPersonalityPanel RefreshTraitsPanel @('Traits::TraitList','String::IsNullOrEmpty') @() 'traits with a name'
+Test-Fact MinionPersonalityPanel RefreshEquipmentPanel @('MinionIdentity::GetEquipment','AssignableSlotInstance::IsAssigned') @() 'clothing and suits'
+Test-Fact VitalsTableScreen on_tooltip_sicknesses @('SicknessInstance::get_ExposureInfo') @() 'where a disease comes from'
+Test-Fact VitalsTableScreen get_value_sickness_label @('SicknessInstance::GetInfectedTimeRemaining') @() 'how long it lasts'
+Test-Fact Butcherable CreateDrops @('Butcherable::drops') @() 'what a critter leaves behind'
 # What get_reports reports is what the Daily Reports screen shows
 Test-Fact ReportScreen OnShow @('ReportManager::get_TodaysReport') @() 'opens with Today'
 Test-Fact ReportScreen ShowReport @('ReportManager::FindReport') @() 'shows other cycles by their number'
@@ -143,6 +167,9 @@ Get-Code @($screens+$menus+@($others | ForEach-Object {$game.GetType($_)})) | Fo
 $setters=@($inside | Where-Object {$_ -match '^callv?i?r?t? ' -and $_ -notmatch '(System\.|UnityEngine\.|BenchRun\.|Newtonsoft\.)\S*::' -and $_ -match '::(set_|Set|Apply|Request|Queue|Change|Assign|Unassign|Create|Cancel|Toggle|Update|Select|Config|Clear|On|Trigger)'} | ForEach-Object {$_ -replace '^\S+ ',''} | Sort-Object -Unique)
 $foreign=@($setters | Where-Object {!$native.Contains($_)})
 Confirm-That ($setters.Count -gt 40 -and !$foreign) "the panels use the same $($setters.Count) setters $foreign"
+# Reading must stay reading
+$acts=@(Get-Code @($own.GetType('BenchRun.InspectReader')) | Where-Object {$_ -match '^callv?i?r?t? ' -and $_ -notmatch '(System\.|UnityEngine\.|BenchRun\.|Newtonsoft\.)\S*::' -and $_ -match '::(set_|Set|Apply|Request|Queue|Change|Assign|Unassign|Create(?!Tooltip)|Cancel|Toggle|Update|Select|Config|Clear|On|Trigger|Add|Remove|Drop|Consume|Extract)'})
+Confirm-That (!$acts) "inspection calls nothing that changes the game $acts"
 # Private members that Controls.cs uses by name
 $source=[IO.File]::ReadAllText("$PSScriptRoot\Controls.cs");$count=0
 $wrong=@(foreach($u in [regex]::Matches($source,'(Press|Peek)<([\w.]+)>\(\w[\w.]*,([^;]*?)\)')){

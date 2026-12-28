@@ -52,7 +52,10 @@ public sealed class SpacecraftManager {
     public List<Spacecraft> GetSpacecraft(){return new List<Spacecraft>();}
 }
 public sealed class ClustercraftExteriorDoor:KMonoBehaviour {public WorldContainer GetTargetWorld(){return null;}}
-public sealed class Storage:KMonoBehaviour {
+public sealed class Storage:KMonoBehaviour,IStorage {
+    public readonly List<GameObject> items=new List<GameObject>();
+    public bool ShouldShowInUI(){return showInUI;}public List<GameObject> GetItems(){return items;}
+    public float GetAmountAvailable(Tag t){return items.Where(i=>i.PrefabID()==t).Sum(i=>i.GetComponent<PrimaryElement>().Mass);}
     public bool showInUI=true,allowSettingOnlyFetchMarkedItems=true;public List<Tag> storageFilters=new List<Tag>();
     bool marked;
     public bool GetOnlyFetchMarkedItems(){return marked;}
@@ -104,12 +107,13 @@ public sealed class BottleEmptier:KMonoBehaviour {public bool allowManualPumping
 public sealed class TravelTubeEntrance:KMonoBehaviour {bool deliverAndUseWax=false;public void SetWaxUse(bool v){deliverAndUseWax=v;}}
 
 // ---- automation
-public interface IThresholdSwitch {float Threshold{get;set;}bool ActivateAboveThreshold{get;set;}float RangeMin{get;}float RangeMax{get;}}
+public interface IThresholdSwitch {float Threshold{get;set;}bool ActivateAboveThreshold{get;set;}float RangeMin{get;}float RangeMax{get;}float CurrentValue{get;}string Format(float v,bool units);}
 public sealed class LogicTemperatureSensor:KMonoBehaviour,IThresholdSwitch {
     float at=280;bool above;
     public float Threshold{get{return at;}set{at=value;Did.It("threshold "+value.ToString("0.00"));}}
     public bool ActivateAboveThreshold{get{return above;}set{above=value;Did.It("above "+value);}}
     public float RangeMin{get{return 0;}}public float RangeMax{get{return 9999;}}
+    public float CurrentValue{get{return 300;}}public string Format(float v,bool units){return (v-273.15f).ToString("0.0")+(units?" C":"");}
 }
 public interface IActivationRangeTarget {float ActivateValue{get;set;}float DeactivateValue{get;set;}float MinValue{get;}float MaxValue{get;}bool UseWholeNumbers{get;}string ActivateSliderLabelText{get;}string DeactivateSliderLabelText{get;}}
 public sealed class BatterySmart:KMonoBehaviour,IActivationRangeTarget {
@@ -177,17 +181,21 @@ public interface IAssignableIdentity {string GetProperName();}
 public sealed class MinionAssignablesProxy:KMonoBehaviour,IAssignableIdentity {public GameObject target;public GameObject GetTargetGameObject(){return target;}}
 public sealed class AssignmentGroup:IAssignableIdentity {public string id;public string GetProperName(){return id;}}
 public sealed class AssignmentManager {public Dictionary<string,AssignmentGroup> assignment_groups=new Dictionary<string,AssignmentGroup>{{"public",new AssignmentGroup{id="public"}}};}
-public sealed partial class RoomType {public RoomConstraints.Constraint primary_constraint;}
-public static class RoomConstraints {public sealed class Constraint {public Func<KPrefabID,bool> building_criteria;}}
+public static class RoomConstraints {public sealed class Constraint {public string name;public Func<KPrefabID,bool> building_criteria;}}
 public sealed partial class RoomProber {public Room GetRoomOfGameObject(GameObject go){return null;}}
 public sealed class AccessControl:KMonoBehaviour {
     public enum Permission {Both,GoLeft,GoRight,Neither}
     public bool controlEnabled=true;
     static string Who(MinionAssignablesProxy p){return p.target.GetComponent<KSelectable>().shown;}
-    public void SetDefaultPermission(Tag t,Permission p){Did.It("default "+t.Name+" "+p);}
-    public void SetPermission(MinionAssignablesProxy m,Permission p){Did.It("access "+Who(m)+" "+p);}
-    public void SetPermission(Tag t,Permission p){Did.It("access "+t.Name+" "+p);}
-    public void ClearPermission(MinionAssignablesProxy m){Did.It("access "+Who(m)+" default");}
+    readonly Dictionary<string,Permission> saved=new Dictionary<string,Permission>(),usual=new Dictionary<string,Permission>();
+    static Permission Of(Dictionary<string,Permission> d,string k){Permission p;return d.TryGetValue(k,out p)?p:Permission.Both;}
+    public Permission GetDefaultPermission(Tag t){return Of(usual,t.Name);}
+    public bool IsDefaultPermission(MinionAssignablesProxy m){return !saved.ContainsKey(Who(m));}public bool IsDefaultPermission(Tag t){return !saved.ContainsKey(t.Name);}
+    public Permission GetSetPermission(MinionAssignablesProxy m){return Of(saved,Who(m));}public Permission GetSetPermission(Tag t){return Of(saved,t.Name);}
+    public void SetDefaultPermission(Tag t,Permission p){usual[t.Name]=p;Did.It("default "+t.Name+" "+p);}
+    public void SetPermission(MinionAssignablesProxy m,Permission p){saved[Who(m)]=p;Did.It("access "+Who(m)+" "+p);}
+    public void SetPermission(Tag t,Permission p){saved[t.Name]=p;Did.It("access "+t.Name+" "+p);}
+    public void ClearPermission(MinionAssignablesProxy m){saved.Remove(Who(m));Did.It("access "+Who(m)+" default");}
     public void ClearPermission(Tag t,Tag g){}
 }
 public sealed class Assignable:KMonoBehaviour {
@@ -216,7 +224,7 @@ public sealed class ComplexRecipe {
 }
 public sealed class ComplexFabricator:KMonoBehaviour {
     public static int MAX_QUEUE_SIZE=99,QUEUE_INFINITE=-1;
-    public bool enabled=true,ForbidMutantSeeds;public ComplexRecipe[] list=new ComplexRecipe[0];
+    public ComplexRecipe CurrentWorkingOrder;public float OrderProgress;public bool enabled=true,ForbidMutantSeeds;public ComplexRecipe[] list=new ComplexRecipe[0];
     readonly Dictionary<string,int> queue=new Dictionary<string,int>();
     public ComplexRecipe[] GetRecipes(){return list;}
     public int GetRecipeQueueCount(ComplexRecipe r){int n;return queue.TryGetValue(r.id,out n)?n:0;}
@@ -242,10 +250,9 @@ public sealed class SpecialCargoBayClusterReceptacle:SingleEntityReceptacle {}
 public interface IHasSortOrder {}
 public interface IReceptacleDirection {SingleEntityReceptacle.ReceptacleDirection Direction{get;}}
 public sealed class PlantableSeed:KMonoBehaviour,IHasSortOrder,IReceptacleDirection {public Tag PlantID;public SingleEntityReceptacle.ReceptacleDirection Direction{get{return SingleEntityReceptacle.ReceptacleDirection.Top;}}}
-public sealed class MutantPlant:KMonoBehaviour {}
 public sealed class SeedProducer:KMonoBehaviour {public struct SeedInfo {public string seedId;}public SeedInfo seedInfo;}
 public sealed class PlantSubSpeciesCatalog {
-    public struct SubSpeciesInfo {public Tag ID;public string GetNameWithMutations(string s,bool a,bool b){return s;}}
+    public struct SubSpeciesInfo {public Tag ID;public string more;public string GetNameWithMutations(string s,bool a,bool b){return s+(more==null?"":" ("+(a?more:"Unidentified")+")");}public string GetMutationsNames(){return more;}}
     public static readonly PlantSubSpeciesCatalog Instance=new PlantSubSpeciesCatalog();
     public List<Tag> GetAllDiscoveredSpecies(){return new List<Tag>();}public List<SubSpeciesInfo> GetAllSubSpeciesForSpecies(Tag t){return new List<SubSpeciesInfo>();}public bool IsSubSpeciesIdentified(Tag t){return true;}
 }
@@ -345,8 +352,7 @@ public sealed class RoomTracker:KMonoBehaviour {public bool IsInCorrectRoom(){re
 public sealed class Tinkerable:KMonoBehaviour {RoomTracker roomTracker=null;bool userMenuAllowed=true;public string addedEffect;void OnClickToggleTinker(){userMenuAllowed=!userMenuAllowed;roomTracker=null;}}
 public sealed class LightColorMenu:KMonoBehaviour {public struct LightColor {public string name;}public LightColor[] lightColors;int currentColor=0;void SetColor(int i){currentColor=i;}}
 public sealed class Artable:KMonoBehaviour {public bool allowUserSelection;public string CurrentStage;public void SetDefault(){}public void SetUserChosenTargetState(string s){}}
-public sealed class ResourceSet<T> {public T Get(string id){return default(T);}public T TryGet(string id){return default(T);}}
-public sealed class Effect {public string Name;}
+public sealed class ResourceSet<T> {public readonly Dictionary<string,T> all=new Dictionary<string,T>();public T Get(string id){return TryGet(id);}public T TryGet(string id){T t;return all.TryGetValue(id,out t)?t:default(T);}public T TryGet(HashedString id){return TryGet(id.ToString());}}
 namespace Database {
     public class PermitResource {public string Name,Id;public bool IsUnlocked(){return true;}}
     public sealed class StatusItemOfArt {public int StatusType;}
@@ -361,7 +367,7 @@ namespace Database {
     public sealed class GameplayEvents {public GameplayEvent LargeImpactor=new GameplayEvent();}
 }
 public sealed partial class Db {
-    public ResourceSet<Effect> effects=new ResourceSet<Effect>();public ResourceSet<Database.PermitResource> Permits=new ResourceSet<Database.PermitResource>();
+    public ResourceSet<Klei.AI.Effect> effects=new ResourceSet<Klei.AI.Effect>();public ResourceSet<Database.PermitResource> Permits=new ResourceSet<Database.PermitResource>();
     public Database.Techs Techs=new Database.Techs();public Database.GameplayEvents GameplayEvents=new Database.GameplayEvents();
     public static Database.ArtableStages GetArtableStages(){return new Database.ArtableStages();}
     public static Database.MonumentParts GetMonumentParts(){return new Database.MonumentParts();}

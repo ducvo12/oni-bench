@@ -44,6 +44,20 @@ def panel(verb, more):
     return dict(error='out_of_range', setting='capacity_kg', min=0, max=20000) if 'capacity_kg' in wanted else dict(applied=wanted, pending={})
 
 
+def inspection(verb, asked, *more):
+    """One table, enough for the way of a call through the runner. test_inspect.py has the real rules."""
+    if verb == 'inspect_cell' and asked != '1':
+        return {}
+    if verb == 'inspect_cell':
+        tables = dict(environment=[dict(zip('xy', map(int, c.split(','))), element='Oxygen', state='gas', kg=1.8, temperature_c=20.0, germ_type=None, germ_count=0, breathability='2', light_lux=0, decor=0.0)
+                                   for c in more[0].split(';')])
+    elif verb == 'inspect_id':
+        tables = dict(debris=[dict(id='\x01' + key, type='Größe') for key in asked.split(',')])
+    else:
+        tables = dict(errors=[dict(id='\x01' + key, error='not_duplicant') for key in asked.split(',')])
+    return dict(tables=tables, places=[], faults=[])
+
+
 def game():
     g = dict(phase='Ready', note='Ready', clock=76.1, goal=0, done=0, stock=820.0, digs=set(), plans=[], cots=[], dug=0)
 
@@ -93,7 +107,8 @@ def game():
         if g['phase'] == 'Paused':
             op = folder / f'op.{g["done"] + 1}'
             if op.exists():
-                _, verb, x, y, *more = op.read_text(encoding='utf-8-sig').split('|')
+                parts = op.read_text(encoding='utf-8-sig').split('|')
+                _, verb, x, y, *more = parts + [''] * (4 - len(parts))
                 at, ok = verb in ('dig', 'build', 'map') and (int(x), int(y)), True
                 if verb == 'get_map':
                     put('map' + op.suffix, json.dumps(worlds[x].answer(y, *more) if x in worlds else {}))
@@ -103,6 +118,8 @@ def game():
                     put('reports' + op.suffix, json.dumps(reports.answer(x, y, *more)))
                 elif verb in ('get_configure', 'configure'):
                     put('configure' + op.suffix, json.dumps(panel(verb, y)))
+                elif verb.startswith('inspect_'):
+                    put('inspect' + op.suffix, json.dumps(inspection(verb, x, y, *more) if verb == 'inspect_cell' else inspection(verb, x)))
                 elif verb == 'map':
                     if x == '1':
                         from mapworld import Colony, World, history, worked

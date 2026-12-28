@@ -34,6 +34,19 @@ namespace BenchRun {
         }
     }
 
+    // One thing that Observe or Entity found, for InspectReader.cs: a building, a plant and so on, or an order on it with a key of its own.
+    internal sealed class Found {
+        public GameObject Go;
+        public WorldContainer World;
+        public string Kind,Key,Type,Action,Net;                     // Kind as in the map: building, order, plant, debris or entity
+        public int[] Rect;
+        public object Priority,Reading;                             // Reading: what a wire, pipe or rail carries
+        public bool Utility;
+        public int? Links;
+        public readonly List<Port> Ports=new List<Port>();
+    }
+    internal sealed class Port {public string Net,Role;public int Cell;public int? Way;}
+
     internal sealed class MapReader {
         readonly Worlds worlds;
         public MapReader(Worlds shared){worlds=shared;}
@@ -54,7 +67,8 @@ namespace BenchRun {
             return JsonConvert.SerializeObject(new{x=p.x,y=p.y,radiation});
         }
         // Inside the limits of the world being read. Rows that the game still hides above it are outside.
-        bool Inside(int x,int y){
+        bool Inside(int x,int y){return Inside(world,x,y);}
+        internal static bool Inside(WorldContainer world,int x,int y){
             Vector2 low=world.minimumBounds,high=world.maximumBounds;
             if(x<(int)low.x || y<(int)low.y || x>(int)high.x || y>(int)high.y)return false;
             int c=Grid.XYToCell(x,y);
@@ -91,7 +105,7 @@ namespace BenchRun {
         }
         internal static string Key(GameObject go){return "o"+go.GetInstanceID();}      // the same for every tool. It becomes a short ID on the agent side
         internal static string Clean(string s){return Regex.Replace(s??"","<[^>]*>","").Trim();}
-        static string Air(Element e,int cell){
+        internal static string Air(Element e,int cell){
             if(!e.IsGas || e.IsVacuum)return ".";
             Color color;LocString label;
             GameUtil.GetBreathableLegend(e,Grid.Mass[cell],out color,out label);
@@ -110,6 +124,35 @@ namespace BenchRun {
         }
         readonly Dictionary<int,int> visible=new Dictionary<int,int>();
         readonly List<object> objects=new List<object>();
+        List<Found> found;                                          // only during Look
+        Func<int[],bool> near;
+        // The revealed cells of the view, or during Look of the whole world. index is the place in the view, or the cell itself.
+        bool See(int cell,out int index){
+            index=cell;
+            if(found==null)return visible.TryGetValue(cell,out index);
+            if(!Grid.IsValidCell(cell) || Grid.Visible[cell]==0)return false;
+            var p=Grid.CellToXY(cell);
+            return Inside(p.x,p.y);
+        }
+        bool Seen(int cell){int i;return See(cell,out i);}
+        int Index(int cell){int i;return See(cell,out i)?i:-1;}
+        // For InspectReader.cs: things by the rules of the map, but with the revealed part of their whole world as the view. So what is said about one does
+        // not depend on how it was asked for. only picks objects, at picks by the revealed cells they are on. Null takes all.
+        public List<Found> Look(IEnumerable<WorldContainer> places,Func<GameObject,bool> only,Func<int[],bool> at){
+            var all=new List<Found>();
+            found=all;near=at;objects.Clear();elements.Clear();
+            try{
+                var things=new Things();
+                if(only!=null)things.Keep(only);
+                foreach(var place in places){world=place;Scan(things);}
+            }finally{found=null;near=null;objects.Clear();elements.Clear();}
+            return all;
+        }
+        Found Note(GameObject go,string kind,string key,string type,int[] rect,object priority){
+            var f=new Found{Go=go,World=world,Kind=kind,Key=key,Type=type,Rect=rect,Priority=priority};
+            if(found!=null)found.Add(f);
+            return f;
+        }
         // <session>|get_map|<world>|<left>|<bottom>|<width>|<height>. With ~ before left and bottom they count from Middle().
         public string Read(string[] q){
             world=worlds.Find(Int32.Parse(q[2]));
@@ -139,7 +182,7 @@ namespace BenchRun {
                     decor=GameUtil.GetDecorAtCell(c),radiation=radiation?Grid.Radiation[c]:0,
                     germ=Germ(Grid.DiseaseIdx[c],Grid.DiseaseCount[c])};
             }
-            if(visible.Count!=0)Scan();
+            if(visible.Count!=0)Scan(new Things());
             return JsonConvert.SerializeObject(new{middle,cells,elements,objects});
         }
 
@@ -206,11 +249,13 @@ namespace BenchRun {
             var a=Grid.CellToXY(from);var b=Grid.CellToXY(to);
             return b.x>a.x?0:b.x<a.x?2:b.y>a.y?1:3;
         }
-        void Ports(Building b,int cell,string key,string type,bool planned){
+        void Ports(Found f,Building b,int cell,string key,string type,bool planned){
             var def=b.Def;
             Action<string,string,int> port=(net,role,at)=>{
                 int i;
-                if(visible.TryGetValue(at,out i))objects.Add(new{kind="port",key,type,net,role,cell=i,planned});
+                if(!See(at,out i))return;
+                objects.Add(new{kind="port",key,type,net,role,cell=i,planned});
+                f.Ports.Add(new Port{Net=net,Role=role,Cell=at});
             };
             Func<CellOffset,int> place=o=>Grid.OffsetCell(cell,b.GetRotatedOffset(o));
             bool battery=Part<Battery>(def)!=null && Part<PowerTransformer>(def)==null;
@@ -247,14 +292,15 @@ namespace BenchRun {
             }
         }
         static readonly int[] sides={1,2,4,8};                     // UtilityConnections: left, right, up, down
-        void Segment(Building b,int cell,string key,string type,string net,bool planned){
+        void Segment(Found f,Building b,int cell,string key,string type,string net,bool planned){
             var line=b.GetComponent<KAnimGraphTileVisualizer>();
             int links=0,has=line?(int)line.Connections:0;
             var to=new[]{Grid.CellLeft(cell),Grid.CellRight(cell),Grid.CellAbove(cell),Grid.CellBelow(cell)};
-            for(int i=0;i<4;i++)if((has&sides[i])!=0 && visible.ContainsKey(to[i]))links|=sides[i];     // never across fog or the view's edge
+            for(int i=0;i<4;i++)if((has&sides[i])!=0 && Seen(to[i]))links|=sides[i];     // never across fog or the view's edge
             object reading=null;
             if(!planned)reading=net=="power"?Circuit(cell):net=="automation"?Signal(b,cell):Contents(net,cell);
-            objects.Add(new{kind="segment",key,type,prefab=b.Def.PrefabID,net,cell=visible[cell],links,planned,reading});
+            objects.Add(new{kind="segment",key,type,prefab=b.Def.PrefabID,net,cell=Index(cell),links,planned,reading});
+            f.Links=links;f.Reading=reading;
         }
         // The whole-circuit numbers of the game's own energy panel.
         static object Circuit(int cell){
@@ -282,7 +328,7 @@ namespace BenchRun {
                 if(!item)return null;
                 var k=item.GetComponent<KPrefabID>();
                 var pe=item.GetComponent<PrimaryElement>();
-                return new{symbol=Cargo(k,pe),type=Clean(item.GetComponent<KSelectable>().GetName())};
+                return new{symbol=Cargo(k,pe),type=Clean(item.GetComponent<KSelectable>().GetName())};       // InspectReader.cs reads the item itself
             }
             var flow=net=="gas"?Game.Instance.gasConduitFlow:Game.Instance.liquidConduitFlow;
             if(!flow.HasConduit(cell))return null;
@@ -331,6 +377,15 @@ namespace BenchRun {
             return new[]{GameTags.IndustrialProduct,GameTags.IndustrialIngredient,GameTags.ManufacturedMaterial,GameTags.TechComponents,
                 GameTags.MedicalSupplies,GameTags.Medicine}.Any(t=>k.HasTag(t))?"M":"X";
         }
+        // The name of an item, its symbol, and whether it is counted. The same for a loose one and for one in a building.
+        internal static string Goods(GameObject go,out string symbol,out bool units){
+            var k=go.GetComponent<KPrefabID>();
+            var pe=go.GetComponent<PrimaryElement>();
+            var shown=go.GetComponent<KSelectable>();
+            symbol=Debris(k,pe,go.GetComponent<Edible>());
+            units=symbol=="S" || symbol=="E" || GameTags.DisplayAsUnits.Any(t=>k.HasTag(t));
+            return symbol=="B"?Clean(pe.Element.name):shown?Clean(shown.GetName()):k.PrefabID().Name;
+        }
         // A reissued order is a new chore, or a new handle for a sweep, so it gets a new key.
         static string Chosen(string key,FieldInfo field,object owner){
             var chore=(Chore)field.GetValue(owner);
@@ -340,19 +395,22 @@ namespace BenchRun {
             return UnityEngine.Object.FindObjectsByType<T>(FindObjectsSortMode.None);
         }
 
-        void Scan(){
-            // Grid.Objects alone loses stacked pickups and co-occupying entities.
-            var living=Entities();
-            var candidates=new HashSet<GameObject>();
-            foreach(var b in All<Building>())candidates.Add(b.gameObject);
-            foreach(var a in All<OccupyArea>())candidates.Add(a.gameObject);
-            foreach(var d in All<Diggable>())candidates.Add(d.gameObject);
-            foreach(var m in All<Moppable>())candidates.Add(m.gameObject);
-            var loose=new HashSet<GameObject>(All<Pickupable>().Select(p=>p.gameObject));
-            candidates.ExceptWith(living);candidates.ExceptWith(loose);loose.ExceptWith(living);
-            foreach(var go in living)Entity(go);
-            foreach(var go in candidates)Observe(go,false);
-            foreach(var go in loose)Observe(go,true);
+        // Grid.Objects alone loses stacked pickups and co-occupying entities.
+        sealed class Things {
+            public readonly HashSet<GameObject> Living=Entities(),Fixed=new HashSet<GameObject>(),Loose=new HashSet<GameObject>(All<Pickupable>().Select(p=>p.gameObject));
+            public Things(){
+                foreach(var b in All<Building>())Fixed.Add(b.gameObject);
+                foreach(var a in All<OccupyArea>())Fixed.Add(a.gameObject);
+                foreach(var d in All<Diggable>())Fixed.Add(d.gameObject);
+                foreach(var m in All<Moppable>())Fixed.Add(m.gameObject);
+                Fixed.ExceptWith(Living);Fixed.ExceptWith(Loose);Loose.ExceptWith(Living);
+            }
+            public void Keep(Func<GameObject,bool> only){foreach(var all in new[]{Living,Fixed,Loose})all.RemoveWhere(go=>!only(go));}
+        }
+        void Scan(Things things){
+            foreach(var go in things.Living)Entity(go);
+            foreach(var go in things.Fixed)Observe(go,false);
+            foreach(var go in things.Loose)Observe(go,true);
         }
         static HashSet<GameObject> Entities(){
             var found=new HashSet<GameObject>();
@@ -367,7 +425,7 @@ namespace BenchRun {
         static object Germs(PrimaryElement pe){return pe?Germ(pe.DiseaseIdx,pe.DiseaseCount):null;}
         void Entity(GameObject go){
             int cell=Grid.PosToCell(go),i;
-            if(!visible.TryGetValue(cell,out i))return;
+            if(!See(cell,out i) || near!=null && !near(new[]{cell}))return;
             var k=go.GetComponent<KPrefabID>();
             if(!k || k.HasTag(GameTags.Dead) || k.HasTag(GameTags.Stored) || k.HasTag(GameTags.StoredPrivate) || Hidden(go))return;
             var s=go.GetComponent<KSelectable>();
@@ -383,6 +441,7 @@ namespace BenchRun {
             }
             var p=Grid.CellToXY(cell);
             objects.Add(new{kind="entity",key=Key(go),type,name,initial,at=new[]{i},rect=new[]{p.x,p.y,1,1},germ=Germs(go.GetComponent<PrimaryElement>())});
+            Note(go,"entity",Key(go),type,new[]{p.x,p.y,1,1},null);
         }
         // Ruins, geysers and other things on the building layer without a Building component.
         static bool Feature(OccupyArea area){
@@ -414,8 +473,8 @@ namespace BenchRun {
             var area=go.GetComponent<OccupyArea>();
             bool built=b && b.Def!=null;
             int[] occupied=item?new[]{cell}:Occupied(cell,b,area);
-            int[] at=occupied.Where(visible.ContainsKey).Select(c=>visible[c]).Distinct().OrderBy(i=>i).ToArray();
-            if(at.Length==0)return;
+            int[] at=occupied.Where(Seen).Select(Index).Distinct().OrderBy(i=>i).ToArray();
+            if(at.Length==0 || near!=null && !near(at))return;
 
             var k=go.GetComponent<KPrefabID>();
             var pickup=item?go.GetComponent<Pickupable>():null;
@@ -440,7 +499,10 @@ namespace BenchRun {
             string type=k?k.PrefabID().Name:"",symbol=null;
             var shown=go.GetComponent<KSelectable>();
             if(shown)type=Clean(shown.GetName());
-            Action<string,string> order=(action,token)=>objects.Add(new{kind="order",key=token,action,type,rect,at,priority,utility,net,symbol});
+            Action<string,string> order=(action,token)=>{
+                objects.Add(new{kind="order",key=token,action,type,rect,at,priority,utility,net,symbol});
+                Note(go,"order",token,type,rect,priority).Action=action;
+            };
 
             if(built){
                 bool planned=go.GetComponent<Constructable>(),done=go.GetComponent<BuildingComplete>();
@@ -451,23 +513,28 @@ namespace BenchRun {
                 string bridge=line==null?Bridge(b,cell,out from,out to):null;
                 net=line??bridge;
                 utility=net!=null && !b.Def.IsFoundation;             // A joint plate is also a tile.
-                if(utility)rect=box(occupied.Where(visible.ContainsKey));   // A hidden bridge end stays hidden.
+                if(utility)rect=box(occupied.Where(Seen));   // A hidden bridge end stays hidden.
                 if(done)objects.Add(new{kind="building",key,type,symbol,rect,at,priority,utility,net,germ,element=pe?Material(pe.Element):null,
                     backwall=b.Def.ObjectLayer==ObjectLayer.Backwall,layer=(int)b.Def.ObjectLayer,
                     solid=b.Def.IsFoundation || Part<Door>(b.Def)!=null || Part<SimCellOccupier>(b.Def)!=null,battery=done?Stored(go):null});
                 else order("build",key);
-                if(line!=null)Segment(b,cell,key,type,line,planned);
+                var f=done?Note(go,"building",key,type,rect,priority):new Found();
+                f.Utility=utility;f.Net=net;
+                if(line!=null)Segment(f,b,cell,key,type,line,planned);
                 else if(bridge!=null){
                     bool flows=bridge!="power" && bridge!="automation";
                     int i,j;
-                    bool first=visible.TryGetValue(from,out i),second=visible.TryGetValue(to,out j);
+                    bool first=See(from,out i),second=See(to,out j);
                     if(first)objects.Add(new{kind="bridge",key,type,net,role=flows?"input":"link",cell=i,pair=second?(int?)j:null,way=Direction(from,to),planned});
                     if(second)objects.Add(new{kind="bridge",key,type,net,role=flows?"output":"link",cell=j,pair=first?(int?)i:null,way=Direction(from,to),planned});
-                }else Ports(b,cell,key,type,planned);
+                    if(first)f.Ports.Add(new Port{Net=net,Role=flows?"input":"link",Cell=from,Way=Direction(from,to)});
+                    if(second)f.Ports.Add(new Port{Net=net,Role=flows?"output":"link",Cell=to,Way=Direction(from,to)});
+                }else Ports(f,b,cell,key,type,planned);
                 var d=go.GetComponent<Deconstructable>();
                 if(done && d && d.IsMarkedForDeconstruction())order("deconstruct",key+":"+(d.chore==null?"":"d"+d.chore.id));
             }else if(plant){
                 objects.Add(new{kind="plant",key,type,prefab=k.PrefabID().Name,rect,at,wild=!receptacle || !receptacle.Replanted,farm=Farm(go),germ});
+                Note(go,"plant",key,type,rect,priority);
                 var h=go.GetComponent<Harvestable>();
                 if(uproot && uproot.IsMarkedForUproot)order("uproot",Chosen(key+":u",uprootChore,uproot));
                 if(h && h.HasChore())order("harvest",Chosen(key+":h",harvestChore,h));
@@ -478,17 +545,19 @@ namespace BenchRun {
                 if(!pe || !k || pe.Mass<=0)return;
                 var food=go.GetComponent<Edible>();
                 string prefab=k.PrefabID().Name,element=Material(pe.Element);
-                symbol=Debris(k,pe,food);
-                bool units=symbol=="S" || symbol=="E" || GameTags.DisplayAsUnits.Any(t=>k.HasTag(t));
-                if(symbol=="B"){prefab+="/"+element;type=Clean(pe.Element.name);}
+                bool units;
+                type=Goods(go,out symbol,out units);
+                if(symbol=="B")prefab+="/"+element;
+                Note(go,"debris",key,type,rect,priority);
                 objects.Add(new{kind="debris",key,type,prefab,symbol,rect,at,element,kg=pe.Mass,
                     count=units?(int?)Mathf.RoundToInt(pe.Units):null,kcal=food?(float?)(food.Calories/1000):null,germ});
                 var sweep=go.GetComponent<Clearable>();
                 if(sweep && k.HasTag(GameTags.Garbage))order("sweep",key+":s"+((HandleVector<int>.Handle)sweepHandle.GetValue(sweep)).index);
             }else if(Feature(area)){
                 // The ground covers its buried part, so only open cells show it.
-                at=occupied.Where(c=>visible.ContainsKey(c) && !Grid.Solid[c]).Select(c=>visible[c]).Distinct().OrderBy(i=>i).ToArray();
-                if(at.Length==0)return;
+                at=occupied.Where(c=>Seen(c) && !Grid.Solid[c]).Select(Index).Distinct().OrderBy(i=>i).ToArray();
+                if(at.Length==0 || near!=null && !near(at))return;
+                Note(go,"building",key,Regex.Replace(type,@"\s",""),rect,priority);
                 objects.Add(new{kind="building",key,type=Regex.Replace(type,@"\s",""),symbol="Z",rect,at,priority,utility,net,germ,element=(string)null,
                     backwall=false,layer=(int)ObjectLayer.Building,solid=false,battery=(object)null});
             }

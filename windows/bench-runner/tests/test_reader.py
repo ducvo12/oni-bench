@@ -1,5 +1,5 @@
 """game/MapReader.cs, StatusReader.cs and ReportReader.cs themselves, compiled against the stand-in game classes of stub/. test_configure.py
-uses the same program. The game's own files are only read: the JSON library is copied.
+and test_inspect.py use the same program. The game's own files are only read: the JSON library is copied.
 
 This shows what the readers do with visible and hidden things. It does not show that the real classes behave like the stand-ins.
 """
@@ -30,8 +30,8 @@ def build(folder):
     """Compiles the readers with the stand-ins. Returns what runs them: a colony and the steps to (exit code, lines)."""
     shutil.copy(JSON, folder)
     made = subprocess.run([str(COMPILER), '/nologo', '/nowarn:0649,0169,0414', f'/out:{folder / "reader.exe"}', f'/r:{folder / JSON.name}', '/r:netstandard.dll',
-                           *(str(HERE / f'stub/{name}.cs') for name in ('Game', 'Panels')),
-                           *(str(HERE.parent / f'game/{name}.cs') for name in ('MapReader', 'StatusReader', 'ReportReader', 'Configurator', 'Controls'))], capture_output=True, text=True)
+                           *(str(HERE / f'stub/{name}.cs') for name in ('Game', 'Panels', 'Inspect')),
+                           *(str(HERE.parent / f'game/{name}.cs') for name in ('MapReader', 'StatusReader', 'InspectReader', 'ReportReader', 'Configurator', 'Controls'))], capture_output=True, text=True)
     assert made.returncode == 0, made.stdout
 
     def run(colony, *views):

@@ -20,7 +20,9 @@ using UnityEngine;
 //                  or <session>|get_map|<world>|<left>|<bottom>|<width>|<height>, which writes map.<n>,
 //                  or <session>|get_status|<world or 0>|<sections>, which writes colony.<n>,
 //                  or <session>|get_reports|<today or cycles>|<metrics>|<expanded>, which writes reports.<n>,
-//                  or <session>|get_configure|<object>|<0 or 1> or <session>|configure|<object>|<settings>, which write configure.<n>. See Configurator.cs.
+//                  or <session>|get_configure|<object>|<0 or 1> or <session>|configure|<object>|<settings>, which write configure.<n>. See Configurator.cs,
+//                  or <session>|inspect_cell|<world>|<cells>|<filters>, <session>|inspect_id|<objects> or <session>|inspect_dupe|<objects>, which write
+//                  inspect.<n>. See InspectReader.cs.
 //                  All only after map with x=1, which writes map.start. configure is the only one of them that changes something
 //   op.<n>.done    its outcome
 //   map, scout     written by the verb map. scout is for the operator only
@@ -98,16 +100,18 @@ namespace BenchRun {
         MapReader maps;
         StatusReader colony;
         Configurator settings;
+        InspectReader inspector;
         void Take(){
             int n=done+1;
             string request=s.Read("op."+n);
             var q=request.Split('|');
-            string file=maps==null || q[0]!=s.Id || q.Length<3?null:q[1]=="get_map"?"map":q[1]=="get_status"?"colony":q[1]=="get_reports"?"reports":q[1]=="get_configure" || q[1]=="configure"?"configure":null;
+            string file=maps==null || q[0]!=s.Id || q.Length<3?null:q[1]=="get_map"?"map":q[1]=="get_status"?"colony":q[1]=="get_reports"?"reports":q[1]=="get_configure" || q[1]=="configure"?"configure":
+                q[1]=="inspect_cell" || q[1]=="inspect_id" || q[1]=="inspect_dupe"?"inspect":null;
             if(file!=null){
                 if(!s.Fresh("heartbeat",5))throw new FormatException("No controller");
                 using(new FileStream(s.At("op."+n+".taken"),FileMode.CreateNew,FileAccess.Write,FileShare.None)){}
                 startFrame=frame;startClock=Clock;
-                try{s.Publish(file+"."+n,file=="map"?maps.Read(q):file=="colony"?colony.Read(q):file=="reports"?ReportReader.Read(q):settings.Read(q));}
+                try{s.Publish(file+"."+n,file=="map"?maps.Read(q):file=="colony"?colony.Read(q):file=="reports"?ReportReader.Read(q):file=="inspect"?inspector.Read(q):settings.Read(q));}
                 catch(Exception error){Done(false,file+" unavailable",error.GetType().Name,false);return;}
                 Done(true,"written",null,false);
                 return;
@@ -121,7 +125,7 @@ namespace BenchRun {
             else if(m.Groups[2].Value=="build")build=new NativeBuild(new[]{new Order(Survey.Cot,x,y,Survey.Material)});
             else{
                 Map();
-                if(x==1){var worlds=new Worlds();maps=new MapReader(worlds);colony=new StatusReader(worlds);settings=new Configurator(worlds);s.Publish("map.start",maps.Start());}
+                if(x==1){var worlds=new Worlds();maps=new MapReader(worlds);colony=new StatusReader(worlds);settings=new Configurator(worlds);inspector=new InspectReader(worlds,maps);s.Publish("map.start",maps.Start());}
                 Done(true,"written",null,false);
             }
         }

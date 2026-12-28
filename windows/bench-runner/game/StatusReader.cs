@@ -47,11 +47,11 @@ namespace BenchRun {
         }
 
         // ---- numbers as shown
-        static decimal Shown(float value,string format){
+        internal static decimal Shown(float value,string format){
             return Decimal.Parse(value.ToString(format,CultureInfo.InvariantCulture),NumberStyles.Any,CultureInfo.InvariantCulture);
         }
-        static decimal Whole(float value){return Shown(value,"F0");}                    // GameUtil.GetFormattedInt
-        static decimal Percent(float value){                                          // StandardPercentageFloatFormatter: 100 only when it is reached
+        internal static decimal Whole(float value){return Shown(value,"F0");}                    // GameUtil.GetFormattedInt
+        internal static decimal Percent(float value){                                          // StandardPercentageFloatFormatter: 100 only when it is reached
             float size=Math.Abs(value);
             if(size==0)return 0;
             if(size<.1f)return Shown(value,"G");
@@ -77,7 +77,7 @@ namespace BenchRun {
                 food_kcal=Kcal((long)WorldResourceAmountTracker<RationTracker>.Get().CountAmount(null,w.worldInventory,true))};      // the meter at the top
         }
         // The columns of the vitals screen. The key is the one of get_map.
-        static object Person(GameObject go,int world){
+        internal static object Person(GameObject go,int world){
             var db=Db.Get();
             var stress=db.Amounts.Stress.Lookup(go);
             var health=db.Amounts.HitPoints.Lookup(go);
@@ -88,10 +88,11 @@ namespace BenchRun {
                 morale=morale==null?null:(decimal?)Whole(morale.GetTotalDisplayValue())};
         }
         // Every status in the details panel, in its order: the main one, then the others.
-        static string[] Status(GameObject go){
-            var group=go.GetComponent<KSelectable>().GetStatusItemGroup();
+        internal static string[] Status(GameObject go,Func<StatusItemGroup.Entry,bool> which=null){
+            var shown=go.GetComponent<KSelectable>();
+            var group=shown?shown.GetStatusItemGroup():null;
             if(group==null)return new string[0];
-            return Enumerable.Range(0,group.Count).Select(i=>group[i]).Where(e=>e.item!=null && !e.item.showInHoverCardOnly)
+            return Enumerable.Range(0,group.Count).Select(i=>group[i]).Where(e=>e.item!=null && !e.item.showInHoverCardOnly && (which==null || which(e)))
                 .OrderBy(e=>e.category!=null && e.category.Id=="Main"?0:1).Select(e=>MapReader.Clean(e.GetName())).Where(name=>name!="").ToArray();
         }
 

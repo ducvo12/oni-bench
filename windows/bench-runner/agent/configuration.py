@@ -21,7 +21,7 @@ DISCOVER = '\n\n'.join([
     'Set `include_options` to true to also receive `options` for the other choices, lists and maps: every material, recipe, duplicant or place that can be chosen now. These lists can be long. An '
     'option is a name, or an object with `name`, for some with `id`, and with what the game shows about it. An option with `available` false cannot be chosen now.',
     'A setting with `unavailable` exists but is blocked, for the given reason. `incomplete` true means that some controls of this object could not be read. The current values are '
-    'not included. Reading the settings changes nothing.',
+    'not included: `inspect_id` returns them. Reading the settings changes nothing.',
     'Errors: `object_unavailable` for an ID that is unknown, gone or cannot be seen, and `not_configurable` for an object without settings.'])
 
 CHANGE = '\n\n'.join([
@@ -116,21 +116,23 @@ def call(name, wanted, known):
     return line
 
 
+def named(value, ids, name=False):
+    """The same value with short IDs for the keys of the game side. name: it is a name in an object, which JSON allows only as text."""
+    if isinstance(value, dict):
+        return {named(k, ids, True): named(v, ids) for k, v in value.items()}
+    if isinstance(value, list):
+        return [named(v, ids) for v in value]
+    if isinstance(value, str) and value.startswith(MARK):
+        ids.give([value[1:]])
+        n = ids.known[value[1:]]
+        return str(n) if name else n
+    return value
+
+
 def render(number, seen, known, last):
     """(the answer or the error of the game side, the IDs after it)"""
     ids = Ids(known, last)
-
-    def named(value, name=False):
-        if isinstance(value, dict):
-            return {named(k, True): named(v) for k, v in value.items()}
-        if isinstance(value, list):
-            return [named(v) for v in value]
-        if isinstance(value, str) and value.startswith(MARK):
-            ids.give([value[1:]])
-            n = ids.known[value[1:]]
-            return str(n) if name else n
-        return value
-    body = {k: named(v) for k, v in seen.items() if k not in ('applied', 'pending') or v}
+    body = {k: named(v, ids) for k, v in seen.items() if k not in ('applied', 'pending') or v}
     if 'error' in body:
         return body, ids
     if not ('settings' in body and 'type' in body or set(body) and set(body) <= {'applied', 'pending'}):

@@ -372,15 +372,19 @@ namespace BenchRun {
             var groups=new List<Option>{new Option{Name="duplicants",Value=GameTags.Minions.Models.Standard}};
             if(bionic)groups.Add(new Option{Name="bionic_duplicants",Value=GameTags.Minions.Models.Bionic});
             groups.Add(new Option{Name="robots",Value=GameTags.Robot});
-            Table("default_access",()=>groups,ways(new string[0]),(who,v)=>access.SetDefaultPermission((Tag)who.Value,(AccessControl.Permission)((Option)v).Value),
-                "Which way a group may pass. Groups that are not given stay as they are.").Fixed=true;
-            Table("access",()=>{
+            var usual=Table("default_access",()=>groups,ways(new string[0]),(who,v)=>access.SetDefaultPermission((Tag)who.Value,(AccessControl.Permission)((Option)v).Value),
+                "Which way a group may pass. Groups that are not given stay as they are.");
+            usual.Fixed=true;
+            Func<AccessControl.Permission,string> told=p=>names[Array.IndexOf(values,p)];
+            usual.Now=()=>groups.ToDictionary(g=>g.Name,g=>(object)told(access.GetDefaultPermission((Tag)g.Value)));
+            Func<List<Option>> everybody=()=>{
                 var robots=new List<Tag>();
                 if(bionic)robots.Add(GameTags.Robots.Models.FetchDrone);
                 if(Game.IsDlcActiveForCurrentSave("EXPANSION1_ID"))robots.Add(GameTags.Robots.Models.ScoutRover);
                 robots.Add(GameTags.Robots.Models.MorbRover);
                 return Persons().Concat(Tags(robots)).ToList();
-            },ways(new[]{"default"}),(who,v)=>{
+            };
+            Table("access",everybody,ways(new[]{"default"}),(who,v)=>{
                 var way=((Option)v).Value;
                 var person=who.Value as MinionAssignablesProxy;
                 if(person){
@@ -390,7 +394,11 @@ namespace BenchRun {
                     access.ClearPermission((Tag)who.Value,GameTags.Robot);
                     if(way!=null)access.SetPermission((Tag)who.Value,(AccessControl.Permission)way);
                 }
-            },"Exceptions, by duplicant ID or name of a robot. \"default\" removes one. Those that are not given stay as they are.");
+            },"Exceptions, by duplicant ID or name of a robot. \"default\" removes one. Those that are not given stay as they are.").Now=()=>everybody().Select(o=>{
+                var person=o.Value as MinionAssignablesProxy;
+                bool plain=person?access.IsDefaultPermission(person):access.IsDefaultPermission((Tag)o.Value);
+                return new{o.Told,way=plain?null:told(person?access.GetSetPermission(person):access.GetSetPermission((Tag)o.Value))};
+            }).Where(o=>o.way!=null).ToDictionary(o=>o.Told,o=>(object)o.way);
         }
         void Owners(){
             var bed=Part<Assignable>();
@@ -635,7 +643,8 @@ namespace BenchRun {
             // By name, with the position in the rocket behind it if there are several.
             Func<Func<IEmptyableCargo,bool>,List<Option>> with=test=>Named(modules,m=>Called(m.gameObject),m=>(modules.IndexOf(m)+1).ToString(),(o,m)=>o.Value=cargo(m)).Where(o=>test((IEmptyableCargo)o.Value)).ToList();
             if(modules.Any(m=>cargo(m).CanAutoDeploy))
-                Table("auto_deploy",()=>with(c=>c.CanAutoDeploy),new Setting{Kind="boolean"},(o,v)=>((IEmptyableCargo)o.Value).AutoDeploy=(bool)v,"By cargo module: deploy at every destination.");
+                Table("auto_deploy",()=>with(c=>c.CanAutoDeploy),new Setting{Kind="boolean"},(o,v)=>((IEmptyableCargo)o.Value).AutoDeploy=(bool)v,"By cargo module: deploy at every destination.")
+                    .Now=()=>with(c=>c.CanAutoDeploy).ToDictionary(o=>o.Name,o=>(object)((IEmptyableCargo)o.Value).AutoDeploy);
             if(modules.Any(m=>cargo(m).ChooseDuplicant)){
                 Table("passenger",()=>{
                     var all=with(c=>c.ChooseDuplicant);
@@ -645,7 +654,8 @@ namespace BenchRun {
                     var o=Thing(p);
                     o.Blocked=modules.Any(m=>cargo(m).ChosenDuplicant==p);
                     return o;
-                }).ToList()},(o,v)=>((IEmptyableCargo)o.Value).ChosenDuplicant=v==null?null:(MinionIdentity)((Option)v).Value,"By cargo module: the ID of the duplicant that lands with it, or null.");
+                }).ToList()},(o,v)=>((IEmptyableCargo)o.Value).ChosenDuplicant=v==null?null:(MinionIdentity)((Option)v).Value,"By cargo module: the ID of the duplicant that lands with it, or null.")
+                    .Now=()=>with(c=>c.ChooseDuplicant).ToDictionary(o=>o.Name,o=>Told(((IEmptyableCargo)o.Value).ChosenDuplicant));
                 Checks.Add(given=>{
                     object v;
                     if(given.TryGetValue("passenger",out v) && ((Dictionary<Option,object>)v).Values.Where(p=>p!=null).GroupBy(p=>p).Any(g=>g.Skip(1).Any()))
@@ -730,9 +740,11 @@ namespace BenchRun {
             if(art && art.allowUserSelection && art.CurrentStage!="Default"){
                 Func<List<Database.ArtableStage>> stages=()=>Db.GetArtableStages().GetPrefabStages(go.PrefabID());
                 var now=stages().FirstOrDefault(s=>s.id==art.CurrentStage);
-                Pick("artwork",()=>Named(stages().Where(s=>s.id!="Default" && (now==null || s.statusItem.StatusType==now.statusItem.StatusType) && s.IsUnlocked()),s=>Clean(s.Name),s=>s.id),null,o=>{
+                var work=Pick("artwork",()=>Named(stages().Where(s=>s.id!="Default" && (now==null || s.statusItem.StatusType==now.statusItem.StatusType) && s.IsUnlocked()),s=>Clean(s.Name),s=>s.id),null,o=>{
                     if(o==null)art.SetDefault();else art.SetUserChosenTargetState(((Database.ArtableStage)o.Value).id);
-                },true,"Another work of the same quality. A duplicant makes it. null clears it for a new work.").Waits=()=>true;
+                },true,"Another work of the same quality. A duplicant makes it. null clears it for a new work.");
+                work.Waits=()=>true;
+                work.Now=()=>now==null?null:Clean(now.Name);
             }
             var monument=Part<MonumentPart>();
             if(monument){

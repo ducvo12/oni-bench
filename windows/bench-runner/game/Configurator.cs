@@ -56,6 +56,7 @@ namespace BenchRun {
         public Setting Each;                                        // for a map: what every option gets
         public Func<int,int,object> Place;                          // for a location
         public Func<object> Get;                                    // the present value, in the same terms as a request
+        public Func<object> Now;                                    // the same for InspectReader.cs, where Get cannot tell: all entries of a map, a work of art
         public Action<object> Set;
         public Func<object,object> Tells;                           // a location as it is written in an answer
         public Func<bool> Waits;                                    // after Set: does a duplicant still have to do it?

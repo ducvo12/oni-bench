@@ -167,8 +167,8 @@ class ReportsTest(unittest.TestCase):
 
     def test_tool_description(self):
         s = self.open()
-        self.assertEqual([t['name'] for t in s.server.session.tools], [t['name'] for t in server.TOOLS] + ['get_map', 'get_status', 'get_reports', 'get_configure', 'configure'])
-        tool = s.server.session.tools[-3]
+        self.assertEqual([t['name'] for t in s.server.session.tools], [t['name'] for t in server.TOOLS] + ['get_map', 'get_status', 'get_reports', 'get_configure', 'configure', 'inspect_cell', 'inspect_id', 'inspect_dupe'])
+        tool = s.server.session.tools[-6]
         self.assertIs(tool, daily_reports.TOOL)
         parts = tool['inputSchema']['properties']
         self.assertEqual((parts['metrics']['items']['enum'], parts['expand']['items']['enum']), (METRICS, ['all', *METRICS]))
