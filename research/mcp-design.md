@@ -2,7 +2,7 @@
 
 ## Session recap — December 28, 2026
 
-**Review 3 approved for First Night.** [Inspection](#approved-inspection-contract) is design only. Confirm First Night scope for [configuration discovery and editing](#configuration-discovery-and-editing) (review 23), then [agent-written scripts](#agent-written-scripts-for-review) and resume the [tool order](#wider-review) with `get_resources`. No inspection or scripting implementation has been dispatched.
+**Reviews 3 and 23 approved for First Night.** [Inspection](#approved-inspection-contract) remains on hold. Windows owns [configuration discovery and editing](#configuration-discovery-and-editing). Next discuss [agent-written scripts](#agent-written-scripts-for-review), then resume the [tool order](#wider-review) with `get_resources`. No inspection or scripting implementation has been dispatched.
 
 - **Working offline.** `get_map` has 41 boards including conditional radiation. `get_status` has eight sections. The two tools share world and object IDs. Live verification is outstanding. Keep the six-tool baseline as the default.
 - **Offline tested on Windows.** `get_reports` covers current and historical Daily Reports, metric selection and optional expansions per metric.
@@ -277,7 +277,7 @@ Discovery takes an object ID and describes only the settings available for that 
 
 **Errors.** After normal ID and visibility checks, use `not_configurable` for an object with no controls, `empty_settings` for an empty edit, `invalid_setting` for an unknown key, `invalid_value` for a wrong type, `out_of_range` for exceeded bounds, `conflicting_settings` for incompatible values and `setting_unavailable` for a temporarily unavailable control. Identify the affected setting and applicable bounds. Validation failures leave all settings unchanged.
 
-**Open scope.** Confirm First Night inclusion separately. Verify individual controls, units, limits and choices against the native panels during implementation. No implementation dispatched.
+**First Night scope.** Include both `get_configure` and `configure` in full. Verify individual controls, units, limits and choices against the native panels during implementation. Report any unsupported settings and outstanding live checks explicitly.
 
 **Upstream reference.** The upstream [schema](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/tools/oni-tools.json) separates reading settings from changing them. [Inspection](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api/ApiInspectReader.cs#L168-L172) reads selected tags. Upstream `configure({"id":42,"storage_filter":["Sandstone"]})` replaces the accepted set. The [setter](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api/ApiPlayTools.cs#L250-L260) deduplicates tags, calls `UpdateFilters` and returns the submitted set without reading it back. It rejects buildings lacking a storage filter. The schema has no bin capacity or sweep-only control.
 
@@ -745,6 +745,6 @@ Reference [upstream schema](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/bl
 | 35–37 | get_lifecycle, load_save, save_checkpoint |
 | 38 | get_reports (reviewed alongside get_status) |
 
-The 38 review positions cover 41 planned tool names. Review 3 splits inspection into three tools. Review 23 adds configuration discovery alongside editing. First Night includes positions 2 and 38. Positions 1, 3–7, 14–16 and 31–32 are also in the provisional First Night set. Keep planned, deferred, excluded and runner-only tools separate. Verify actual dispatch restrictions as well as the published schema.
+The 38 review positions cover 41 planned tool names. Review 3 splits inspection into three tools. Review 23 adds configuration discovery alongside editing. First Night includes positions 2, 3, 23 and 38. Positions 1, 4–7, 14–16 and 31–32 are also in the provisional First Night set. Keep planned, deferred, excluded and runner-only tools separate. Verify actual dispatch restrictions as well as the published schema.
 
 First Night context — Windows headless, 3× simulation, build three cots before night and check the original duplicants sleeping at second 599. Pause while thinking. Bounded game-time advances with interrupts, no agent code while asleep. While awake the agent can script and explicitly invoke its own blueprints. Native placement, ordered partial batches, no strategic helpers. Runner owns lifecycle, speed, evaluation and budget. These constraints come from the original brief. The remaining tools have no final contracts yet.
