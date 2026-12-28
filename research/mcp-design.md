@@ -2,12 +2,12 @@
 
 ## Session recap — December 28, 2026
 
-**Review 3 approved for First Night.** [Inspection](#approved-inspection-contract) is design only. Discuss upstream `configure` (review 23), then [agent-written scripts](#agent-written-scripts-for-review) and resume the [tool order](#wider-review) with `get_resources`. No inspection or scripting implementation has been dispatched.
+**Review 3 approved for First Night.** [Inspection](#approved-inspection-contract) is design only. Finish [configuration discovery and editing](#configuration-discovery-and-editing) (review 23), then [agent-written scripts](#agent-written-scripts-for-review) and resume the [tool order](#wider-review) with `get_resources`. No inspection or scripting implementation has been dispatched.
 
 - **Working offline.** `get_map` has 41 boards including conditional radiation. `get_status` has eight sections. The two tools share world and object IDs. Live verification is outstanding. Keep the six-tool baseline as the default.
 - **Offline tested on Windows.** `get_reports` covers current and historical Daily Reports, metric selection and optional expansions per metric.
 - **Inspection decisions.** Use `inspect_cell` to select by tile and category, `inspect_id` for complete object records and `inspect_dupe` for detailed duplicant records. Only cell inspection accepts filters. Both general tools include storage and configuration with buildings. Return each object once, grouped by type.
-- **New idea.** An agent could process a full inventory locally and send only matching items to the model. The proposed `run_script` interface is outside the 40 planned tool names pending review.
+- **New idea.** An agent could process a full inventory locally and send only matching items to the model. The proposed `run_script` interface is outside the 41 planned tool names pending review.
 
 Mac maintains this record and `research/materials.csv`. Windows owns implementation, builds and offline verification in the full checkout. Keep conversations in place and hand off approved scope by commit ID. Live game or model runs require separate approval.
 
@@ -265,9 +265,15 @@ Use `inspect_cell` for detailed readings such as terrain material, mass in kilog
 
 **Reuse and checks.** The pinned [inspection reader](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api/ApiInspectReader.cs#L11-L69) checks one cell and traverses building layers. Remove its caps of 12 statuses, 20 stored items and 20 loose items. The [room helper](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api/ApiLogic.cs#L76-L93) also reads bounds. Apply native visibility before returning data. Compare cell and ID results for the same building, including its inventory, and verify that hidden or filtered objects consume no public IDs. Verify multi-cell deduplication, native stack survival and retirement, mixed failures, untruncated inventories and unchanged baseline.
 
-### Configuration research (review 23, pending design)
+### Configuration discovery and editing
 
-The upstream [schema](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/tools/oni-tools.json) separates reading settings from changing them. [Inspection](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api/ApiInspectReader.cs#L168-L172) reads selected tags. Upstream `configure({"id":42,"storage_filter":["Sandstone"]})` replaces the accepted set. The [setter](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api/ApiPlayTools.cs#L250-L260) deduplicates tags, calls `UpdateFilters` and returns the submitted set without reading it back. It rejects buildings lacking a storage filter. The schema has no bin capacity or sweep-only control. No benchmark write contract has been approved.
+**Approved direction (review 23).** Provide one optional discovery tool and one shared `configure` tool for every configurable object. Cover every player-configurable setting in native building side panels, including accepted materials, the user-set storage capacity limit and sweep-only mode for storage bins. Preserve native visibility, restrictions and required errands. Keep inspection read-only and continue returning current settings there.
+
+Discovery takes an object ID and describes only the settings available for that object. An agent can remember the options and call `configure` directly later. No discovery call or cached result grants permission to write. Resolve the ID and validate settings against the current visible object on each write. Follow the usual validation and visibility errors, including `object_unavailable` for unknown, destroyed or inaccessible IDs.
+
+**Proposed interface for review.** Use `get_configure({"id":42})` for setting names, types, units and applicable bounds or choices. Use the same keys in `configure({"id":42,"settings":{"capacity_kg":5000,"sweep_only":true}})`. Leave omitted settings unchanged. Validate all supplied fields before changing any. A bad field should identify the setting and leave the others untouched. Decide exact names, error codes, how to represent large option lists, native pending changes and First Night scope before implementation.
+
+**Upstream reference.** The upstream [schema](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/tools/oni-tools.json) separates reading settings from changing them. [Inspection](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api/ApiInspectReader.cs#L168-L172) reads selected tags. Upstream `configure({"id":42,"storage_filter":["Sandstone"]})` replaces the accepted set. The [setter](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api/ApiPlayTools.cs#L250-L260) deduplicates tags, calls `UpdateFilters` and returns the submitted set without reading it back. It rejects buildings lacking a storage filter. The schema has no bin capacity or sweep-only control.
 
 ### Agent-written scripts for review
 
@@ -726,13 +732,13 @@ Reference [upstream schema](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/bl
 | 1–7 | get_map, get_status, inspection (inspect_cell, inspect_id, inspect_dupe), get_resources, get_buildable, get_events, get_orders |
 | 8–13 | find, list_buildings, get_research, get_progress, get_skills, get_printables |
 | 14–18 | dig, build, cancel, build_path, deconstruct |
-| 19–23 | set_priority, harvest, sweep, mop, configure |
+| 19–23 | set_priority, harvest, sweep, mop, configuration (discovery and configure) |
 | 24–27 | set_chore_priority, set_schedule, learn_skill, move_to |
 | 28–30 | set_research, choose_printable, reject_printables |
 | 31–34 | batch, advance, wait, set_speed |
 | 35–37 | get_lifecycle, load_save, save_checkpoint |
 | 38 | get_reports (reviewed alongside get_status) |
 
-The 38 review positions cover 40 planned tool names. Review 3 splits the upstream inspection tool into three. First Night includes positions 2 and 38. Positions 1, 3–7, 14–16 and 31–32 are also in the provisional First Night set. Keep planned, deferred, excluded and runner-only tools separate. Verify actual dispatch restrictions as well as the published schema.
+The 38 review positions cover 41 planned tool names. Review 3 splits inspection into three tools. Review 23 adds configuration discovery alongside editing. First Night includes positions 2 and 38. Positions 1, 3–7, 14–16 and 31–32 are also in the provisional First Night set. Keep planned, deferred, excluded and runner-only tools separate. Verify actual dispatch restrictions as well as the published schema.
 
 First Night context — Windows headless, 3× simulation, build three cots before night and check the original duplicants sleeping at second 599. Pause while thinking. Bounded game-time advances with interrupts, no agent code while asleep. While awake the agent can script and explicitly invoke its own blueprints. Native placement, ordered partial batches, no strategic helpers. Runner owns lifecycle, speed, evaluation and budget. These constraints come from the original brief. The remaining tools have no final contracts yet.
