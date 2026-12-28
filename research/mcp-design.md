@@ -2,12 +2,12 @@
 
 ## Session recap — December 28, 2026
 
-**Reviews 3 and 23 approved for First Night.** Windows will implement [configuration discovery and editing](#configuration-discovery-and-editing) first, then [inspection](#approved-inspection-contract) in the same checkout. Next discuss [agent-written scripts](#agent-written-scripts-for-review), then resume the [tool order](#wider-review) with `get_resources`. Scripting remains a proposal.
+**Reviews 3 and 23 approved for First Night.** Windows will implement [configuration discovery and editing](#configuration-discovery-and-editing) first, then [inspection](#approved-inspection-contract) in the same checkout. Next discuss [agent-written scripts](#agent-written-scripts-for-review), then resume the [tool order](#wider-review) with `get_resources`. The programmable environment is approved in principle. Its interface and milestone remain open.
 
 - **Working offline.** `get_map` has 41 boards including conditional radiation. `get_status` has eight sections. The two tools share world and object IDs. Live verification is outstanding. Keep the six-tool baseline as the default.
 - **Offline tested on Windows.** `get_reports` covers current and historical Daily Reports, metric selection and optional expansions per metric.
 - **Inspection decisions.** Use `inspect_cell` to select by tile and category, `inspect_id` for complete object records and `inspect_dupe` for detailed duplicant records. Only cell inspection accepts filters. Both general tools include storage and configuration with buildings. Return each object once, grouped by type.
-- **New idea.** An agent could process a full inventory locally and send only matching items to the model. The proposed `run_script` interface is outside the 41 planned tool names pending review.
+- **Scripting.** Agents may process observations locally before returning a result to the model. The proposed `run_script` name remains outside the 41-tool count pending interface review. [Compute charging](#compute-charging-after-first-night) is deferred.
 
 Mac maintains this record and `research/materials.csv`. Windows owns implementation, builds and offline verification in the full checkout. Keep conversations in place and hand off approved scope by commit ID. Live game or model runs require separate approval.
 
@@ -285,7 +285,11 @@ Discovery takes an object ID and describes only the settings available for that 
 
 **Established constraint.** The agent may write scripts and explicitly invoke its own blueprints while awake. The game stays paused during thinking. No agent code runs during `advance` or while asleep. The runner owns timing, evaluation and budget. The benchmark supplies no strategic helpers.
 
-**Proposed interface.** A standalone `run_script` tool would let the agent call permitted tools and transform their responses locally before the model receives them. Keep ordinary MCP calls unchanged. Compare a general scripting tool with a single-call result transformation before approving the interface. JavaScript was illustrative. The language, sandbox, arguments and First Night scope remain open.
+**Approved direction.** Provide a full programmable environment. One explicit invocation can combine permitted gameplay calls, decisions, calculations and actions. Inner calls use the same benchmark rules as direct calls. Their results go to the script locally. Only the final result or a bounded error goes to the model. Direct tool calls remain unchanged. After waking, the agent must explicitly invoke scripts again. No timers, callbacks or automatic resumption.
+
+**Informational alerts.** A successful inner `get_status` acknowledges the informational occurrences it returns to the script, even if the script discards them. The normal rules for failed reads, omitted sections, world filters and other severities still apply.
+
+**Open design.** Decide the language, sandbox, storage, call interface and First Night scope. Under the proposed `run_script` interface, code alone runs once, name plus code saves and executes, and name alone invokes saved code. Arguments are per invocation. The current contestant runs read-only without shell or patch tools. A runner-managed per-run workspace for scripts and data is one option.
 
 **Example.** The agent asks its script to inspect storage bin 42, read the returned inventory and select Copper Ore. Only the script’s final result, for example `[{"type":"Copper Ore","kg":1250}]`, would enter model context. The script sees the same benchmark-visible records as a direct call. Other possible agent-written routines compare maps, combine reports, search visible orders or reuse a blueprint. None are built-in shortcuts.
 
@@ -293,10 +297,14 @@ Discovery takes an object ID and describes only the settings available for that 
 
 - Permit reusable functions and data within one run. Reset them between runs. Decide how the agent saves and invokes them and which read and action tools are callable.
 - Apply normal profile permissions, validation, visibility and call accounting to every inner call. Keep raw game state, files, network and credentials inaccessible. Restrict libraries, bound time, memory and output, and prohibit background tasks.
-- Charge the normal model tokens for authoring and invoking scripts and reading their results. Intermediate records stay local. Measure computation separately before choosing a compute charge. Token savings remain unmeasured.
-- Decide how partial failures affect actions, viewport state and informational alerts. In particular, does an alert count as viewed when a script reads and discards it? Decide how errors reach the agent without exposing discarded output.
+- Charge the normal model tokens for authoring and invoking scripts and reading their results. Intermediate records stay local. Token savings remain unmeasured.
+- Decide how partial failures affect actions and viewport state. Decide how errors reach the agent without exposing discarded output.
 
 **Verification if approved.** The current runner disables contestant shell execution. The MCP server prepares the response and next state before serializing and saving them in `windows/bench-runner/agent/map_server.py`. Verify the model receives only the intended output, compare total token usage with direct calls, and test timeouts, isolation, run resets, alert handling and interruption during attempted time advancement. Keep raw intermediate data out of model-facing errors and logs accessible to the agent.
+
+### Compute charging after First Night
+
+**Deferred, optional.** Do not charge for local computation in First Night. Revisit only after First Night, if warranted. Measure script CPU, peak memory, tool calls and intermediate response sizes separately from model tokens. Compare compilation, startup, game calls and processing time before choosing a language for performance. Execution limits remain separate from charging.
 
 ## Decision for tool 6 — `get_events`
 
