@@ -2,7 +2,7 @@
 
 ## Session recap — December 28, 2026
 
-**Review 3 approved for First Night.** [Inspection](#approved-inspection-contract) is design only. Finish [configuration discovery and editing](#configuration-discovery-and-editing) (review 23), then [agent-written scripts](#agent-written-scripts-for-review) and resume the [tool order](#wider-review) with `get_resources`. No inspection or scripting implementation has been dispatched.
+**Review 3 approved for First Night.** [Inspection](#approved-inspection-contract) is design only. Confirm First Night scope for [configuration discovery and editing](#configuration-discovery-and-editing) (review 23), then [agent-written scripts](#agent-written-scripts-for-review) and resume the [tool order](#wider-review) with `get_resources`. No inspection or scripting implementation has been dispatched.
 
 - **Working offline.** `get_map` has 41 boards including conditional radiation. `get_status` has eight sections. The two tools share world and object IDs. Live verification is outstanding. Keep the six-tool baseline as the default.
 - **Offline tested on Windows.** `get_reports` covers current and historical Daily Reports, metric selection and optional expansions per metric.
@@ -267,11 +267,17 @@ Use `inspect_cell` for detailed readings such as terrain material, mass in kilog
 
 ### Configuration discovery and editing
 
-**Approved direction (review 23).** Provide one optional discovery tool and one shared `configure` tool for every configurable object. Cover every player-configurable setting in native building side panels, including accepted materials, the user-set storage capacity limit and sweep-only mode for storage bins. Preserve native visibility, restrictions and required errands. Keep inspection read-only and continue returning current settings there.
+**Approved interface (review 23).** Provide one optional discovery tool and one shared `configure` tool for every configurable object. Cover every player-configurable setting in native building side panels, including accepted materials, the user-set storage capacity limit and sweep-only mode for storage bins. Preserve native visibility, restrictions and required errands. Keep inspection read-only and continue returning current settings there.
 
 Discovery takes an object ID and describes only the settings available for that object. An agent can remember the options and call `configure` directly later. No discovery call or cached result grants permission to write. Resolve the ID and validate settings against the current visible object on each write. Follow the usual validation and visibility errors, including `object_unavailable` for unknown, destroyed or inaccessible IDs.
 
-**Proposed interface for review.** Use `get_configure({"id":42})` for setting names, types, units and applicable bounds or choices. Use the same keys in `configure({"id":42,"settings":{"capacity_kg":5000,"sweep_only":true}})`. Leave omitted settings unchanged. Validate all supplied fields before changing any. A bad field should identify the setting and leave the others untouched. Decide exact names, error codes, how to represent large option lists, native pending changes and First Night scope before implementation.
+**Discovery.** `get_configure({"id":42})` returns `id`, object `type` and a `settings` object keyed by writable name. Describe types, units, applicable minimum and maximum values and small fixed choices. Omit large option lists by default. With `include_options:true`, include all currently player-visible choices in each applicable setting’s `options` array, including material and recipe lists. Current values remain available through inspection.
+
+**Editing.** Use the same keys in `configure({"id":42,"settings":{"capacity_kg":5000,"sweep_only":true}})`. Leave omitted settings unchanged. Validate all supplied fields together before changing any. Use `batch` for multiple objects. Return the ID and distinguish immediate changes in `applied` from requested changes awaiting native errands in `pending`. For example, an immediate valve update could return `{"id":57,"applied":{"flow_rate":10}}`.
+
+**Errors.** After normal ID and visibility checks, use `not_configurable` for an object with no controls, `empty_settings` for an empty edit, `invalid_setting` for an unknown key, `invalid_value` for a wrong type, `out_of_range` for exceeded bounds, `conflicting_settings` for incompatible values and `setting_unavailable` for a temporarily unavailable control. Identify the affected setting and applicable bounds. Validation failures leave all settings unchanged.
+
+**Open scope.** Confirm First Night inclusion separately. Verify individual controls, units, limits and choices against the native panels during implementation. No implementation dispatched.
 
 **Upstream reference.** The upstream [schema](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/tools/oni-tools.json) separates reading settings from changing them. [Inspection](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api/ApiInspectReader.cs#L168-L172) reads selected tags. Upstream `configure({"id":42,"storage_filter":["Sandstone"]})` replaces the accepted set. The [setter](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api/ApiPlayTools.cs#L250-L260) deduplicates tags, calls `UpdateFilters` and returns the submitted set without reading it back. It rejects buildings lacking a storage filter. The schema has no bin capacity or sweep-only control.
 
