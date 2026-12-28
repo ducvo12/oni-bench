@@ -1,11 +1,11 @@
 # ONI Bench MCP design record
 
-## Session recap — December 27, 2026
+## Session recap — December 28, 2026
 
-**Resume at review 3, inspection.** Start with the [remaining inspection decisions](#inspection-proposals-for-review). Present them together so Duc can reply with exceptions. Next discuss [agent-written scripts](#agent-written-scripts-for-review), then return to the [tool order](#wider-review) with `get_resources`. No inspection or scripting work has been dispatched.
+**Review 3 approved for First Night.** [Inspection](#approved-inspection-contract) is design only. Discuss upstream `configure` (review 23), then [agent-written scripts](#agent-written-scripts-for-review) and resume the [tool order](#wider-review) with `get_resources`. No inspection or scripting implementation has been dispatched.
 
 - **Working offline.** `get_map` has 41 boards including conditional radiation. `get_status` has eight sections. The two tools share world and object IDs. Live verification is outstanding. Keep the six-tool baseline as the default.
-- **Approved, awaiting implementation.** `get_reports` covers current and historical Daily Reports, metric selection and optional expansions per metric.
+- **Offline tested on Windows.** `get_reports` covers current and historical Daily Reports, metric selection and optional expansions per metric.
 - **Inspection decisions.** Use `inspect_cell` to select by tile and category, `inspect_id` for complete object records and `inspect_dupe` for detailed duplicant records. Only cell inspection accepts filters. Both general tools include storage and configuration with buildings. Return each object once, grouped by type.
 - **New idea.** An agent could process a full inventory locally and send only matching items to the model. The proposed `run_script` interface is outside the 40 planned tool names pending review.
 
@@ -13,11 +13,11 @@ Mac maintains this record and `research/materials.csv`. Windows owns implementat
 
 ## Implementation status
 
-`get_map` and `get_status` passed offline tests on Windows. Tool 38, `get_reports`, is approved for First Night and awaits implementation.
+`get_map`, `get_status` and `get_reports` passed offline tests on Windows. Commit `8262023` added Daily Reports. Live verification remains outstanding.
 
 Duc is reviewing tools in order and decides keep, defer or remove. The reviewed `get_map` example is the working JSON shape for implementation. Other tools remain in planning.
 
-**Windows implementation.** The opt-in `map-v1` profile (1.1.0) adds both tools. The six-tool `baseline-v1` remains the default. Edit the specification and dictionary in `research/`. Rebuild the runner after pulling design changes to refresh its generated copies.
+**Windows implementation.** The opt-in `map-v1` profile (1.2.0) adds all three tools. The six-tool `baseline-v1` remains the default. Edit the specification and dictionary in `research/`. Rebuild the runner after pulling design changes to refresh its generated copies.
 
 **Multi-world support.** Both tools use the same world IDs for viewable planetoids and rocket interiors. The map saves a separate viewport per world. Verify rocket visibility and alert behavior in an attended game before relying on them.
 
@@ -75,7 +75,7 @@ This example shows building identities and rectangular footprints. Additional fi
 
 ## Persistent numeric IDs across MCP tools
 
-Use one run-wide numeric ID space for individual buildings, plants, duplicants, critters and orders. Keep the same ID for the same individual across calls, viewport changes and tools such as `get_map` and `inspect_id`. Never reassign a retired ID to another object or order during the run. An ID alone grants no visibility.
+Use one run-wide numeric ID space for individual buildings, plants, duplicants, critters, individual loose stacks and orders. Keep the same ID for the same individual across calls, viewport changes and tools such as `get_map` and `inspect_id`. Never reassign a retired ID to another object or order during the run. An ID alone grants no visibility.
 
 **Benchmark ID mapping.** Assign short sequential integers when the agent first observes an individual object or order through any tool. Apply visibility and request filters before allocation. Hidden objects and unreturned records consume no IDs. Keep native instance IDs internal. Preserve the mapping when an object leaves the viewport and returns. Track each order separately from its target so a canceled and reissued order receives a fresh ID.
 
@@ -213,7 +213,7 @@ Silently skip each expansion whose metric is absent from the selected summary. K
 
 **Stress Change check.** Read the native `StressDelta` entry. Duc’s Cycle 34 screenshot shows 44% added, 118% removed and −74% net. Preserve the positive Removed value and signed Net. Keep the report separate from individual duplicants’ current stress levels. Compare the expanded response with the native expanded view during verification.
 
-## Review 3 — inspection (design in progress)
+## Review 3 — inspection (approved for First Night)
 
 **Agreed split.** Replace upstream `inspect` with three tools. Use arrays for both single and multiple targets.
 
@@ -229,26 +229,45 @@ Silently skip each expansion whose metric is absent from the selected summary. K
 
 Use `inspect_cell` for detailed readings such as terrain material, mass in kilograms, temperature in °C, germs by type and count, light in lux, decor and radiation in rads per cycle where available. Include pipe packet details when visible to the player. For plants, report player-visible growth progress and causes of wilting or stifling even when the Farming board shows only the health state.
 
-### Inspection proposals for review
+### Approved inspection contract
 
-The following recommendations are still open. They supplement the agreed split, filters and grouping above.
+**Targets.** Accept nonempty arrays even for one target. For example, `{"world":1,"cells":[[100,98],[101,98]],"filters":["buildings","debris"]}` selects both categories. Accept explicit integer coordinate pairs only, with no rectangle or radius. Omitted filters select all nine categories. Default to the current map world. An explicit integer `world` selects a viewable world without changing the viewport. Allow revealed cells outside the viewport. Both ID tools accept only `ids` and resolve across viewable worlds. Recheck visibility every call. Deduplicate repeated targets. Start without a fixed target count or artificial inventory limits. Measure compute and output size before deciding limits or charges, including calls inside any future scripts.
 
-1. **Targets and limits.** Default `inspect_cell` to the current map world. Allow an explicit integer `world` without moving the viewport. Omitted filters select all categories. Accept explicit coordinate lists only. Resolve IDs across viewable worlds and check visibility again on each call. Deduplicate repeated targets. Start without a fixed target count and revisit after measuring compute and output size.
-2. **Debris identity.** Keep `get_map` totals grouped by cell and exact item type. Assign a public ID to each visible loose stack when first returned individually. Respect game-side merging. Retire IDs for stacks that cease to exist. Include applicable mass, count, temperature, germs, calories, freshness and egg incubation. Verify with two separate stacks of one type, then a merged stack.
-3. **Mixed requests.** Reject invalid types, empty target lists, unknown filters and unavailable worlds before reading any targets. For a valid batch, preserve successes and identify failures by requested coordinate or ID. Use `unrevealed` and `out_of_bounds` for cells. Use the same `object_unavailable` for unknown, destroyed or inaccessible IDs. Settle the exact error table and behavior for non-duplicant IDs passed to `inspect_dupe`.
-4. **Rooms and environment.** Return recognized room type, displayed size, bonuses and requirements, or `null` outside a recognized room. Omit derived geometry. Consider native breathability, hardness and digging requirements alongside the agreed readings. Vacuum has no temperature.
-5. **Object details.** Confirm the field sets below, how detailed tables refer to their owning ID and First Night inclusion. Use only player-visible readings. Keep all incomplete and unverified behavior explicit.
+**Debris.** ONI owns stack creation, splitting and merging. Report the visible loose stacks the game actually exposes. Never infer separate piles from delivery history or require two same-type stacks to coexist on a tile. Keep `get_map` totals grouped by cell and exact item type without stack IDs. Assign a public ID on first individual exposure. Preserve it on movement, partial consumption or merging only if the same object survives. Retire vanished IDs permanently. Newly created stacks receive new IDs when first exposed. Include ID, world, coordinates, type and applicable kg, count, temperature, germ types and counts, kcal, freshness, egg incubation and visible statuses. Terrain, gases, liquids, vacuum and rooms use coordinates.
 
-| Record | Proposed details to review |
+**Validation.** Reject the whole request before target lookup for empty target arrays (`empty_targets`), malformed coordinates (`invalid_cell`), invalid ID types (`invalid_id`), unknown filters (`invalid_filter`), empty filters (`empty_filters`), unknown or inaccessible worlds (`world_unavailable`) or unsupported parameters (`invalid_parameter`).
+
+**Partial results.** Preserve successes in a valid batch. Return failures in an `errors` table with columns `x,y,error` for cells (`unrevealed`, `out_of_bounds`) or `id,error` for IDs. Use `object_unavailable` equally for unknown, destroyed and inaccessible IDs. Only after visibility is established may `inspect_dupe` return `not_duplicant` for a visible wrong type. Omit empty collections. A successful query with no matches returns `{}`.
+
+**Cell readings.** Key readings by requested coordinates. Include exact element, physical state, the measurements above, native breathability, hardness and digging skill requirements where applicable. Preserve displayed precision. Vacuum temperature is `null`. Return room classification (`null` outside a recognized room), displayed size, bonuses and requirements per cell, even across repeated rooms. Omit derived bounds, geometry, alternative classifications, recommendations, forecasts and hidden simulation data.
+
+**Linked records.** Only return player-visible details. Link inventory and settings rows to their building with `building_id`, and detailed duplicant tables to their duplicant with `id`. An abbreviated example for `inspect_id({"ids":[42,57]})` with one unavailable ID follows.
+
+```json
+{
+  "buildings":{"fields":["id","type","x","y"],"rows":[[42,"Storage Bin",100,98]]},
+  "storage":{"fields":["building_id","type","kg","temperature_c"],"rows":[[42,"Sandstone",800,23.1]]},
+  "configuration":{"fields":["building_id","capacity_kg","accepted"],"rows":[[42,20000,["Sandstone"]]]},
+  "errors":{"fields":["id","error"],"rows":[[57,"object_unavailable"]]}
+}
+```
+
+| Record | Approved details where applicable |
 |---|---|
-| Buildings and features | Footprint, orientation, material, temperature, health, enabled and operational state, priority, status, assigned and current users, production and unlocked feature readings. Respect geyser analysis state. |
+| Buildings and features | ID, type, name, world, coordinates, footprint, orientation, materials, temperature, health, damage, active, enabled and operational state, priority, status, assigned and current users, production and unlocked feature readings. Respect geyser analysis state. |
 | Building inventory and settings | Capacity, contents, accepted materials, thresholds, assignments, recipe inputs and outputs, queue, crop selection, automation and rocket settings where applicable. |
-| Utilities | Connections, ports, bridges, variants, visible packet or rail contents, circuit readings and automation signals. Omit hidden topology and flow predictions. |
+| Utilities | Material, connections, port directions and state, bridge endpoints and direction, variants, visible packet or rail contents including mass, temperature and germs, circuit load and capacity, automation signals and ribbon channels. Omit hidden topology and flow predictions. |
 | Orders | Action, target, footprint, priority, materials requested and delivered, progress, native blocking status and reachability. Use `null` when reachability is unknown. |
-| Plants and critters | Growth, harvest, yield, care and environmental needs for plants. Species, age, health, wildness, happiness, hunger, reproduction, egg chances, grooming, comfort, effects, diet and products for critters. |
-| Detailed duplicants | Review `inspect_dupe({"ids":[1,2]})` for identity, location, current chore and visible destination, vitals, morale, health, attributes, traits, interests, skills, equipment, schedule and effects. Exclude hidden AI scores, pathfinding and predictions. |
+| Plants and critters | Plant species, variant, wild or domesticated state, growth, harvest readiness and settings, yield, wilting or stifling causes, temperature, atmosphere, pressure, light, irrigation, fertilization and visible mutations. Species, variant, age, lifespan, health, wildness, happiness, hunger, reproduction, egg chances, grooming, comfort, effects, diet and products for critters. |
+| Detailed duplicants | `inspect_dupe({"ids":[1,2]})` returns ID, name, world, coordinates, activity, current chore and visible destination, health, stress, calories, breath, bladder, stamina, current and required morale and contributors, diseases, injuries, body temperature, attribute levels and modifiers, traits, interests, learned skills and points, clothing, suits, durability, oxygen, schedule and current block, effects with causes and displayed durations. Exclude hidden AI scores, pathfinding and predictions. |
 
-**Reuse and checks.** The pinned [inspection reader](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api/ApiInspectReader.cs#L11-L69) checks one cell and traverses building layers. Review its limits of 12 statuses, 20 stored items and 20 loose items. The [room helper](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api/ApiLogic.cs#L76-L93) also reads bounds. Apply native visibility before returning data. Compare cell and ID results for the same building, including its inventory, and verify that hidden or filtered objects consume no public IDs.
+**First Night scope.** Include all three tools in full. Suggested order is shared lookup, visibility and validation, then environment, buildings and debris, then orders, storage and configuration, then utilities, rooms, plants and critters, then detailed duplicants. No implementation authorized in this review.
+
+**Reuse and checks.** The pinned [inspection reader](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api/ApiInspectReader.cs#L11-L69) checks one cell and traverses building layers. Remove its caps of 12 statuses, 20 stored items and 20 loose items. The [room helper](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api/ApiLogic.cs#L76-L93) also reads bounds. Apply native visibility before returning data. Compare cell and ID results for the same building, including its inventory, and verify that hidden or filtered objects consume no public IDs. Verify multi-cell deduplication, native stack survival and retirement, mixed failures, untruncated inventories and unchanged baseline.
+
+### Configuration research (review 23, pending design)
+
+The upstream [schema](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/tools/oni-tools.json) separates reading settings from changing them. [Inspection](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api/ApiInspectReader.cs#L168-L172) reads selected tags. Upstream `configure({"id":42,"storage_filter":["Sandstone"]})` replaces the accepted set. The [setter](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api/ApiPlayTools.cs#L250-L260) deduplicates tags, calls `UpdateFilters` and returns the submitted set without reading it back. It rejects buildings lacking a storage filter. The schema has no bin capacity or sweep-only control. No benchmark write contract has been approved.
 
 ### Agent-written scripts for review
 
