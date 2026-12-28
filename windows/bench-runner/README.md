@@ -35,7 +35,7 @@ The 50% usage-window guard, the subscription check and the approvals cannot be c
 
 ## The profile `map-v1`
 
-The six tools of `baseline-v1`, unchanged, and `get_map`, `get_status`, `get_reports`, `get_configure`, `configure`, `inspect_cell`, `inspect_id` and `inspect_dupe` as designed in [`research/mcp-design.md`](../../research/mcp-design.md). Choose it with `--set profile=map-v1`. The default stays
+The six tools of `baseline-v1`, unchanged, and `get_map`, `get_status`, `get_reports`, `get_configure`, `configure`, `inspect_cell`, `inspect_id`, `inspect_dupe`, `run_script` and five tools for files as designed in [`research/mcp-design.md`](../../research/mcp-design.md). Choose it with `--set profile=map-v1`. The default stays
 `baseline-v1`. **It has only been tested offline. Its first live run should be watched, and compared with the screen.**
 
 - `game/MapReader.cs` reads one rectangle inside ONI, only cells and objects the player can see. `game/StatusReader.cs` reads the sections of
@@ -60,7 +60,7 @@ The six tools of `baseline-v1`, unchanged, and `get_map`, `get_status`, `get_rep
   - All 15 rows are always there. The game hides Attribute Increases while it is zero. It also has four more lines, shown only when not zero, that the design does not
     list: Diseases Contracted, Restroom Accidents, Toilet Emissions and Sublimation. They are not returned.
   - Any number of cycles can be asked for at once. Only `answer_tokens` below limits the answer.
-- `configure` is the only one of the eight that changes the game. `get_configure` lists what it accepts for one object. To know:
+- `configure` is the only one of the eight readings and settings tools that changes the game. `get_configure` lists what it accepts for one object. To know:
   - It covers the side screens of buildings and the menu buttons that switch something: storage, filters, sensors and other automation, doors and access, owners, recipes, planting,
     suits, rockets, looks. `contract.ps1` compares `Controls.cs` with the installed game: every side screen and menu button is either covered or in its list of the others, every
     setter is one that those panels call, and the 18 fields without a setter are the ones that the panels write.
@@ -84,6 +84,21 @@ The six tools of `baseline-v1`, unchanged, and `get_map`, `get_status`, `get_rep
   - `reachable` is null where the game does not check it for the errand itself, such as deconstruction.
   - Left out: natural backwalls, which the design does not mention, and what a critter is doing now, which it excludes.
 - Radiation is only offered when the game has it.
+- `run_script` runs a Python script of the agent, and `read_file`, `write_file`, `edit_file`, `list_files` and `delete_file` are for its workspace. To know:
+  - `agent/scripting.py` is the server's side, `agent/script_host.py` the side in the script's process, `agent/sandbox.py` starts and limits that process and `agent/workspace.py` has the files.
+  - **Windows holds the script back, not Python.** The process is in an app container without a network, its token has no rights, and its job allows one process, 256 MB and 5 CPU seconds. The limit
+    on modules only makes for clear errors. `tests/test_scripting.py` tries to get out with `ctypes` and open sockets. If any part cannot be set up, the answer is `sandbox_unavailable` and nothing
+    has run. `python -B agent\scripting.py check` tests this computer without a game.
+  - Known gap: Windows lets the process list the names of the pipes on this computer, though not open one. Only `script_host.py` hides that, by removing the functions.
+  - It needs no installation, account or administrator. The first script of a run copies about 10 MB of the installed Python to `runtime` in the session folder, readable for that run's container.
+  - The process has no access to any file, also not to the workspace. `open` and `import` in a script ask the server, which checks every path and the 32 MB. So there is one set of rules for all ways.
+  - A script calls the tools by the way of the agent's own calls: same checks, `calls.log`, IDs, view and alerts. `wait`, `submit` and `run_script` are refused there, by the server.
+  - Added to the design, because it asks for bounds without numbers: 20 real seconds without a call, 150 in all, 100000 characters for a result or a file that the model reads, 300 for an error message,
+    and 10000 files and folders. Text of more than 40 characters that Python quotes in an error message is replaced by `…`.
+  - The workspace is `workspace` in the session folder. It stays there after the run, and a new run has a new one.
+  - `server.jsonl` has every call of a script with `"script":true`, and for the script itself `measured`: CPU and real seconds, peak memory, the time and number of its calls, and the bytes that only the
+    script read. Model tokens are in `codex/summary.json`, for each reply of the model.
+  - **Codex has no file tools of its own here.** Its sandbox limits where it may write, but lets it read the whole disk, so the shell and patch tools stay off. The five tools take their place.
 - `answer_tokens` in a profile (optional, 200000 here) lets long answers reach the model whole. Without it Codex cuts the middle out of answers over about 10000
   tokens. All boards at 80 x 60 are about 220 kB, so mind the `tokens` limit of the run.
 
@@ -110,5 +125,5 @@ a run records the hash of every file it uses. Build again after a change there. 
 - Afterwards the session folder holds `config.json`, `prompt.txt`, `calls.log` (every call, clock, reason), `final.state`, `codex/summary.json`,
   `codex/events.jsonl` and `Bench-<id>.sav`. Create `STOP` here to stop. `BenchRunner.exe cleanup <session>` removes the helper if ONI had to be closed by hand.
 
-Offline: `game\build.ps1`, then `python -B -m unittest test_run test_config test_map test_status test_reports test_reader test_configure test_inspect` in `tests` (about 5 minutes). They use a stand-in
+Offline: `game\build.ps1`, then `python -B -m unittest test_run test_config test_map test_status test_reports test_reader test_configure test_inspect test_scripting` in `tests` (about 6 minutes). They use a stand-in
 game, a stand-in Codex (`tests/fakecodex.py`) and a mock save. `..\SETUP.md` says how to repeat them with the real Codex program.

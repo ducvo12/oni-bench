@@ -1,6 +1,6 @@
 {
   "name": "map-v1",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "server_name": "oni",
   "server": "agent/map_server.py",
   "uses": [
@@ -11,6 +11,10 @@
     "agent/daily_reports.py",
     "agent/configuration.py",
     "agent/inspection.py",
+    "agent/scripting.py",
+    "agent/script_host.py",
+    "agent/sandbox.py",
+    "agent/workspace.py",
     "docs/materials.csv",
     "docs/mcp-design.md"
   ],
@@ -28,7 +32,13 @@
     "configure",
     "inspect_cell",
     "inspect_id",
-    "inspect_dupe"
+    "inspect_dupe",
+    "run_script",
+    "read_file",
+    "write_file",
+    "edit_file",
+    "list_files",
+    "delete_file"
   ],
   "bridge": "run-calls/1+map+status+reports+configure+inspect",
   "calls": [

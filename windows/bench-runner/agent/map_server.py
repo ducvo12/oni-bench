@@ -1,12 +1,13 @@
 """The MCP server of the profile map-v1: the six tools of server.py, unchanged, get_map, get_status, get_reports, get_configure, configure,
-inspect_cell, inspect_id and inspect_dupe.
+inspect_cell, inspect_id, inspect_dupe, run_script and the five tools for the files of the workspace.
 
     python -B map_server.py <session folder>
 
-All but the six ask the game for one answer each through the same numbered calls. Only configure changes something there. The current world, a viewport per
+The readings and configure ask the game for one answer each through the same numbered calls. Only configure changes something there. The current world, a viewport per
 world, the run's short IDs and the information alerts given so far are in map.state in the session folder, because Codex can start this server more than once. They change only when a call succeeds,
 and never with get_reports. The configuration and inspection tools only use the IDs and the current world, and give new IDs to the objects that they name.
 The game side gives worlds their numbers (Worlds in game/MapReader.cs).
+A call that a script makes goes through handle() like one of the agent, so it has the same checks, numbers, log and saved state. Only its answer goes to the script.
 """
 import functools
 import json
@@ -23,12 +24,17 @@ import configuration    # noqa: E402
 import daily_reports    # noqa: E402
 import inspection       # noqa: E402
 import map_boards       # noqa: E402
+import sandbox          # noqa: E402
+import scripting        # noqa: E402
 import server           # noqa: E402
+import workspace        # noqa: E402
 
 # The reason goes to server.jsonl, not to the agent.
 UNAVAILABLE = dict(get_map='The map is unavailable.', get_status='The status is unavailable.', get_reports='The reports are unavailable.',
                    get_configure='The settings are unavailable.', configure='The settings are unavailable. It is unknown whether something was changed.',
-                   **{t['name']: 'The inspection is unavailable.' for t in inspection.TOOLS})
+                   **{t['name']: 'The inspection is unavailable.' for t in inspection.TOOLS},
+                   run_script='sandbox_unavailable', **{t['name']: 'The workspace is unavailable.' for t in workspace.TOOLS})
+FILES = [t['name'] for t in workspace.TOOLS]
 
 
 def describe(available):
@@ -88,14 +94,15 @@ def tool(available):
 class MapServer(server.Server):
     def __init__(self, folder):
         super().__init__(folder)
-        self._info = dict(name='oni', version='1.5.0')
+        self._info = dict(name='oni', version='1.6.0')
         try:
             self.start = json.loads(self.read('map.start'))
         except (OSError, ValueError):       # No run yet, only a question which tools there are.
             self.start = {}
         self.available = map_boards.boards_available(self.start.get('radiation') is True)
-        self.session = type('Tools', (), dict(tools=[*server.TOOLS, tool(self.available), colony_status.TOOL, daily_reports.TOOL, *configuration.TOOLS, *inspection.TOOLS]))
-        self.faults = None
+        self.session = type('Tools', (), dict(tools=[*server.TOOLS, tool(self.available), colony_status.TOOL, daily_reports.TOOL, *configuration.TOOLS, *inspection.TOOLS,
+                                                      scripting.TOOL, *workspace.TOOLS]))
+        self.faults, self.script = None, None         # script: the workspace and the measured facts of the script that runs now
 
     def read(self, name):
         for wait in [.02] * 50 + [0]:       # Windows can refuse a file while the other side replaces it.
@@ -124,9 +131,17 @@ class MapServer(server.Server):
                 time.sleep(wait)
         raise OSError('map.state could not be saved')
 
+    def lost(self):
+        """Why the run takes no calls, or None."""
+        return 'already submitted' if (self.mail.folder / 'submitted').exists() else self.mail.problem()
+
+    def still_on(self):
+        if self.lost():
+            raise configuration.Refusal(dict(error='run_ended', message='The run has ended.'))
+
     def ask(self, line, name):
         """The game's reading for this call. Empty for a world that cannot be viewed, whatever the reason."""
-        why = 'already submitted' if (self.mail.folder / 'submitted').exists() else self.mail.problem()
+        why = self.lost()
         if why:
             raise OSError(why)
         answer = self.mail.ask(line)
@@ -196,12 +211,44 @@ class MapServer(server.Server):
         body, ids = inspection.render(name, wanted, seen, state['ids'], state['last'])
         return body, dict(state, ids=ids.known, last=ids.last) if ids.last != state['last'] else None
 
+    def files(self, name, given):
+        """The five tools of the workspace"""
+        given = workspace.settle(name, given)
+        self.still_on()
+        body = getattr(self.script[0] if self.script else workspace.Workspace(self.mail.folder), name)(**given)
+        if not self.script and name in ('read_file', 'list_files') and len(json.dumps(body, ensure_ascii=False)) > workspace.ANSWER:
+            raise workspace.wrong('too_large', f'The answer would have more than {workspace.ANSWER} characters. Use a script.')
+        return body, None
+
+    def run_script(self, given):
+        """The text of the result, which is JSON already"""
+        wanted = scripting.settle(given)
+        self.still_on()
+        script = scripting.Script(self.mail.folder, workspace.Workspace(self.mail.folder), [t['name'] for t in self.session.tools], self.inner, self.lost)
+        self.script = script.files, script.facts
+        try:
+            return script.run(wanted)
+        finally:
+            self.script = None
+            self.facts = script.facts
+
+    def inner(self, name, given):
+        """A call that a script makes: (did it work, the text of the answer). The same way as one of the agent, except that Error is all that the six simple tools say."""
+        facts, faults = self.facts, self.faults
+        result = self.handle(dict(jsonrpc='2.0', id='script', method='tools/call', params=dict(name=name, arguments=given)))['result']
+        self.facts, self.faults = facts, faults
+        text = result['content'][0]['text']
+        return not result['isError'] and text != 'Error', text
+
     def reading(self, name, given):
         """(answer, None) or ({'error': ...}, reason for the operator). Nothing is saved before the whole answer exists."""
         try:
+            if name == 'run_script':
+                return self.run_script(given), None
             body, state = dict(get_map=self.get_map, get_status=self.get_status, get_reports=self.get_reports,
                                **{t['name']: functools.partial(self.configure, t['name']) for t in configuration.TOOLS},
-                               **{t['name']: functools.partial(self.inspect, t['name']) for t in inspection.TOOLS})[name](given)
+                               **{t['name']: functools.partial(self.inspect, t['name']) for t in inspection.TOOLS},
+                               **{n: functools.partial(self.files, n) for n in FILES})[name](given)
             text = json.dumps(body, ensure_ascii=False, separators=(',', ':'))
             if state is not None:
                 self.save(state)
@@ -219,11 +266,13 @@ class MapServer(server.Server):
             return super().handle(message)
         began, name, given = time.monotonic(), params['name'], params.get('arguments')
         given = {} if given is None else given
-        self.faults = None
+        self.faults = self.facts = None
         text, why = self.reading(name, given)
+        kept = {k: v if type(v) is not str or len(v) <= 200 else f'{v[:200]}… {len(v)} characters' for k, v in given.items()} if name in FILES and isinstance(given, dict) else given
         with open(self.mail.folder / 'server.jsonl', 'a', encoding='utf-8') as log:
-            log.write(json.dumps(dict(at=time.time(), tool=name, arguments=given, seconds=round(time.monotonic() - began, 3), answer=text, why=why,
-                                      **(dict(faults=self.faults) if self.faults else {}))) + '\n')
+            log.write(json.dumps(dict(at=time.time(), tool=name, arguments=kept, seconds=round(time.monotonic() - began, 3), answer=text[:2000] if name in FILES else text, why=why,
+                                      **(dict(faults=self.faults) if self.faults else {}), **(dict(measured=self.facts) if self.facts else {}),
+                                      **(dict(script=True) if self.script else {}))) + '\n')
         return self._result(message['id'], dict(content=[dict(type='text', text=text)], isError=why is not None))
 
 

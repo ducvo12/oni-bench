@@ -33,6 +33,14 @@ def call(name, server='oni', **arguments):
 
 
 SEARCH = dict(type='web_search_call', id='ws1', status='completed', action=dict(type='search', query='oxygen not included cot'))
+# Reads much, changes one setting, and returns little
+LOOK = '''everything = [get_map(), get_status(), get_reports()]
+found = inspect_id(ids=[args['id']])
+done = configure(id=args['id'], settings={'sweep_only': True})
+with open('notes/seen.py', 'w') as f:
+    f.write('FOUND = %r' % list(found))
+return {'tables': list(found), 'applied': done['applied']}
+'''
 MOVES = dict(
     trial=[[SEARCH, call('get_sandstone')], [call('dig', x=103, y=206), call('wait', seconds=30)], [call('build_cot', x=108, y=206)], [call('build_cot', x=108, y=206)],
            [call('wait', seconds=299)], [call('wait', seconds=60)], [call('get_cots')], [call('submit')], [call('dig', x=101, y=206)]],
@@ -50,7 +58,10 @@ MOVES = dict(
     configure=[[call('get_map', overlays=['structures'])], [call('get_configure', id=1)], [call('configure', id=1, settings=dict(sweep_only=True, name='Größe "|" €'))],
                [call('configure', id=1, settings=dict(capacity_kg=20001))], [call('configure', id=9999, settings=dict(sweep_only=True))], [call('submit')]],
     inspect=[[call('get_map', overlays=['structures'])], [call('inspect_cell', cells=[[100, 49]], filters=['environment'])], [call('inspect_id', ids=[1])], [call('inspect_dupe', ids=[1])],
-             [call('inspect_cell', cells=[[100 + n % 80, 40 + n // 80] for n in range(2000)])], [call('inspect_cell', cells=[[1, 1]], world=3)], [call('inspect_id', ids=[9999])], [call('submit')]])
+             [call('inspect_cell', cells=[[100 + n % 80, 40 + n // 80] for n in range(2000)])], [call('inspect_cell', cells=[[1, 1]], world=3)], [call('inspect_id', ids=[9999])], [call('submit')]],
+    script=[[call('get_map', overlays=['structures'])], [call('write_file', path='scripts/look.py', content=LOOK)], [call('run_script', file='scripts/look.py', args=dict(id=1))],
+            [call('get_status', sections=['alerts'])], [call('run_script', code='dig(x=103, y=206)\nwait(seconds=30)')], [call('wait', seconds=30)],
+            [call('run_script', code='import notes.seen as seen\nreturn [seen.FOUND, args]', args=dict(n=2))], [call('inspect_id', ids=[1])], [call('list_files')], [call('submit')]])
 
 
 def play_real(folder, moves):
