@@ -2,7 +2,7 @@
 
 ## Session recap — December 28, 2026
 
-**Reviews 3 and 23 approved for First Night.** Windows will implement [configuration discovery and editing](#configuration-discovery-and-editing) first, then [inspection](#approved-inspection-contract) in the same checkout. Next discuss [agent-written scripts](#agent-written-scripts-for-review), then resume the [tool order](#wider-review) with `get_resources`. The programmable environment is approved in principle. Its interface and milestone remain open.
+**Reviews 3 and 23 approved for First Night.** Windows added [configuration discovery and editing](#configuration-discovery-and-editing) and started [inspection](#approved-inspection-contract). Finish designing [agent-written scripts](#agent-written-scripts-for-review). Once scripting implementation starts, review the configuration gaps with Duc, then resume the [tool order](#wider-review) with `get_resources`. The programmable environment is approved in principle. Its interface and milestone remain open.
 
 - **Working offline.** `get_map` has 41 boards including conditional radiation. `get_status` has eight sections. The two tools share world and object IDs. Live verification is outstanding. Keep the six-tool baseline as the default.
 - **Offline tested on Windows.** `get_reports` covers current and historical Daily Reports, metric selection and optional expansions per metric.
@@ -17,7 +17,7 @@ Mac maintains this record and `research/materials.csv`. Windows owns implementat
 
 Duc is reviewing tools in order and decides keep, defer or remove. The reviewed `get_map` example is the working JSON shape for implementation. Other tools remain in planning.
 
-**Windows implementation.** The opt-in `map-v1` profile (1.2.0) adds all three tools. The six-tool `baseline-v1` remains the default. Edit the specification and dictionary in `research/`. Rebuild the runner after pulling design changes to refresh its generated copies.
+**Windows implementation.** The opt-in `map-v1` profile (1.3.0) adds those three tools plus configuration discovery and editing. The six-tool `baseline-v1` remains the default. Edit the specification and dictionary in `research/`. Rebuild the runner after pulling design changes to refresh its generated copies.
 
 **Multi-world support.** Both tools use the same world IDs for viewable planetoids and rocket interiors. The map saves a separate viewport per world. Verify rocket visibility and alert behavior in an attended game before relying on them.
 
@@ -279,6 +279,8 @@ Discovery takes an object ID and describes only the settings available for that 
 
 **First Night scope.** Include both `get_configure` and `configure` in full. Verify individual controls, units, limits and choices against the native panels during implementation. Report any unsupported settings and outstanding live checks explicitly.
 
+**Revisit when scripting implementation starts.** Windows commit `09e1412` was tested offline only. Review exclusions (notifier pause and zoom, one-time actions, material changes, copying settings, duplicant and developer screens), valve changes awaiting errands, `not_fully_applied`, `incomplete: true` and current-value reads through inspection. Review missing behavior tests for rockets, star maps, artwork, skins and spices. Keep live verification separate. These implementation differences are pending review.
+
 **Upstream reference.** The upstream [schema](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/tools/oni-tools.json) separates reading settings from changing them. [Inspection](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api/ApiInspectReader.cs#L168-L172) reads selected tags. Upstream `configure({"id":42,"storage_filter":["Sandstone"]})` replaces the accepted set. The [setter](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api/ApiPlayTools.cs#L250-L260) deduplicates tags, calls `UpdateFilters` and returns the submitted set without reading it back. It rejects buildings lacking a storage filter. The schema has no bin capacity or sweep-only control.
 
 ### Agent-written scripts for review
@@ -293,7 +295,9 @@ Discovery takes an object ID and describes only the settings available for that 
 
 **Language note (recommendation only).** If scripting ships in First Night, start with Python. Measure script CPU, memory, time spent on game calls and model tokens spent writing and debugging code. Consider Rust via WebAssembly later if local computation proves a bottleneck.
 
-**Open design.** Decide the language, sandbox, file access interface, execution limits and First Night scope. Consider letting `run_script` accept either inline code or a workspace-relative file with per-invocation arguments. The current Codex runner sets a working directory but uses a read-only sandbox with shell and patch tools disabled. Decide whether agents use their own file tools or common MCP file operations. Changing the working directory alone does not enforce isolation.
+**Approved file access.** Allow native file tools for coding agents such as Codex and Claude Code where they can be confined to the contestant workspace. Offer standardized MCP file operations to raw API contestants and agents without suitable native tools. Apply the same workspace boundaries and permissions to both. Gameplay scripts use the controlled runner in either case. No unrestricted shell access.
+
+**Open design.** Decide the language, sandbox, standardized file operations, execution limits and First Night scope. Consider letting `run_script` accept either inline code or a workspace-relative file with per-invocation arguments. The current Codex runner sets a working directory but uses a read-only sandbox with shell and patch tools disabled. Changing the working directory alone does not enforce isolation.
 
 **Example.** The agent asks its script to inspect storage bin 42, read the returned inventory and select Copper Ore. Only the script’s final result, for example `[{"type":"Copper Ore","kg":1250}]`, would enter model context. The script sees the same benchmark-visible records as a direct call. Other possible agent-written routines compare maps, combine reports, search visible orders or reuse a blueprint. None are built-in shortcuts.
 
