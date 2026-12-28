@@ -289,14 +289,18 @@ Discovery takes an object ID and describes only the settings available for that 
 
 **Informational alerts.** A successful inner `get_status` acknowledges the informational occurrences it returns to the script, even if the script discards them. The normal rules for failed reads, omitted sections, world filters and other severities still apply.
 
-**Open design.** Decide the language, sandbox, storage, call interface and First Night scope. Under the proposed `run_script` interface, code alone runs once, name plus code saves and executes, and name alone invokes saved code. Arguments are per invocation. The current contestant runs read-only without shell or patch tools. A runner-managed per-run workspace for scripts and data is one option.
+**Approved workspace.** Give each contestant a private, isolated filesystem workspace for one benchmark run. The contestant and its scripts share ordinary files and directories for code, data, notes and blueprints. The agent chooses the layout. Files survive context compaction and time advancement. Start each new run with a fresh workspace. This replaces the proposed server-side memory dictionary and named script registry.
+
+**Language note (recommendation only).** If scripting ships in First Night, start with Python. Measure script CPU, memory, time spent on game calls and model tokens spent writing and debugging code. Consider Rust via WebAssembly later if local computation proves a bottleneck.
+
+**Open design.** Decide the language, sandbox, file access interface, execution limits and First Night scope. Consider letting `run_script` accept either inline code or a workspace-relative file with per-invocation arguments. The current Codex runner sets a working directory but uses a read-only sandbox with shell and patch tools disabled. Decide whether agents use their own file tools or common MCP file operations. Changing the working directory alone does not enforce isolation.
 
 **Example.** The agent asks its script to inspect storage bin 42, read the returned inventory and select Copper Ore. Only the script’s final result, for example `[{"type":"Copper Ore","kg":1250}]`, would enter model context. The script sees the same benchmark-visible records as a direct call. Other possible agent-written routines compare maps, combine reports, search visible orders or reuse a blueprint. None are built-in shortcuts.
 
 **Proposed execution rules.**
 
-- Permit reusable functions and data within one run. Reset them between runs. Decide how the agent saves and invokes them and which read and action tools are callable.
-- Apply normal profile permissions, validation, visibility and call accounting to every inner call. Keep raw game state, files, network and credentials inaccessible. Restrict libraries, bound time, memory and output, and prohibit background tasks.
+- Decide which read and action tools scripts can call.
+- Apply normal profile permissions, validation, visibility and call accounting to every inner call. Keep raw game state, files outside the workspace, network and credentials inaccessible. Restrict libraries, bound time, memory and output, and prohibit background tasks.
 - Charge the normal model tokens for authoring and invoking scripts and reading their results. Intermediate records stay local. Token savings remain unmeasured.
 - Decide how partial failures affect actions and viewport state. Decide how errors reach the agent without exposing discarded output.
 
