@@ -324,11 +324,15 @@ public sealed class PrimaryElement:KMonoBehaviour {
     public Element Element{get{return ElementLoader.All[ElementID];}}
 }
 public struct PrioritySetting {public PriorityScreen.PriorityClass priority_class;public int priority_value;public PrioritySetting(PriorityScreen.PriorityClass c,int v){priority_class=c;priority_value=v;}}
-public sealed class Prioritizable:KMonoBehaviour {
+public sealed partial class Prioritizable:KMonoBehaviour {
     public int value=5;public bool top;
-    public bool IsPrioritizable(){return true;}
+    public bool idle;public bool IsPrioritizable(){return !idle;}
     public bool IsTopPriority(){return top;}
-    public void SetMasterPriority(PrioritySetting s){value=s.priority_value;top=s.priority_class==PriorityScreen.PriorityClass.topPriority;}
+    public void SetMasterPriority(PrioritySetting s){
+        if(s.Equals(GetMasterPriority()))return;
+        Changing();value=s.priority_value;top=s.priority_class==PriorityScreen.PriorityClass.topPriority;
+        if(onPriorityChanged!=null)onPriorityChanged(s);
+    }
     public PrioritySetting GetMasterPriority(){return new PrioritySetting(top?PriorityScreen.PriorityClass.topPriority:PriorityScreen.PriorityClass.basic,value);}
 }
 public sealed class WiltCondition:KMonoBehaviour {public bool wilting;public bool IsWilting(){return wilting;}public string causes="";public string WiltCausesString(){return causes;}}
@@ -338,7 +342,7 @@ public sealed class Growing:KMonoBehaviour {
     public bool IsGrowing(){return growing;}
     public float PercentOfCurrentHarvest(){return grown;}
 }
-public sealed class ReceptacleMonitor:KMonoBehaviour {public bool Replanted,working=true;public bool HasOperationalReceptacle(){return working;}}
+public sealed class ReceptacleMonitor:KMonoBehaviour {public bool Replanted,working=true;public bool HasOperationalReceptacle(){return working;}public PlantablePlot Plot;public PlantablePlot GetReceptacle(){return Plot;}}
 public sealed class Edible:KMonoBehaviour {public float Calories;}
 public sealed class Equippable:KMonoBehaviour {}
 public sealed class Pickupable:KMonoBehaviour {public Component storage;public bool IsEntombed;}
@@ -562,7 +566,7 @@ public static partial class Program {
         string start=reader.Start();
         Console.WriteLine(start);
         foreach(var q in a.Skip(1)){
-            if(Ordering(worlds,reader,q) || Inspected(worlds,reader,q) || Configured(worlds,reader,q) || Worked(worlds,q) || Stocked(worlds,q) || Listed(worlds,q) || Researched(q) || Learned(worlds,reader,q) || Printed(worlds,q) || Dug(worlds,q) || Placing(worlds,q) || Taking(worlds,reader,q) || Removing(worlds,reader,q) || Happens(q))continue;
+            if(Ordering(worlds,reader,q) || Inspected(worlds,reader,q) || Configured(worlds,reader,q) || Worked(worlds,q) || Stocked(worlds,q) || Listed(worlds,q) || Researched(q) || Learned(worlds,reader,q) || Printed(worlds,q) || Dug(worlds,q) || Placing(worlds,q) || Taking(worlds,reader,q) || Removing(worlds,reader,q) || Ranking(worlds,reader,q) || Happens(q))continue;
             // <world>,<left>,<bottom>,<width>,<height> is a map, <world>:<sections> a status, and reports|<cycles>|<metrics>|<expand> the Daily Reports
             Watch.On=true;
             string text=q.StartsWith("reports|")?BenchRun.ReportReader.Read(("s|get_"+q).Split('|')):q.Contains(':')?colony.Read(("s|get_status|"+q.Replace(':','|')).Split('|')):reader.Read(("s|get_map|"+q.Replace(',','|')).Split('|'));

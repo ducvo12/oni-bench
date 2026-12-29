@@ -6,7 +6,7 @@ using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 
-public static class ToolParameterMenu {public static class FILTERLAYERS {public static readonly string BUILDINGS="BUILDINGS",WIRES="WIRES",LIQUIDCONDUIT="LIQUIDPIPES",GASCONDUIT="GASPIPES",SOLIDCONDUIT="SOLIDCONDUITS",LOGIC="LOGIC",BACKWALL="BACKWALL",TILES="TILES",NATURALBACKWALL="NATURALBACKWALL",UPROOTPLANTS="UPROOTPLANTS";}}
+public static class ToolParameterMenu {public static class FILTERLAYERS {public static readonly string BUILDINGS="BUILDINGS",WIRES="WIRES",LIQUIDCONDUIT="LIQUIDPIPES",GASCONDUIT="GASPIPES",SOLIDCONDUIT="SOLIDCONDUITS",LOGIC="LOGIC",BACKWALL="BACKWALL",TILES="TILES",NATURALBACKWALL="NATURALBACKWALL",UPROOTPLANTS="UPROOTPLANTS",CONSTRUCTION="CONSTRUCTION",DIG="DIG",CLEAN="CLEAN",OPERATE="OPERATE";}}
 public sealed partial class PriorityScreen {public enum PriorityClass {idle=-1,basic,high,personalNeeds,topPriority,compulsory}}
 public sealed class DigTool {
     public static readonly DigTool Instance=new DigTool();

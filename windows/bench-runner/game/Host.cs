@@ -33,8 +33,9 @@ using UnityEngine;
 //                  or <session>|place|<world>|<type>|<orientation>|<priority>|<materials>|<x>,<y>, or drag with several points, which write place.<n>. See BlueprintOrder.cs,
 //                  or <session>|cancel_area|<world>|<left>|<bottom>|<right>|<top>|<actions> or <session>|cancel_ids|<orders>, which write cancel.<n>. See CancelOrders.cs,
 //                  or <session>|deconstruct_area|<world>|<left>|<bottom>|<right>|<top>|<filters>|<priority> or <session>|deconstruct_ids|<buildings>|<priority>, which write deconstruct.<n>. See DeconstructOrder.cs,
+//                  or <session>|prioritize_area|<world>|<left>|<bottom>|<right>|<top>|<filters>|<priority> or <session>|prioritize_ids|<objects and orders>|<priority>, which write priority.<n>. See PriorityOrder.cs,
 //                  or <session>|get_printables|all or <session>|choose_printable|<offer>|<card or reject>|<world or 0>, which write printables.<n>. See PrintableReader.cs.
-//                  All only after map with x=1, which writes map.start. dig_area, place, drag, cancel_area, cancel_ids, deconstruct_area, deconstruct_ids, configure, set_research, learn_skill and choose_printable are the only ones of them
+//                  All only after map with x=1, which writes map.start. dig_area, place, drag, cancel_area, cancel_ids, deconstruct_area, deconstruct_ids, prioritize_area, prioritize_ids, configure, set_research, learn_skill and choose_printable are the only ones of them
 //                  that change something. The first get_printables of an offer makes the game roll its cards
 //   op.<n>.done    its outcome. After choose_printable also people=, how many duplicants live now
 //   alarms         the Automated Notifiers that have triggered. See NotifierWatch.cs. Also only after map with x=1
@@ -51,7 +52,7 @@ namespace BenchRun {
         string last;
         NativeDig dig;
         NativeBuild build;
-        IEnumerator<string> printing,digging,placing,cancelling,removing;
+        IEnumerator<string> printing,digging,placing,cancelling,removing,ranking;
         bool failed;
         int frame=-1,pausedFrame=-1,startFrame,done;
         double pausedClock,startClock,nextLook;
@@ -87,6 +88,7 @@ namespace BenchRun {
             if(placing!=null){Place();return;}
             if(cancelling!=null){Cancel();return;}
             if(removing!=null){Remove();return;}
+            if(ranking!=null){Rank();return;}
             if(s.Cancelled || phase()!="Paused" || SpeedControlScreen.Instance==null ||
                 Depth!=1){pausedFrame=-1;return;}
             if(pausedFrame<0 || Clock!=pausedClock){pausedFrame=frame;pausedClock=Clock;}
@@ -183,6 +185,18 @@ namespace BenchRun {
         PrintableReader printables;
         DigArea area;
         BlueprintOrder blueprint;
+        // One step of prioritize_area or prioritize_ids. A failure after the first change ends the run, as for any order.
+        void Rank(){
+            string fault=null,detail=null;
+            try{
+                if(!ranking.MoveNext())throw new InvalidOperationException("no answer");
+                if(ranking.Current==null)return;
+                s.Publish("priority."+(done+1),ranking.Current);
+            }catch(Exception e){fault="priority unavailable";detail=e.GetType().Name+". "+e.Message;}
+            ranking=null;
+            Done(fault==null,fault??"written",detail,fault!=null && ranker.Began);
+        }
+
         // One step of deconstruct_area or deconstruct_ids. A failure after the first order ends the run, as for any other order.
         void Remove(){
             string fault=null,detail=null;
@@ -197,12 +211,13 @@ namespace BenchRun {
 
         CancelOrders canceller;
         DeconstructOrder remover;
+        PriorityOrder ranker;
         NotifierWatch notifiers;
         void Take(){
             int n=done+1;
             string request=s.Read("op."+n);
             var q=request.Split('|');
-            if(maps!=null && q[0]==s.Id && q.Length>2 && (q[1]=="get_printables" || q[1]=="choose_printable" || q[1]=="dig_area" && q.Length==8 || (q[1]=="place" || q[1]=="drag") && q.Length==8 || q[1]=="cancel_area" && q.Length==8 || q[1]=="cancel_ids" || q[1]=="deconstruct_area" && q.Length==9 || q[1]=="deconstruct_ids" && q.Length==4)){
+            if(maps!=null && q[0]==s.Id && q.Length>2 && (q[1]=="get_printables" || q[1]=="choose_printable" || q[1]=="dig_area" && q.Length==8 || (q[1]=="place" || q[1]=="drag") && q.Length==8 || q[1]=="cancel_area" && q.Length==8 || q[1]=="cancel_ids" || q[1]=="deconstruct_area" && q.Length==9 || q[1]=="deconstruct_ids" && q.Length==4 || q[1]=="prioritize_area" && q.Length==9 || q[1]=="prioritize_ids" && q.Length==4)){
                 if(!s.Fresh("heartbeat",5))throw new FormatException("No controller");
                 using(new FileStream(s.At("op."+n+".taken"),FileMode.CreateNew,FileAccess.Write,FileShare.None)){}
                 startFrame=frame;startClock=Clock;
@@ -210,6 +225,7 @@ namespace BenchRun {
                 else if(q[1]=="place" || q[1]=="drag")placing=blueprint.Start(q);
                 else if(q[1]=="cancel_area" || q[1]=="cancel_ids")cancelling=canceller.Start(q);
                 else if(q[1]=="deconstruct_area" || q[1]=="deconstruct_ids")removing=remover.Start(q);
+                else if(q[1]=="prioritize_area" || q[1]=="prioritize_ids")ranking=ranker.Start(q);
                 else printing=printables.Start(q);
                 return;
             }
@@ -233,7 +249,7 @@ namespace BenchRun {
             else if(m.Groups[2].Value=="build")build=new NativeBuild(new[]{new Order(Survey.Cot,x,y,Survey.Material)});
             else{
                 Map();
-                if(x==1){var worlds=new Worlds();maps=new MapReader(worlds);colony=new StatusReader(worlds);resources=new ResourceReader(worlds);buildable=new BuildReader(worlds);settings=new Configurator(worlds,maps);inspector=new InspectReader(worlds,maps);orders=new OrderReader(worlds,maps);finder=new FindReader(worlds,maps);skills=new SkillReader(worlds,maps);printables=new PrintableReader(worlds,()=>Session.Now,Guid.NewGuid().ToString("N").Substring(0,8));area=new DigArea(worlds,()=>Session.Now,NativeDig.Blocked);blueprint=new BlueprintOrder(worlds,()=>Session.Now,NativeDig.Blocked);canceller=new CancelOrders(worlds,maps,()=>Session.Now,NativeDig.Blocked);remover=new DeconstructOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked);notifiers=new NotifierWatch(worlds,()=>Clock);watch(notifiers);s.Publish("map.start",maps.Start());}
+                if(x==1){var worlds=new Worlds();maps=new MapReader(worlds);colony=new StatusReader(worlds);resources=new ResourceReader(worlds);buildable=new BuildReader(worlds);settings=new Configurator(worlds,maps);inspector=new InspectReader(worlds,maps);orders=new OrderReader(worlds,maps);finder=new FindReader(worlds,maps);skills=new SkillReader(worlds,maps);printables=new PrintableReader(worlds,()=>Session.Now,Guid.NewGuid().ToString("N").Substring(0,8));area=new DigArea(worlds,()=>Session.Now,NativeDig.Blocked);blueprint=new BlueprintOrder(worlds,()=>Session.Now,NativeDig.Blocked);canceller=new CancelOrders(worlds,maps,()=>Session.Now,NativeDig.Blocked);remover=new DeconstructOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked);ranker=new PriorityOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked);notifiers=new NotifierWatch(worlds,()=>Clock);watch(notifiers);s.Publish("map.start",maps.Start());}
                 Done(true,"written",null,false);
             }
         }

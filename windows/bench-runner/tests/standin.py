@@ -160,6 +160,20 @@ def wreck(marks, verb, asked, *more):
     return dict(marked=len(fresh), already_marked=len(chosen) - len(fresh), not_deconstructable=0, refused=refused, faults=[])
 
 
+def rank(levels, verb, asked, *more):
+    """Two settings, one of which two IDs lead to. Enough for the way of a call through the runner. test_priority.py has the real rules."""
+    places = {(101, 206): 'o7101', (108, 206): 'o7102'}
+    if verb == 'prioritize_ids':
+        chosen = [k for k in places.values() if k in asked.split(';')]
+        refused = [[k, 'object_unavailable'] for k in asked.split(';') if k not in chosen]
+    else:
+        left, bottom, right, top = map(int, more[:4])
+        chosen, refused = [k for (x, y), k in places.items() if left <= x <= right and bottom <= y <= top], []
+    fresh = [k for k in chosen if levels.get(k, '5') != more[-1]]
+    levels.update(dict.fromkeys(fresh, more[-1]))
+    return dict(changed=len(fresh), unchanged=len(chosen) - len(fresh), refused=refused, faults=[])
+
+
 def withdraw(digs, plans, verb, asked, *more):
     """The digs and blueprints above, enough for the way of a call through the runner. test_cancel.py has the real rules."""
     if verb == 'cancel_ids':
@@ -190,7 +204,7 @@ def inspection(verb, asked, *more):
 
 
 def game():
-    tree, school, pod, blueprints, wrecks = Research(), Skills(), Pod(), [], set()
+    tree, school, pod, blueprints, wrecks, levels = Research(), Skills(), Pod(), [], set(), {}
     g = dict(phase='Ready', note='Ready', clock=76.1, goal=0, done=0, stock=820.0, digs=set(), plans=[], cots=[], dug=0)
 
     def report():
@@ -270,6 +284,8 @@ def game():
                     put('cancel' + op.suffix, json.dumps(withdraw(g['digs'], blueprints, verb, x, y, *more) if verb == 'cancel_ids' or x in worlds else {}))
                 elif verb in ('deconstruct_area', 'deconstruct_ids'):
                     put('deconstruct' + op.suffix, json.dumps(wreck(wrecks, verb, x, y, *more) if verb == 'deconstruct_ids' or x in worlds else {}))
+                elif verb in ('prioritize_area', 'prioritize_ids'):
+                    put('priority' + op.suffix, json.dumps(rank(levels, verb, x, y, *more) if verb == 'prioritize_ids' or x in worlds else {}))
                 elif verb in ('get_configure', 'configure'):
                     put('configure' + op.suffix, json.dumps(panel(verb, y)))
                 elif verb.startswith('inspect_'):
