@@ -2,7 +2,7 @@
 
 ## Session recap — December 28, 2026
 
-**Reviews 3 and 23 approved for First Night.** Windows added [configuration discovery and editing](#configuration-discovery-and-editing) and started [inspection](#approved-inspection-contract). [Agent-written scripts](#agent-written-scripts) are approved for First Night. The configuration follow-up is approved. Review 4 uses the Resources panel’s Available column. Next in the [tool order](#wider-review) is `get_buildable`.
+**Reviews 3 and 23 approved for First Night.** Windows added [configuration discovery and editing](#configuration-discovery-and-editing) and started [inspection](#approved-inspection-contract). [Agent-written scripts](#agent-written-scripts) are approved for First Night. The configuration follow-up is approved. Review 4 uses the Resources panel’s Available column. Review 5 covers unlocked buildings only. Next in the [tool order](#wider-review) is `get_events`.
 
 - **Working offline.** `get_map` has 41 boards including conditional radiation. `get_status` has eight sections. The two tools share world and object IDs. Live verification is outstanding. Keep the six-tool baseline as the default.
 - **Offline tested on Windows.** `get_reports` covers current and historical Daily Reports, metric selection and optional expansions per metric.
@@ -364,7 +364,11 @@ Discovery takes an object ID and describes only the settings available for that 
 
 Include native power use and generation, consumption and production rates, heat, overheat temperature, decor and radius, operating requirements, duplicant operation and effects when shown. Describe utility ports by type, direction and tile offsets from the default orientation’s bottom-left footprint cell. Cover power, liquid, gas, conveyors, automation and ribbons. Exclude site searches, specific placement validation, affordability calculations, predictions and strategic recommendations.
 
-**Open decision — locked buildings.** Proposed default is the current construction menu with only `category` and `type` in the compact table. Omit `unlocked` and `research`. Consider routing unlock discovery to `get_research` and keeping database-only specifications outside this tool. The pinned [catalog reader](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api/ApiCatalogReader.cs#L13-L259) includes locked buildings by default, caps positive material options at three and already associates technologies with unlocks.
+**Unlocked buildings only.** Mirror the current construction menu. Return only `category` and `type` in the compact table. Omit `unlocked` and `research` from all responses and remove the upstream `include_locked` input. Keep unlocked entries visible even with insufficient stock. Apply the same unlock restriction to explicit building filters and detailed requests. Leave discovery of future unlocks to `get_research`.
+
+**Later proposal — `get_database`.** Revisit a separate tool for ONI’s player-facing encyclopedia, including buildings, elements, critters and plants. Discuss how access affects the benchmark’s reliance on prior game knowledge. This is outside the pinned upstream inventory and the approved First Night scope.
+
+**Upstream differences.** The pinned [catalog reader](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api/ApiCatalogReader.cs#L13-L259) includes locked buildings by default, caps positive material options at three and already associates technologies with unlocks.
 
 **Checks.** Compare the menu before and after research, verify unlocked buildings remain listed with insufficient stock, test overlapping filters, multiple ingredients, more than three material choices, default-orientation port offsets and world-specific inventory.
 
