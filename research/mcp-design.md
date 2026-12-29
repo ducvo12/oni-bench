@@ -2,7 +2,7 @@
 
 ## Session recap — December 28, 2026
 
-**Resume at review 14, `dig`.** Reviews 13, 29 and 30 approve `get_printables` and `choose_printable`, including rejection. Reviews 12 and 26 approve `get_skills` and `learn_skill` together for First Night, following research. Review 11 defers `get_progress`. Keep `get_events` on hold until the `advance` review (32).
+**Resume at review 15, `build`.** Review 14 approves `dig` with signed rectangles and world-boundary clipping. Reviews 13, 29 and 30 approve `get_printables` and `choose_printable`, including rejection. Reviews 12 and 26 approve `get_skills` and `learn_skill` together for First Night, following research. Review 11 defers `get_progress`. Keep `get_events` on hold until the `advance` review (32).
 
 - **Working offline.** `get_map` has 41 boards including conditional radiation. `get_status` has eight sections. The two tools share world and object IDs. Live verification is outstanding. Keep the six-tool baseline as the default.
 - **Offline tested on Windows.** `get_reports` covers current and historical Daily Reports, metric selection and optional expansions per metric.
@@ -451,6 +451,18 @@ Skip this tool for First Night. After First Night, revisit it solely for colony 
 **Randomness.** Preserve ONI's native rolls, even when runs from the same save receive different cards. The effect on longer benchmarks is unmeasured.
 
 **Pending verification.** Require native generation. Report any headless blocker before considering alternatives. Verify screen availability, end-of-frame card generation while paused, restoration of pause state, delivery and stale choices in a separately approved live test.
+
+## Review 14 — `dig` (approved design)
+
+**Selection.** One rectangle per call. Require integer `x` and `y` for the starting cell. Signed integer `w` and `h` default to 1. Count the starting cell in each length. Negative lengths extend left or down. Either length zero makes the selection empty and returns zero counts. Example `{"x":100,"y":98,"w":-3,"h":2,"priority":"!"}` selects x 98–100 and y 98–99. No tool-level area cap or viewport restriction. Use separate calls for irregular patterns, including through scripts or future batches. No `cells` argument.
+
+**Placement.** Follow the native player dig tool, including its checks before placement and its behavior in fog. Verify those checks against the installed game before relying on a lower-level placement method. Allow orders despite unavailable skills or unreachable terrain where ONI does. Never infer hidden terrain through counts, warnings, IDs or later queries. Check identical visible rectangles with different hidden contents.
+
+**Summary only.** Report counts without coordinates, order IDs or a details flag. Include an immediate warning for newly placed visible orders blocked by insufficient skill. Keep these orders in the marked count. A required skill alone does not mean a duplicant lacks it.
+
+**World boundaries.** Compute the full signed rectangle, then clip it to the selected world's bounds before iterating. Allow the starting cell to be outside the world. Only in-bounds cells contribute to placement and summary counts. An empty intersection succeeds with zero counts. Test partial overlap from both directions, a fully outside selection and a rectangle spanning the world.
+
+**Defaults and counts.** Default `world` to the active map world and `priority` to 5. Accept integers 1–9 and `"!"` for Yellow Alert as in `get_orders`. Preserve existing orders and priorities. Count visible outcomes in `marked`, `already_marked`, `not_solid`, `undiggable` and `occupied`. Count all unrevealed cells together in `unrevealed`, regardless of outcome. Report `insufficient_skill` as a subset of `marked` using immediate player-visible native status, or null if that status cannot yet be determined. Verify timing while paused.
 
 ## Materials dictionary
 
