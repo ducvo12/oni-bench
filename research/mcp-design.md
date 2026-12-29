@@ -2,7 +2,7 @@
 
 ## Session recap — December 28, 2026
 
-**Reviews 3 and 23 approved for First Night.** Windows added [configuration discovery and editing](#configuration-discovery-and-editing) and started [inspection](#approved-inspection-contract). [Agent-written scripts](#agent-written-scripts) are approved for First Night. The configuration follow-up is approved. Review 4 uses the Resources panel’s Available column. Review 5 covers unlocked buildings only. Review 6 limits events to the most recent advance. Review 7 approves `get_orders` for First Night. Review 8 covers `find`, including building listings.
+**Resume at review 11, `get_progress`.** Reviews 10 and 28 approve `get_research` and `set_research` together for First Night. Windows will implement them after the order and identity fixes and `find`, which includes building listings. Keep `get_events` on hold until the `advance` review (32).
 
 - **Working offline.** `get_map` has 41 boards including conditional radiation. `get_status` has eight sections. The two tools share world and object IDs. Live verification is outstanding. Keep the six-tool baseline as the default.
 - **Offline tested on Windows.** `get_reports` covers current and historical Daily Reports, metric selection and optional expansions per metric.
@@ -405,6 +405,20 @@ Include native power use and generation, consumption and production rates, heat,
 **Results.** Report `total` before applying the optional positive integer `limit` to the ordered matches. Omission returns all. Filter by visibility before counting and ranking. Only returned objects may consume public IDs. Use compact `fields` and `rows` tables with type and coordinates, kg for elements and applicable items, persistent IDs for objects, dimensions for buildings and `building_id` for stored contents. Never expose a hidden item’s location via inventory totals.
 
 **Checks.** Test a large building with its near edge closer than a competing object's origin, hidden and out-of-viewport footprint cells, tied distances, overlapping objects, duplicate queries, limits with and without an origin, and a missing coordinate. Verify that restricting results leaves the view unchanged and does not allocate IDs for omitted matches.
+
+## Reviews 10 and 28 — `get_research` and `set_research`
+
+**Identity and queue.** Use the player-facing technology name as the unique key throughout the research interface, including prerequisites and queue entries. Allocate no numeric object IDs. Default `get_research({})` to `scope:"current"`. Return the full current queue in execution order, including the active technology and unfinished prerequisites, each once. Other scopes are `open`, `locked`, `completed` and `all`.
+
+**Approved table.** Return a single `technologies` table with one row per technology. Use `name`, `category` (research branch), `tier`, `state`, `requires`, `unlocks`, then `novice_required`, `novice_completed`, `advanced_required`, `advanced_completed`, `materials_required`, `materials_completed`, `applied_required`, `applied_completed`. Give Novice Research, Advanced Research, Materials Study and Applied Sciences each a required column followed by a completed column. Read actual points for each type directly, including zero progress and completed requirements. Never infer points from the overall `get_status` progress bar.
+
+**Selection.** `set_research` accepts only the technology name. Let the game select the target and queue all unfinished prerequisites. No append, clear or prerequisite readiness flags. Return only acceptance or rejection. Among valid targets only an already completed technology is rejected. Read the resulting queue through `get_research`.
+
+**Approved selectors.** Match any listed value within each of `branches`, `technologies` and `unlocks`. Combine the three lists additively, returning each technology once. With any selector and no explicit `scope`, search the full visible tree. An explicit `scope` restricts the entire selection. `current` selects queue membership independently of technology state. A queued prerequisite can be open while the queued target is locked.
+
+**Response details.** Return colony-wide `current`, `queue` and `missing_research_building` regardless of filters. Only the `technologies` table is filtered. Use `name` as the field for the technology key, including `{"name":"Basic Farming"}` for selection. Return `{"accepted":true}` or `{"accepted":false}`. Treat malformed requests and unknown names as input errors. Use null pairs for inapplicable research types.
+
+**Offline checks.** Cover an empty queue, a locked target with multiple unfinished prerequisites, selecting the active target again, rejecting completed research without changing the queue, invalid names, additive selector overlap, explicit scope restrictions and partial progress across research types.
 
 ## Materials dictionary
 
@@ -849,6 +863,6 @@ Reference [upstream schema](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/bl
 | 35–37 | get_lifecycle, load_save, save_checkpoint |
 | 38 | get_reports (reviewed alongside get_status) |
 
-The 38 review positions cover 40 planned tool names after excluding standalone `list_buildings`. First Night also adds `run_script` and five workspace operations outside that order. Review 3 splits inspection into three tools. Review 23 adds configuration discovery alongside editing. First Night includes positions 2–5, 7, 23 and 38. Positions 1, 6, 14–16 and 31–32 are also in the provisional First Night set. Keep planned, deferred, excluded and runner-only tools separate. Verify actual dispatch restrictions as well as the published schema.
+The 38 review positions cover 40 planned tool names after excluding standalone `list_buildings`. First Night also adds `run_script` and five workspace operations outside that order. Review 3 splits inspection into three tools. Review 23 adds configuration discovery alongside editing. First Night includes positions 2–5, 7, 10, 23, 28 and 38. Positions 1, 6, 14–16 and 31–32 are also in the provisional First Night set. Keep planned, deferred, excluded and runner-only tools separate. Verify actual dispatch restrictions as well as the published schema.
 
 First Night context — Windows headless, 3× simulation, build three cots before night and check the original duplicants sleeping at second 599. Pause while thinking. Bounded game-time advances with interrupts, no agent code while asleep. While awake the agent can script and explicitly invoke its own blueprints. Native placement, ordered partial batches, no strategic helpers. Runner owns lifecycle, speed, evaluation and budget. These constraints come from the original brief. The remaining tools have no final contracts yet.
