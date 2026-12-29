@@ -2,7 +2,7 @@
 
 ## Session recap — December 28, 2026
 
-**Resume at review 19, `set_priority`.** Review 18 approves `deconstruct` by layer or building ID. Review 16 approves `cancel` by rectangle or order IDs. Reviews 15 and 17 combine single placement and drag paths in `build`. Review 14 approves `dig` with signed rectangles and world-boundary clipping. Reviews 13, 29 and 30 approve `get_printables` and `choose_printable`, including rejection. Reviews 12 and 26 approve `get_skills` and `learn_skill` together for First Night, following research. Review 11 defers `get_progress`. Keep `get_events` on hold until the `advance` review (32).
+**Resume at review 20, `harvest`.** Review 19 approves `set_priority` with native filters and shared priority counts. Review 18 approves `deconstruct` by layer or building ID. Review 16 approves `cancel` by rectangle or order IDs. Reviews 15 and 17 combine single placement and drag paths in `build`. Review 14 approves `dig` with signed rectangles and world-boundary clipping. Reviews 13, 29 and 30 approve `get_printables` and `choose_printable`, including rejection. Reviews 12 and 26 approve `get_skills` and `learn_skill` together for First Night, following research. Review 11 defers `get_progress`. Keep `get_events` on hold until the `advance` review (32).
 
 - **Working offline.** `get_map` has 41 boards including conditional radiation. `get_status` has eight sections. The two tools share world and object IDs. Live verification is outstanding. Keep the six-tool baseline as the default.
 - **Offline tested on Windows.** `get_reports` covers current and historical Daily Reports, metric selection and optional expansions per metric.
@@ -511,6 +511,16 @@ Skip this tool for First Night. After First Night, revisit it solely for colony 
 **Native behavior.** Mark a whole building once if any selected cell intersects its footprint. Leave blueprints and partially built orders intact. Use `cancel` to remove unfinished construction. Never treat an order ID as a building ID. Preserve existing deconstruction orders and their priorities. Follow native eligibility for the Printing Pod, Mini-Pods and unreachable buildings. Let duplicants perform the work and ONI handle stored materials. Each new order has its own ID in `get_orders`. Preserve player visibility in selection, counts and errors.
 
 **Results and checks.** Count distinct visible buildings in `marked`, `already_marked` and `not_deconstructable`. Empty selections return zero counts. For ID requests preserve successes and append individual failures when present, e.g. `{"marked":2,"already_marked":0,"not_deconstructable":0,"errors":{"fields":["id","reason"],"rows":[[83,"object_unavailable"]]}}`. Test overlapping layers, additive filters, partial footprints, duplicate and stale IDs, mixed completed and unfinished construction, both pods, priority preservation, fog and order identity.
+
+## Review 19 — `set_priority` (approved for First Night)
+
+**Agreed.** Use only native priority filter categories for rectangles. Verify their names and membership against the installed menu. For finer targeting, select order IDs through `get_orders`. Preserve shared native priorities and count each underlying setting once, even when several selected IDs refer to it.
+
+**Targeting.** Require one `priority` (1–9 or `"!"`) per call. Choose either a signed, clipped rectangle as in `dig` with optional additive `filters`, or a nonempty `ids` array mixing building and order IDs. Default the rectangle to the active map world and all applicable targets. Restrict `world` and `filters` to rectangles. Reject invalid priority or mixed targeting before making changes. Skip ineligible rectangle targets.
+
+**Agreed response.** Always return `changed` and `unchanged` counts, including zeros, and echo `priority`. Count only actual changes in `changed` and settings already at the requested value in `unchanged`. Keep successful changes. Only ID failures get individual rows in an `errors` table with `id` and `reason`. Omit the table when there are no failures. Failed IDs contribute to neither count.
+
+**Example and checks.** For `{"ids":[42,57,83],"priority":8}`, if 42 and 57 share a setting that changes and 83 is stale, return `{"changed":1,"unchanged":0,"priority":8,"errors":{"fields":["id","reason"],"rows":[[83,"object_unavailable"]]}}`. Use `not_prioritizable` for visible objects without an adjustable priority. Verify duplicate IDs, overlapping targets, signed and clipped selections, empty results, fog, unreachable work and Yellow Alert in both directions. Keep duplicant chore preferences separate.
 
 ## Materials dictionary
 
