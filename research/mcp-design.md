@@ -2,7 +2,7 @@
 
 ## Session recap — December 28, 2026
 
-**Reviews 3 and 23 approved for First Night.** Windows added [configuration discovery and editing](#configuration-discovery-and-editing) and started [inspection](#approved-inspection-contract). [Agent-written scripts](#agent-written-scripts) are approved for First Night. The configuration follow-up is approved. Resume the [tool order](#wider-review) with `get_resources`.
+**Reviews 3 and 23 approved for First Night.** Windows added [configuration discovery and editing](#configuration-discovery-and-editing) and started [inspection](#approved-inspection-contract). [Agent-written scripts](#agent-written-scripts) are approved for First Night. The configuration follow-up is approved. Review 4 uses the Resources panel’s Available column. Next in the [tool order](#wider-review) is `get_buildable`.
 
 - **Working offline.** `get_map` has 41 boards including conditional radiation. `get_status` has eight sections. The two tools share world and object IDs. Live verification is outstanding. Keep the six-tool baseline as the default.
 - **Offline tested on Windows.** `get_reports` covers current and historical Daily Reports, metric selection and optional expansions per metric.
@@ -325,6 +325,34 @@ Discovery takes an object ID and describes only the settings available for that 
 ### Compute charging after First Night
 
 **Deferred, optional.** Do not charge for local computation in First Night. Revisit only after First Night, if warranted. Measure script CPU, peak memory, tool calls and intermediate response sizes separately from model tokens. Compare compilation, startup, game calls and processing time before considering a language change. Execution limits remain separate from charging.
+
+## Review 4 — `get_resources`
+
+**Approved scope.** Mirror the player-visible Resources panel for the selected world. Return only the **Available** column for now. Include the panel’s category summaries and individual resources in panel order, including visible zero rows. Preserve native labels, displayed units and precision. Omit Total, Reserved, history graphs and locations. No arbitrary row limit. Use optional `world` (default to the current map world), category and individual resource filters. Omit filters to read the whole panel. Respect world visibility and leave the viewport unchanged.
+
+**Inventory semantics.** Follow the panel’s item accounting. Oxygen in the atmosphere does not count as available inventory. With no oxygen in canisters the Oxygen row can show 0 kg even in a breathable colony. Do not add environmental masses, undug terrain or private storage separately. Read native category values directly, without summing rounded rows or recomputing availability from Total and Reserved.
+
+**Proposed response shape.** Abbreviated from the supplied panel. A null type identifies the category row. Keep the amount numeric and carry the unit separately.
+
+```json
+{
+  "resources": {
+    "fields": ["category", "type", "available", "unit"],
+    "rows": [
+      ["Agriculture", null, 20.7, "t"],
+      ["Agriculture", "Fertilizer", 0, "kg"],
+      ["Agriculture", "Phosphorite", 20.7, "t"],
+      ["Breathable Gas", null, 0, "kg"],
+      ["Breathable Gas", "Oxygen", 0, "kg"],
+      ["Breathable Gas", "Polluted Oxygen", 0, "kg"],
+      ["Clothing", null, 0, "units"],
+      ["Clothing", "Oxygen Mask", 0, "units"]
+    ]
+  }
+}
+```
+
+**Verification.** Trace the native Available column before adapting the [upstream reader](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api/ApiQueries.cs#L90-L161). Its positive-only filter, 80-entry cap and private storage addition do not match this contract. Check a reservation where Total differs from Available, oxygen with and without canisters, zero versus undiscovered entries, mixed units, over 80 entries and unchanged visible results under fog.
 
 ## Decision for tool 6 — `get_events`
 
