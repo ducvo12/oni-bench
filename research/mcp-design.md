@@ -2,7 +2,7 @@
 
 ## Session recap — December 28, 2026
 
-**Resume at review 15, `build`.** Review 14 approves `dig` with signed rectangles and world-boundary clipping. Reviews 13, 29 and 30 approve `get_printables` and `choose_printable`, including rejection. Reviews 12 and 26 approve `get_skills` and `learn_skill` together for First Night, following research. Review 11 defers `get_progress`. Keep `get_events` on hold until the `advance` review (32).
+**Resume at review 16, `cancel`.** Review 15 approves single-blueprint `build` with native material defaults. Review 14 approves `dig` with signed rectangles and world-boundary clipping. Reviews 13, 29 and 30 approve `get_printables` and `choose_printable`, including rejection. Reviews 12 and 26 approve `get_skills` and `learn_skill` together for First Night, following research. Review 11 defers `get_progress`. Keep `get_events` on hold until the `advance` review (32).
 
 - **Working offline.** `get_map` has 41 boards including conditional radiation. `get_status` has eight sections. The two tools share world and object IDs. Live verification is outstanding. Keep the six-tool baseline as the default.
 - **Offline tested on Windows.** `get_reports` covers current and historical Daily Reports, metric selection and optional expansions per metric.
@@ -463,6 +463,18 @@ Skip this tool for First Night. After First Night, revisit it solely for colony 
 **World boundaries.** Compute the full signed rectangle, then clip it to the selected world's bounds before iterating. Allow the starting cell to be outside the world. Only in-bounds cells contribute to placement and summary counts. An empty intersection succeeds with zero counts. Test partial overlap from both directions, a fully outside selection and a rectangle spanning the world.
 
 **Defaults and counts.** Default `world` to the active map world and `priority` to 5. Accept integers 1–9 and `"!"` for Yellow Alert as in `get_orders`. Preserve existing orders and priorities. Count visible outcomes in `marked`, `already_marked`, `not_solid`, `undiggable` and `occupied`. Count all unrevealed cells together in `unrevealed`, regardless of outcome. Report `insufficient_skill` as a subset of `marked` using immediate player-visible native status, or null if that status cannot yet be determined. Verify timing while paused.
+
+## Review 15 — `build` (approved for First Night)
+
+**Placement.** Place one blueprint per call, including individual tiles and ladders. Leave routed utilities to `build_path`. Require the unlocked `type` from `get_buildable` and integer `x`, `y` for the bottom-left cell of the final oriented footprint. Convert to the native origin internally. Default `world` to the active map world without changing the view, `orientation` to the native default and `priority` to 5. Accept catalog orientations for this type and priorities 1–9 or `"!"`. Reject footprints crossing the world boundary in full.
+
+**Material selection.** Allow omission of `materials` to use ONI's native default selection, subject to verifying the native behavior. Do not substitute a most-abundant-material heuristic. For an explicit choice, use `get_buildable({"buildings":["Cot"],"details":true})` for the intended world. Select one `material` per `ingredient` in number order. The construction menu reports `required`, `available` and `unit` for each option.
+
+**Result.** For example, `{"type":"Cot","x":100,"y":98}` could return `{"accepted":true,"id":142,"materials":["Sandstone"]}`. Always return the actual materials selected for the placed blueprint in ingredient order, including for explicit requests. Use the shared construction order ID visible in `get_orders` and inspection. The finished building gets a distinct ID.
+
+**Native rules.** Honor native placement checks for excavation, support, stock, reachability, visibility and replacement. Allow blocked orders where the game permits them and relay visible skill warnings where available. Preserve existing structures during allowed replacement. Reject duplicate blueprints. Use the same unavailable error as the catalog for locked or unknown types. Return only player-visible placement errors. Never infer hidden terrain, substitute a requested material, search for another site or add supports.
+
+**Offline checks.** Verify explicit and default selection against the native selector, multiple ingredients, missing stock, invalid materials, rotated footprints, world edges, duplicate and replacement orders, fog-safe failures, priority, order identity and scripted calls. Report any inability to reproduce native defaults before considering an alternative.
 
 ## Materials dictionary
 
