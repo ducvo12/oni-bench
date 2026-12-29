@@ -374,7 +374,9 @@ Include native power use and generation, consumption and production rates, heat,
 
 ## Decision for tool 6 — `get_events`
 
-Include both the construction order ID and resulting building ID in each visible construction completion event. Settle the event fields and history rules during tool 6 review.
+Keep `advance` and `get_events` separate. Report why time stopped in `advance` and leave event history to explicit `get_events` calls. Include both the construction order ID and resulting building ID in each visible construction completion event. Reading history must not consume status alerts.
+
+**Open for review.** Decide which changes to log and how much history to retain. The [upstream reader](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api/ApiEvents.cs#L133-L149) pages by sequence number. Only player-visible events may consume public sequence numbers or contribute to counts. Exclude internal session metadata and save paths.
 
 ## Materials dictionary
 
