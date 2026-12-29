@@ -5,7 +5,7 @@ ships with Windows. Start with [SETUP.md](SETUP.md).
 
 | Folder | Contents |
 |---|---|
-| `bench-runner/` | The runner. Default: the five-cot run with six tools (`baseline-v1`). Optional: `map-v1`, which has a `dig` for rectangles and adds `build`, `get_map`, `get_status`, `get_reports`, `get_resources`, `get_buildable`, `get_orders`, `find`, `get_research`, `set_research`, `get_skills`, `learn_skill`, `get_printables`, `choose_printable`, `get_configure`, `configure`, `inspect_cell`, `inspect_id`, `inspect_dupe`, `run_script` and five tools for files |
+| `bench-runner/` | The runner. Default: the five-cot run with six tools (`baseline-v1`). Optional: `map-v1`, which has a `dig` for rectangles and adds `build`, `cancel`, `get_map`, `get_status`, `get_reports`, `get_resources`, `get_buildable`, `get_orders`, `find`, `get_research`, `set_research`, `get_skills`, `learn_skill`, `get_printables`, `choose_printable`, `get_configure`, `configure`, `inspect_cell`, `inspect_id`, `inspect_dupe`, `run_script` and five tools for files |
 | `headless/v0.6/` | The ONI mod that runs the game without a window |
 | `interface/` | The MCP protocol code that the tool servers use, and an offline synthetic colony |
 | `dashboard/` | A viewer for finished runs. A prototype with synthetic runs only |

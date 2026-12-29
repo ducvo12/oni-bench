@@ -26,7 +26,7 @@ WAITING = [('Machine', 'enabled', False, None, True), ('Machine', 'switched_on',
 # Buttons that somebody still has to carry out, and what takes them back
 BUTTONS = [('Gas Tank', 'empty_storage', 'cancel_empty'), ('Desalinator', 'empty_desalinator', None), ('Outhouse', 'clean_toilet', None), ('Vat', 'empty', 'cancel_empty'), ('Statue', 'carve', 'cancel_carve'),
            ('Hatchling', 'meatify', 'cancel_meatify'), ('Locker', 'rummage', 'cancel_rummage'), ('Cryotank', 'defrost_friend', None), ('New Vent', 'analyze', 'cancel_analysis'), ('Beacon', 'activate', 'cancel_activation'),
-           ('Portal', 'open_portal', 'cancel_activation'), ('Fossil', 'excavate_fossil', 'cancel_excavation'), ('Dig Site', 'excavate_site', 'cancel_excavation'), ('Heat Plant', 'start', None),
+           ('Portal', 'open_portal', 'cancel_activation'), ('Fossil', 'excavate_fossil', 'cancel_excavation'), ('Dig Site', 'excavate_site', 'cancel_excavation'), ('Heat Plant', 'start', 'cancel_start'),
            ('Tech Portal', 'unlock', 'cancel'), ('Rover Maker', 'restore_building', 'cancel'), ('Gravitas Locker', 'open', 'open'), ('Vacillator', 'recharge', 'cancel_recharge'), ('Dispenser', 'dispense_item', 'cancel_order'),
            ('Sealed Door', 'submit_bioscan', None)]
 

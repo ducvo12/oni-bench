@@ -11,9 +11,9 @@ public abstract class Marked:Workable {
     protected abstract Chore Errand{get;set;}
     public void Mark(bool on){Errand=on?Errand??new Chore():null;}
 }
-public sealed class Disinfectable:Marked {Chore chore;protected override Chore Errand{get{return chore;}set{chore=value;}}}
-public sealed class EmptyConduitWorkable:Marked {Chore chore;protected override Chore Errand{get{return chore;}set{chore=value;}}}
-public sealed class EmptySolidConduitWorkable:Marked {Chore chore;protected override Chore Errand{get{return chore;}set{chore=value;}}}
+public sealed class Disinfectable:Marked {void CancelDisinfection(){Mark(false);}Chore chore;protected override Chore Errand{get{return chore;}set{chore=value;}}}
+public sealed class EmptyConduitWorkable:Marked {void CancelEmptying(){Mark(false);}Chore chore;protected override Chore Errand{get{return chore;}set{chore=value;}}}
+public sealed class EmptySolidConduitWorkable:Marked {void CancelEmptying(){Mark(false);}Chore chore;protected override Chore Errand{get{return chore;}set{chore=value;}}}
 
 // ---- buttons that leave an errand, which are only here for that
 public struct ButtonMenuTextOverride {public LocString Text;public bool IsValid{get{return Text!=null;}}}

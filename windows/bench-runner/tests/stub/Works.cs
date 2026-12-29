@@ -27,7 +27,7 @@ public abstract class Ordered:Workable {
     protected void Offer(string make,string back,string tip){
         if(fails)throw new InvalidOperationException();
         if(!asked)Menued.Button(make,why??tip,()=>{if(back!="")asked=true;},free);
-        else if(back!=null)Menued.Button(back,"Take <b>back</b>\n the order",()=>asked=false);
+        else if(back!=null)Menued.Button(back,"Take <b>back</b>\n the order",()=>asked=false,free);
     }
 }
 public sealed class DropAllWorkable:Ordered {Chore _chore;protected override void Changed(bool before){_chore=asked?_chore??new Chore():null;}void OnRefreshUserMenu(object o){Offer("Empty Storage","Cancel Empty","Drop <link=\"X\">everything</link>\n that is stored");}}
@@ -42,9 +42,9 @@ public sealed class Toilet:Ordered {public Emptying smi=new Emptying();protected
 public sealed class Dumpable:Ordered {Chore chore;protected override void Changed(bool before){chore=asked?chore??new Chore():null;}void OnRefreshUserMenu(object o){Offer("Empty","Cancel Empty","Pour it out");}}
 public sealed class Compostable:Ordered {void OnRefreshUserMenu(object o){Offer("Compost","","Mark for compost");}}
 public sealed class Carvable:Ordered {Chore chore;protected override void Changed(bool before){chore=asked?chore??new Chore():null;}string buttonLabel="Carve";void OnRefreshUserMenu(object o){Offer("Carve","Cancel Carve","Carve it");}}
-public sealed class Capturable:Ordered {Chore chore;protected override void Changed(bool before){chore=asked?chore??new Chore():null;}void OnRefreshUserMenu(object o){Offer("Wrangle","Cancel Wrangle","Capture it");}}
+public sealed class Capturable:Ordered {public void MarkForCapture(bool on){asked=on;}Chore chore;protected override void Changed(bool before){chore=asked?chore??new Chore():null;}void OnRefreshUserMenu(object o){Offer("Wrangle","Cancel Wrangle","Capture it");}}
 // Mod.cs calls Targeted after every change
-public sealed class FactionAlignment:Ordered {public bool IsPlayerTargeted(){return asked;}protected override void Changed(bool before){BenchRun.Identity.Targeted(this,before);}void OnRefreshUserMenu(object o){Offer("Attack","Cancel Attack","Attack it");}}
+public sealed class FactionAlignment:Ordered {public void SetPlayerTargeted(bool on){asked=on;}public bool IsPlayerTargeted(){return asked;}protected override void Changed(bool before){BenchRun.Identity.Targeted(this,before);}void OnRefreshUserMenu(object o){Offer("Attack","Cancel Attack","Attack it");}}
 public static class HiveHarvestMonitor {public sealed class Instance {bool auto=true;public void OnRefreshUserMenu(){Menued.Button(auto?"Cancel Autoharvest":"Enable Autoharvest","",()=>auto=!auto);}}}
 
 // ---- side buttons
@@ -66,7 +66,7 @@ public static class TemporalTearOpener {public sealed class Instance:SideButton 
 public sealed class GeothermalController:KMonoBehaviour {
     public enum ProgressState {NOT_STARTED,FETCHING_STEEL,RECONNECTING_PIPES,NOTIFY_REPAIRED,REPAIRED,AT_CAPACITY,COMPLETE}
     public ProgressState State;
-    public sealed class StatesInstance:SideButton {public GeothermalController master;public bool starts;public override void OnSidescreenButtonPressed(){base.OnSidescreenButtonPressed();if(starts){master.State=ProgressState.FETCHING_STEEL;text="Cancel Start";}}}
+    public sealed class StatesInstance:SideButton {public GeothermalController master;public bool starts;public override void OnSidescreenButtonPressed(){base.OnSidescreenButtonPressed();if(starts){bool on=master.State==ProgressState.NOT_STARTED;master.State=on?ProgressState.FETCHING_STEEL:ProgressState.NOT_STARTED;text=on?"Cancel Start":"Start";}}}
 }
 
 // ---- side screens with buttons of their own

@@ -62,10 +62,11 @@ namespace BenchRun {
         public Func<object,object> Tells;                           // a location as it is written in an answer
         public Func<bool> Waits;                                    // does a duplicant still have to do it? Get is what was asked for
         public Func<object> Current;                                // while it waits: what holds until then
+        public System.Action Undo;                                  // while it waits: takes the request back as the player can, see CancelOrders.cs. Null if the game has no way to do that
         public Func<object> Token;                                  // what tells this request from an earlier one, see Identity.Request. Null if nobody has ordered it
         public GameObject Owner;                                    // where it waits
         public bool Unaided;                                        // without an errand, so it has no priority
-        public void Later(Func<bool> waits,Func<object> current,Func<object> token){Waits=waits;Current=current;Token=token;}
+        public void Later(Func<bool> waits,Func<object> current,Func<object> token,System.Action undo){Waits=waits;Current=current;Token=token;Undo=undo;}
         List<Option> options;
         List<Option> Choices{get{return options??(options=Options());}}
 

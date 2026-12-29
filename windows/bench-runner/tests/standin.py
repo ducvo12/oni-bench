@@ -146,6 +146,21 @@ def blueprint(plans, verb, kind, way, priority, materials, points):
     return dict(accepted=True, key=f'o{7000 + len(plans)}', materials=materials or ['Sandstone'], warnings=['Colony Lacks Skill'] if priority == '!' else [])
 
 
+def withdraw(digs, plans, verb, asked, *more):
+    """The digs and blueprints above, enough for the way of a call through the runner. test_cancel.py has the real rules."""
+    if verb == 'cancel_ids':
+        places = {f'o{7001 + n}': at for n, at in enumerate(plans) if at}
+        gone = dict(dig=set(), build={places[k] for k in asked.split(';') if k in places})
+        refused = [[k, 'object_unavailable'] for k in asked.split(';') if k not in places]
+    else:
+        left, bottom, right, top = map(int, more[:4])
+        gone = {a: {at for at in of if at and left <= at[0] <= right and bottom <= at[1] <= top and (more[4] == '-' or a in more[4].split(','))} for a, of in (('dig', digs), ('build', plans))}
+        refused = []
+    digs -= gone['dig']
+    plans[:] = [None if at in gone['build'] else at for at in plans]
+    return dict(cancelled={a: len(of) for a, of in gone.items() if of}, refused=refused, faults=[])
+
+
 def inspection(verb, asked, *more):
     """One table, enough for the way of a call through the runner. test_inspect.py has the real rules."""
     if verb == 'inspect_cell' and asked != '1':
@@ -237,6 +252,8 @@ def game():
                     put('dig' + op.suffix, json.dumps(area(g['digs'], y, *more[:3]) if x in worlds else {}))
                 elif verb in ('place', 'drag'):
                     put('place' + op.suffix, json.dumps(blueprint(blueprints, verb, y, *more) if x in worlds else {}))
+                elif verb in ('cancel_area', 'cancel_ids'):
+                    put('cancel' + op.suffix, json.dumps(withdraw(g['digs'], blueprints, verb, x, y, *more) if verb == 'cancel_ids' or x in worlds else {}))
                 elif verb in ('get_configure', 'configure'):
                     put('configure' + op.suffix, json.dumps(panel(verb, y)))
                 elif verb.startswith('inspect_'):

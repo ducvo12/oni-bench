@@ -186,7 +186,7 @@ $buttons='Butcherable Capturable CargoBay CargoBayCluster Carvable Compostable D
 $errands='CancellableMove Clearable Constructable CopyBuildingSettings Deconstructable Demolishable Diggable HarvestDesignatable Moppable Movable MoveToLocationMonitor/Instance Navigator SubstanceChunk SuitEquipper' -split ' '
 $odd=@(Compare-Object @($menus | ForEach-Object {$_.FullName} | Sort-Object) @($switches+$buttons+$errands | Sort-Object) | ForEach-Object {"$($_.SideIndicator)$($_.InputObject)"})
 Confirm-That (!$odd) "every menu button is in Controls.cs, in Actions.cs or known to be an order ($($switches.Count), $($buttons.Count) and $($errands.Count)) $odd"
-$source=(@('Controls','Actions','Errands') | ForEach-Object {[IO.File]::ReadAllText("$PSScriptRoot\$_.cs")}) -join ''
+$source=(@('Controls','Actions','Errands','CancelOrders') | ForEach-Object {[IO.File]::ReadAllText("$PSScriptRoot\$_.cs")}) -join ''
 $asked=@([regex]::Matches($source,'Menu<(\w+)>\((true)?\);') | ForEach-Object {$_.Groups[1].Value})
 $odd=@(Compare-Object @($asked+'HiveHarvestMonitor/Instance' | Sort-Object) @($buttons | Sort-Object) | ForEach-Object {"$($_.SideIndicator)$($_.InputObject)"})
 Confirm-That (!$odd) "Actions.cs asks these parts for their buttons $odd"
@@ -444,6 +444,54 @@ Test-Fact Capturable UpdateChore @('Capturable::markedForCapture','stfld Chore C
 Test-Fact Disinfectable MarkForDisinfect @('Disinfectable::isMarkedForDisinfect','stfld Chore Disinfectable::chore') @() 'one errand for every disinfect mark'
 Test-Fact EmptyConduitWorkable MarkForEmptying @('EmptyConduitWorkable::chore','EmptyConduitWorkable::CreateWorkChore') @() 'one errand for every pipe to empty'
 Test-Fact EmptySolidConduitWorkable MarkForEmptying @('EmptySolidConduitWorkable::chore','EmptySolidConduitWorkable::CreateWorkChore') @() 'and for every rail'
+# What the cancel of map-v1 relies on. The tool of the player sends one event to everything on a tile, and these listen to it. CancelOrders.cs calls the listener of the chosen order alone
+Test-Fact CancelTool OnDragTool @('ldc.i4 2127324410','FilteredDragTool::IsActiveLayer','EventExtensions::Trigger','ldc.i4.s 45') @('Grid::IsVisible') 'one event for everything on a tile'
+Test-Fact Cancellable OnCancel @('TracesExtesions::DeleteObject') @() 'a blueprint or a mop goes away'
+Test-Fact CancellableDig OnCancel @('Boxed`1<System.Boolean>::value','CancellableDig::OnAnimationDone','EasingAnimations::PlayAnimation') @() 'a dig too, after an animation or at once if the event says so'
+Test-Fact CancellableDig OnAnimationDone @('TracesExtesions::DeleteObject') @() 'in both ways'
+Test-Fact WorldContainer CancelChores @('ldc.i4 2127324410','BoxedBools::True','EventExtensions::Trigger') @() 'the game sends it so itself'
+Test-Fact Constructable OnCancel @('Constructable::ClearMaterialNeeds','Constructable::ClearPendingUproots') @() 'a blueprint gives its materials back and takes its own uproots with it'
+Test-Fact Constructable ClearPendingUproots @('Constructable::pendingUproots','Uprootable::ForceCancelUproot') @() 'which are in this list'
+Test-Fact Constructable OnCleanUp @('FetchList2::Cancel','Constructable::UnmarkArea','Diggable::GetDiggable') @() 'and its deliveries and digs'
+Test-Fact Constructable PlaceDiggables @('GameScenePartitioner::digDestroyedLayer','Constructable::_OnSolidChangedOrDigDestroyed','Constructable::IsReplacementTile') @() 'it hears when a dig goes away alone'
+Test-Fact 'Constructable/<>c__DisplayClass54_0' '<PlaceDiggables>b__0' @('Constructable::IsCellDigRequired','ldstr DigPlacer','HashSet`1<Uprootable>::Add') @() 'and orders it again'
+Test-Fact Deconstructable OnCancel @('Deconstructable::CancelDeconstruction') @() 'the listener of a deconstruction'
+Test-Fact Deconstructable CancelDeconstruction @('Chore::Cancel','stfld System.Boolean Deconstructable::isMarkedForDeconstruction','Reconstructable::CancelReconstructOrder') @('Deconstructable::OnCompleteWork','TracesExtesions::DeleteObject') 'also of one that is to be built again from something else'
+Test-Fact Clearable OnCancel @('ObjectLayerListItem::get_nextItem','Clearable::CancelClearing') @() 'the listener of a sweep takes back the whole pile'
+Test-Fact Clearable CancelClearing @('stfld System.Boolean Clearable::isMarkedForClear','GameTags::Garbage','GlobalChoreProvider::UnregisterClearable') @('ObjectLayerListItem') 'and this only one item'
+Test-Fact Harvestable ForceCancelHarvest @('Harvestable::OnCancel') @() 'the listener of a harvest'
+Test-Fact Harvestable OnCancel @('Chore::Cancel','HarvestDesignatable::SetHarvestWhenReady') @() 'which also turns the setting of the plant off'
+Test-Fact Uprootable ForceCancelUproot @('Uprootable::OnCancel') @() 'the listener of an uproot'
+Test-Fact Uprootable OnCancel @('Chore::Cancel','stfld System.Boolean Uprootable::isMarkedForUproot') @() 'takes it back'
+Test-Fact Capturable MarkForCapture @('stfld System.Boolean Capturable::markedForCapture','Capturable::UpdateChore') @() 'marks for a wrangle, or takes the mark away'
+Test-Fact Disinfectable CancelDisinfection @('Chore::Cancel','stfld System.Boolean Disinfectable::isMarkedForDisinfect') @() 'takes a disinfection back'
+Test-Fact EmptyConduitWorkable CancelEmptying @('Chore::Cancel','stfld Chore EmptyConduitWorkable::chore') @() 'and the emptying of a pipe'
+Test-Fact EmptySolidConduitWorkable CancelEmptying @('Chore::Cancel','stfld Chore EmptySolidConduitWorkable::chore') @() 'or a rail'
+# The controls take back what waits if they are set to what holds now, or pressed again
+Test-Fact Toggleable Toggle @('Toggleable::QueueToggle','Toggleable::CancelToggle') @() 'a switch that waits is taken back by the same button'
+Test-Fact Toggleable CancelToggle @('Chore::Cancel') @() 'with its errand'
+Test-Fact Door QueueStateChange @('Door::controlState','stfld Door/ControlState Door::requestedState','Chore::Cancel') @() 'the present state of a door'
+Test-Fact Valve ChangeFlow @('ldstr desiredFlow == currentFlow','Chore::Cancel') @() 'the present flow of a valve'
+Test-Fact SingleEntityReceptacle CancelActiveRequest @('ldstr User canceled','Chore::Cancel') @() 'a delivery'
+Test-Fact 'GeoTuner/Instance' AssignFutureGeyser @('ldstr Future Geyser was set to current Geyser','GeoTuner/Instance::AbortSwitchGeyserChore') @() 'the present geyser of a tuner'
+Test-Fact SuitLocker ConfigNoSuit @('SuitLocker/States::isWaitingForSuit') @() 'a suit'
+# A button takes the errand back if its text begins with Cancel, and the game has such a text for each of these
+foreach($label in 'UI/USERMENUACTIONS/EMPTYSTORAGE::NAME_OFF','UI/USERMENUACTIONS/DUMP::NAME_OFF','UI/USERMENUACTIONS/CANCELCARVE::NAME','UI/USERMENUACTIONS/OPENPOI::NAME_OFF','UI/USERMENUACTIONS/OPEN_TECHUNLOCKS::NAME_OFF','UI/USERMENUACTIONS/ACTIVATEBUILDING::ACTIVATE_CANCEL',
+    'UI/UISIDESCREENS/STUDYABLE_SIDE_SCREEN::PENDING_BUTTON','UI/UISIDESCREENS/PRINTERCEPTORSIDESCREEN::ACTIVATE_TOILET_BUTTON_CANCEL','CODEX/STORY_TRAITS/LONELYMINION/KNOCK_KNOCK::CANCELTEXT','CODEX/STORY_TRAITS/FOSSILHUNT/UISIDESCREENS::FOSSIL_BITS_CANCEL_EXCAVATION_BUTTON',
+    'CODEX/STORY_TRAITS/FOSSILHUNT/UISIDESCREENS::DIG_SITE_CANCEL_EXCAVATION_BUTTON','CODEX/STORY_TRAITS/MORB_ROVER_MAKER/UI_SIDESCREENS::CANCEL_REVEAL_BTN','COLONY_ACHIEVEMENTS/ACTIVATEGEOTHERMALPLANT/BUTTONS::CANCEL_REPAIR_CONTROLLER_TITLE'){
+    $t,$n=$label -split '::'
+    $il=@($game.GetType("STRINGS.$t").Methods | Where-Object {$_.Name -eq '.cctor'} | ForEach-Object {$_.Body.Instructions} | ForEach-Object {"$($_.OpCode) $($_.Operand)"})
+    $at=[Array]::FindIndex([string[]]$il,[Predicate[string]]{param($x) $x -match "^stsfld LocString .*::$n$"})
+    $text=if($at -gt 1){$il[$at-2]}else{''}
+    Confirm-That ($text -match '^ldstr cancel') "$n takes it back: $text"
+}
+Test-Fact Butcherable OnRefreshUserMenu @('ldstr Meatify','ldstr Cancel Meatify') @() 'and this one has it in the code'
+Test-Fact GravitasLocker/Instance OnSidescreenButtonPressed @('GravitasLocker/Instance') @() 'a Gravitas locker has one button for both'
+Test-Fact DispenserSideScreen '<Refresh>b__7_0' @('IDispenser::OnCancelDispense') @() 'and a dispenser its own'
+$takes=@($own.Types | Where-Object {$_.Namespace -eq 'BenchRun'} | ForEach-Object {$t=$_;Get-Code @($t) | Where-Object {$_ -match '^callv?i?r?t? ' -and $_ -notmatch 'BenchRun\.' -and $_ -match '::(CancelDeconstruction|CancelClearing|ForceCancel\w+|OnCancel|MarkForCapture|SetPlayerTargeted|CancelChores|CancelReconstructOrder)\(|EventExtensions::Trigger|Chore::Cancel'} | ForEach-Object {$t.Name+' '+($_ -replace '^\S+ \S+ |\(.*','')}} | Sort-Object -Unique) -join ', '
+Confirm-That ($takes -eq 'CancelOrders Capturable::MarkForCapture, CancelOrders Clearable::CancelClearing, CancelOrders Deconstructable::CancelDeconstruction, CancelOrders EventExtensions::Trigger, CancelOrders FactionAlignment::SetPlayerTargeted, CancelOrders Harvestable::ForceCancelHarvest, CancelOrders Uprootable::ForceCancelUproot, Controls Uprootable::ForceCancelUproot') "only cancel takes orders back, and configure the removal of a planted plant, and they only call what the game calls for that: $takes"
+$sent=@(Get-Code @($own.GetType('BenchRun.CancelOrders')) | Where-Object {$_ -match '^ldc\.i4 '} | Sort-Object -Unique) -join ' '
+Confirm-That ($sent -eq 'ldc.i4 2127324410') "and sends no other event: $sent"
 # Private fields that MapReader.cs reads to tell a reissued order from the old one, the notifications for StatusReader.cs, and the signal for NotifierWatch.cs
 foreach($f in 'NotificationScreen::notifications System.Collections.Generic.List`1<Notification>','Uprootable::chore Chore','Harvestable::chore Chore','Capturable::chore Chore','Disinfectable::chore Chore','EmptyConduitWorkable::chore Chore','EmptySolidConduitWorkable::chore Chore','LogicAlarm::wasOn System.Boolean'){
     $t,$n,$k=$f -split '::| '
