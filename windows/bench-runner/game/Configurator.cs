@@ -62,7 +62,10 @@ namespace BenchRun {
         public Func<object,object> Tells;                           // a location as it is written in an answer
         public Func<bool> Waits;                                    // does a duplicant still have to do it? Get is what was asked for
         public Func<object> Current;                                // while it waits: what holds until then
-        public void Later(Func<bool> waits,Func<object> current){Waits=waits;Current=current;}
+        public Func<object> Token;                                  // what tells this request from an earlier one, see Identity.Request. Null if nobody has ordered it
+        public GameObject Owner;                                    // where it waits
+        public bool Unaided;                                        // without an errand, so it has no priority
+        public void Later(Func<bool> waits,Func<object> current,Func<object> token){Waits=waits;Current=current;Token=token;}
         List<Option> options;
         List<Option> Choices{get{return options??(options=Options());}}
 
@@ -201,11 +204,17 @@ namespace BenchRun {
             using(var text=new JsonTextReader(new StringReader(Encoding.UTF8.GetString(Convert.FromBase64String(coded.Replace('-','+').Replace('_','/')+new string('=',(4-coded.Length%4)%4)))))
                 {DateParseHandling=DateParseHandling.None})request=JObject.Load(text);
             if(new[]{"settings","action","copy_from"}.Count(k=>request[k]!=null)!=1)throw new Refusal("invalid_request");
-            if(request["action"]!=null)return Act(Find(key),(string)request["action"]);
-            if(request["copy_from"]!=null)return Copy(Find(key),key,(string)request["copy_from"]);
+            var go=Find(key);
+            // Between these two looks a request that is done and a new one at the same control cannot be mixed up. See Identity.Request.
+            Controls.Pending(go,new List<string>());
+            try{
+                return request["action"]!=null?Act(go,(string)request["action"]):request["copy_from"]!=null?Copy(go,key,(string)request["copy_from"]):Change(go,request);
+            }finally{if(go)Controls.Pending(go,new List<string>());}
+        }
+        object Change(GameObject go,JObject request){
             var wanted=(JObject)request["settings"];
             var ids=((JObject)request["ids"]).Properties().ToDictionary(p=>p.Name,p=>(string)p.Value);
-            var c=new Controls(Find(key),wanted);
+            var c=new Controls(go,wanted);
             if(c.All.Count==0 && c.Faults.Count==0)throw new Refusal("not_configurable");
             if(!wanted.HasValues)throw new Refusal("empty_settings");
             var values=new Dictionary<Setting,object>();

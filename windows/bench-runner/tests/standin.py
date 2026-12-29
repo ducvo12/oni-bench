@@ -140,6 +140,8 @@ def game():
                     put('resources' + op.suffix, json.dumps(dict(rows=STOCK) if x in worlds else {}))
                 elif verb == 'get_buildable':
                     put('buildable' + op.suffix, json.dumps(menu(int(y)) if x in worlds else {}))
+                elif verb == 'get_orders':
+                    put('orders' + op.suffix, json.dumps(worlds[x].orders() if x in worlds else {}))
                 elif verb in ('get_configure', 'configure'):
                     put('configure' + op.suffix, json.dumps(panel(verb, y)))
                 elif verb.startswith('inspect_'):

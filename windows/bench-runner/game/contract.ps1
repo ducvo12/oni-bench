@@ -247,8 +247,8 @@ $setters=@($inside | Where-Object {$_ -match '^callv?i?r?t? ' -and $_ -notmatch 
 $foreign=@($setters | Where-Object {!$native.Contains($_)})
 Confirm-That ($setters.Count -gt 40 -and !$foreign) "the panels use the same $($setters.Count) setters $foreign"
 # Reading must stay reading
-$acts=@(Get-Code @($own.GetType('BenchRun.InspectReader'),$own.GetType('BenchRun.BuildReader')) | Where-Object {$_ -match '^callv?i?r?t? ' -and $_ -notmatch '(System\.|UnityEngine\.|BenchRun\.|Newtonsoft\.)\S*::' -and $_ -match '::(set_|Set|Apply|Request|Queue|Change|Assign|Unassign|Create(?!Tooltip)|Cancel|Toggle|Update|Select|Config|Clear|On|Trigger|Add|Remove|Drop|Consume|Extract)'})
-Confirm-That (!$acts) "inspection and the build catalog call nothing that changes the game $acts"
+$acts=@(Get-Code @('Identity','MapReader','InspectReader','OrderReader','BuildReader' | ForEach-Object {$own.GetType("BenchRun.$_")}) | Where-Object {$_ -match '^callv?i?r?t? ' -and $_ -notmatch '(System\.|UnityEngine\.|BenchRun\.|Newtonsoft\.)\S*::' -and $_ -match '::(set_|Set|Apply|Request|Queue|Change|Assign|Unassign|Create(?!Tooltip)|Cancel|Toggle|Update|Select|Config|Clear|On|Trigger|Add|Remove|Drop|Consume|Extract)'})
+Confirm-That (!$acts) "the map, inspection, orders and the build catalog call nothing that changes the game $acts"
 # Private members that Controls.cs and Actions.cs use by name
 $count=0
 $wrong=@(foreach($u in [regex]::Matches($source,'(Press|Peek)<([\w.]+)>\(\w[\w.]*,([^;]*?)\)')){
@@ -260,8 +260,31 @@ $wrong=@(foreach($u in [regex]::Matches($source,'(Press|Peek)<([\w.]+)>\(\w[\w.]
     }
 })
 Confirm-That ($count -gt 25 -and !$wrong) "$count private members exist once $wrong"
+# Who marks, asks and numbers. Identity.cs, Errands.cs and Mod.cs tell a reissued order from the old one by this, whatever happens between two readings
+$watched='Chore::(nextId|set_id)|GlobalChoreProvider::RegisterClearable|FactionAlignment::targeted|SuitLocker::ConfigRequestSuit|StorageTile/Instance::SetTargetItem|GeoTuner/Instance::AssignFutureGeyser|Artable::SetUserChosenTargetState'
+$uses=@(foreach($t in $types){foreach($f in $t.Methods){if($f.HasBody){foreach($i in $f.Body.Instructions){if($i.Operand -and "$($i.Operand)" -match $watched){[pscustomobject]@{By="$($t.FullName).$($f.Name)";What="$($i.OpCode) $($i.Operand)"}}}}}})
+function Test-Users-Of($pattern,$expected,$why){
+    $have=@($uses | Where-Object {$_.What -match $pattern} | ForEach-Object {$_.By} | Sort-Object -Unique)
+    Confirm-That ("$have" -eq "$(@($expected -split ' ' | Sort-Object))") "$why`: $have"
+}
+Test-Users-Of '^(stsfld|ldsfld) System.Int32 Chore::nextId' 'Chore.GetNextChoreID' 'only this counts the errands'
+Test-Users-Of 'Chore::set_id\(' 'StandardChoreBase..ctor' 'and an errand gets its number once'
+Test-Users-Of 'GlobalChoreProvider::RegisterClearable' 'Clearable.MarkForClear' 'every new sweep mark goes through one call'
+Test-Fact Clearable MarkForClear @('ldfld System.Boolean Clearable::isMarkedForClear','GlobalChoreProvider::RegisterClearable') @() 'which is made only for one that was not marked'
+Test-Users-Of '^stfld System.Boolean FactionAlignment::targeted' 'FactionAlignment.SetPlayerTargeted' 'only this marks for an attack, or takes the mark away'
+Test-Users-Of 'SuitLocker::ConfigRequestSuit' 'SuitLocker.UnequipFrom SuitLockerSideScreen.<SetTarget>b__11_0 SuitLockerSideScreen.<SetTarget>b__11_2' 'who asks for a suit'
+Test-Users-Of 'StorageTile/Instance::SetTargetItem' 'SingleItemSelectionSideScreen.ItemRowClicked StorageTile/Instance.OnCopySettings StorageTile/Instance.PostParamsInitialized' 'who asks for a stored item'
+Test-Users-Of 'GeoTuner/Instance::AssignFutureGeyser' 'GeoTuner/Instance.OnCopySettings GeoTuner/Instance.StartSM GeoTunerSideScreen/<>c__DisplayClass13_0.<SetRow>b__3' 'who asks for a geyser'
+Test-Users-Of 'Artable::SetUserChosenTargetState' 'ArtableSelectionSideScreen.<OnSpawn>b__12_0' 'who asks for a work of art'
+Confirm-That (@('GlobalChoreProvider.RegisterClearable','FactionAlignment.SetPlayerTargeted','SuitLocker.ConfigRequestSuit' | Where-Object {$t,$n=$_ -split '\.';@($game.GetType($t).Methods | Where-Object {$_.Name -eq $n}).Count -ne 1}).Count -eq 0) 'the methods that Mod.cs watches for marks exist once'
+Test-Fact Toggleable QueueToggle @('WorkChore`1<Toggleable>','Toggleable::targets','set_Item') @() 'every switch of a building has an errand of its own'
+Test-Fact AttackTool MarkForAttack @('FactionAlignment::SetPlayerTargeted') @() 'the attack tool'
+Test-Fact Capturable UpdateChore @('Capturable::markedForCapture','stfld Chore Capturable::chore','Chore::Cancel') @() 'one errand for every wrangle mark'
+Test-Fact Disinfectable MarkForDisinfect @('Disinfectable::isMarkedForDisinfect','stfld Chore Disinfectable::chore') @() 'one errand for every disinfect mark'
+Test-Fact EmptyConduitWorkable MarkForEmptying @('EmptyConduitWorkable::chore','EmptyConduitWorkable::CreateWorkChore') @() 'one errand for every pipe to empty'
+Test-Fact EmptySolidConduitWorkable MarkForEmptying @('EmptySolidConduitWorkable::chore','EmptySolidConduitWorkable::CreateWorkChore') @() 'and for every rail'
 # Private fields that MapReader.cs reads to tell a reissued order from the old one, the notifications for StatusReader.cs, and the signal for NotifierWatch.cs
-foreach($f in 'NotificationScreen::notifications System.Collections.Generic.List`1<Notification>','Uprootable::chore Chore','Harvestable::chore Chore','Clearable::clearHandle HandleVector`1/Handle<System.Int32>','LogicAlarm::wasOn System.Boolean'){
+foreach($f in 'NotificationScreen::notifications System.Collections.Generic.List`1<Notification>','Uprootable::chore Chore','Harvestable::chore Chore','Capturable::chore Chore','Disinfectable::chore Chore','EmptyConduitWorkable::chore Chore','EmptySolidConduitWorkable::chore Chore','LogicAlarm::wasOn System.Boolean'){
     $t,$n,$k=$f -split '::| '
     Confirm-That (@($game.GetType($t).Fields | Where-Object {$_.Name -eq $n -and !$_.IsPublic -and !$_.IsStatic -and "$($_.FieldType)" -eq $k}).Count -eq 1) "$t.$n is a private $k"
 }

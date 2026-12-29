@@ -36,7 +36,7 @@ namespace BenchRun {
         Dictionary<int,int> numbers;                                // the game's ID of a viewable world to ours
 
         public string Read(string[] q){
-            tables=new Dictionary<string,List<Row>>();places=new List<object[]>();faults=new List<string>();
+            tables=new Dictionary<string,List<Row>>();places=new List<object[]>();faults=new List<string>();maps.Faults.Clear();
             var viewable=worlds.All();
             numbers=viewable.ToDictionary(p=>p.Value.id,p=>p.Key);
             if(q[1]=="inspect_cell"){
@@ -44,6 +44,8 @@ namespace BenchRun {
                 if(!viewable.TryGetValue(Int32.Parse(q[2]),out world))return "{}";
                 Cells(world,q[3],q[4].Split(','));
             }else Keys(q[2].Split(','),viewable.Values,q[1]=="inspect_dupe");
+            // Errands that could not be read concern only a request for orders.
+            if(q[1]=="inspect_cell"?q[4].Split(',').Contains("orders"):q[2].Contains(":"))faults.AddRange(maps.Faults);
             return JsonConvert.SerializeObject(new{tables,places,faults});
         }
 
@@ -371,13 +373,18 @@ namespace BenchRun {
         }
 
         // ---- orders
-        static readonly string[] blocking={"Pending","Unreachable","RequiredSkill","RequiresSkill","Clear","Harvest","Uproot","Deconstruct","Dig","Mop"};
+        // Parts of the names of the statuses that an order shows at its target, and what every errand can show there.
+        static readonly Dictionary<string,string> showing=new Dictionary<string,string>{{"sweep","Clear"},{"harvest","Harvest"},{"uproot","Uproot"},{"deconstruct","Deconstruct"},
+            {"wrangle","OrderCapture"},{"attack","OrderAttack"},{"disinfect","MarkedForDisinfection"},{"empty_pipe","EmptyLiquidConduit EmptyGasConduit EmptySolidConduit"},
+            {"configure","PendingSwitchToggle PendingWork ValveRequest ChangeDoorControlState ChangeStorageTileTarget AwaitingSeedDelivery AwaitingEggDelivery NoAvailableSeed NoAvailableEgg"}};
+        static readonly string[] blocking={"Unreachable","RequiredSkill","RequiresSkill"};
         void Order(Found f){
             var go=f.Go;
             bool own=f.Action=="build" || f.Action=="dig" || f.Action=="mop";
             var row=new Row("id",Id(f),"action",f.Action,"target",f.Type,"world",numbers[f.World.id],"x",f.Rect[0],"y",f.Rect[1],"w",f.Rect[2],"h",f.Rect[3],"priority",f.Priority);
             // An order on a thing shares its panel, so only what concerns the errand is taken.
-            row["status"]=StatusReader.Status(go,own?(Func<StatusItemGroup.Entry,bool>)null:e=>blocking.Any(w=>e.item.Id.IndexOf(w,StringComparison.OrdinalIgnoreCase)>=0));
+            var words=own?null:showing[f.Action].Split(' ').Concat(blocking).ToArray();
+            row["status"]=StatusReader.Status(go,own?(Func<StatusItemGroup.Entry,bool>)null:e=>words.Any(w=>e.item.Id.IndexOf(w,StringComparison.OrdinalIgnoreCase)>=0));
             if(f.Action=="build")row["orientation"]=Turned(go);
             Try("progress",()=>{
                 Workable work=null;
@@ -388,6 +395,9 @@ namespace BenchRun {
                     case "deconstruct":work=go.GetComponent<Deconstructable>();break;
                     case "harvest":work=go.GetComponent<Harvestable>();break;
                     case "uproot":work=go.GetComponent<Uprootable>();break;
+                    case "wrangle":work=go.GetComponent<Capturable>();break;
+                    case "disinfect":work=go.GetComponent<Disinfectable>();break;
+                    case "empty_pipe":work=(Workable)go.GetComponent<EmptyConduitWorkable>()??go.GetComponent<EmptySolidConduitWorkable>();break;
                 }
                 if(!work)return;
                 float done=work.GetPercentComplete();                   // -1 before the work begins, and not a number for work without an end
@@ -396,7 +406,10 @@ namespace BenchRun {
             // The game checks these for the errand itself. What it knows about a whole building says nothing about its deconstruction.
             var reach=own || f.Action=="sweep"?go.GetSMI<ReachabilityMonitor.Instance>():null;
             if(reach!=null)row["reachable"]=reach.sm.isReachable.Get(reach);
+            if(f.Errand!=null)row["building_id"]=Option.Mark+MapReader.Key(go);
             Put("orders",row);
+            if(f.Errand!=null)foreach(var s in f.Errand.Settings)
+                Try("requested_changes",()=>Put("requested_changes",new Row("order_id",Id(f),"setting",s.Name,"requested",(s.Now??s.Get)(),"current",s.Current(),"unit",s.Unit)));
             if(f.Action=="build")Try("materials",()=>{
                 var plan=go.GetComponent<Constructable>();
                 var box=go.GetComponent<Storage>();

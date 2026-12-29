@@ -117,6 +117,16 @@ class World:
             objects.append(out)
         return dict(cells=cells, elements={e: ELEMENTS[e] for e in sorted(used)}, objects=objects)
 
+    def orders(self):
+        """Like game/OrderReader.cs: every revealed order of the world, whatever is in view"""
+        rows = []
+        for o in self.objects:
+            shown = [c for c in o['cells'] if c in self.inside and c not in self.fog]
+            if o['kind'] == 'order' and shown:
+                x, y = min(shown, key=lambda c: (-c[1], c[0]))
+                rows.append([o['key'], o['action'], o['type'], *box(shown if o['utility'] else o['cells']), o['priority'], x, y])
+        return dict(orders=rows, faults=[])
+
 
 class Colony:
     """worlds: the viewable ones by number, as in Session.worlds of test_map.py. names: {number: (name, type, kcal)}"""

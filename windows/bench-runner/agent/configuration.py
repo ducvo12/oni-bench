@@ -139,7 +139,7 @@ def call(name, wanted, known):
         if len(more) > LONGEST:
             raise Refused('The request is too long for one call.')
     line = f'{name}|{keys[wanted["id"]]}|{more}'
-    assert re.fullmatch(r'(get_configure|configure)\|o-?[0-9]+(:[a-z0-9:]*)?\|[A-Za-z0-9_-]+', line)
+    assert re.fullmatch(r'(get_configure|configure)\|o-?[0-9]+(g[0-9]+)?(:[a-z0-9:]*)?\|[A-Za-z0-9_-]+', line)
     return line
 
 

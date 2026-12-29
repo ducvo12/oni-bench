@@ -54,6 +54,12 @@ try:
 except ToolError as error:
     return [kinds, short, error.error]
 """
+ORDERS = """rows = get_orders(actions=['build'])['orders']['rows']
+try:
+    get_orders(world=3)
+except ToolError as error:
+    return [len(rows), rows[0][2], error.error]
+"""
 MOVES = dict(
     trial=[[SEARCH, call('get_sandstone')], [call('dig', x=103, y=206), call('wait', seconds=30)], [call('build_cot', x=108, y=206)], [call('build_cot', x=108, y=206)],
            [call('wait', seconds=299)], [call('wait', seconds=60)], [call('get_cots')], [call('submit')], [call('dig', x=101, y=206)]],
@@ -72,6 +78,8 @@ MOVES = dict(
                [call('get_resources', resources=['Steel'])], [call('run_script', code=STOCK)], [call('submit')]],
     buildable=[[call('get_buildable')], [call('get_buildable', categories=['oxygen'], buildings=['Tile3', 'größe'], world=2, material_details=True)], [call('get_buildable', world=3)],
                [call('get_buildable', buildings=['SteelDoor'], details=True)], [call('get_buildable', include_locked=True)], [call('run_script', code=BUILD)], [call('submit')]],
+    orders=[[call('get_orders', actions=['build'], targets=['cot'])], [call('get_orders', priorities=[7, '!'])], [call('get_orders', world=2)], [call('get_orders', world=3)],
+            [call('get_map', overlays=['orders'])], [call('run_script', code=ORDERS)], [call('submit')]],
     configure=[[call('get_map', overlays=['structures'])], [call('get_configure', id=1)], [call('configure', id=1, settings=dict(sweep_only=True, name='Größe "|" €'))],
                [call('configure', id=1, settings=dict(capacity_kg=20001))], [call('configure', id=9999, settings=dict(sweep_only=True))],
                [call('configure', id=1, action='empty_storage')], [call('configure', id=1, copy_from=1)], [call('configure', id=1, action='empty_storage', copy_from=1)], [call('submit')]],

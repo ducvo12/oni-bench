@@ -35,7 +35,7 @@ The 50% usage-window guard, the subscription check and the approvals cannot be c
 
 ## The profile `map-v1`
 
-The six tools of `baseline-v1`, unchanged, and `get_map`, `get_status`, `get_reports`, `get_resources`, `get_buildable`, `get_configure`, `configure`, `inspect_cell`, `inspect_id`, `inspect_dupe`, `run_script` and five tools for files as designed in [`research/mcp-design.md`](../../research/mcp-design.md). Choose it with `--set profile=map-v1`. The default stays
+The six tools of `baseline-v1`, unchanged, and `get_map`, `get_status`, `get_reports`, `get_resources`, `get_buildable`, `get_orders`, `get_configure`, `configure`, `inspect_cell`, `inspect_id`, `inspect_dupe`, `run_script` and five tools for files as designed in [`research/mcp-design.md`](../../research/mcp-design.md). Choose it with `--set profile=map-v1`. The default stays
 `baseline-v1`. **It has only been tested offline. Its first live run should be watched, and compared with the screen.**
 
 - `game/MapReader.cs` reads one rectangle inside ONI, only cells and objects the player can see. `game/StatusReader.cs` reads the sections of
@@ -43,14 +43,15 @@ The six tools of `baseline-v1`, unchanged, and `get_map`, `get_status`, `get_rep
   and `game/ResourceReader.cs` the Resources panel. `game/BuildReader.cs` reads the construction menu.
   `game/Controls.cs` lists the settings of one object with the setters of its panels, `game/Actions.cs` its buttons that do something once, and `game/Configurator.cs` checks and
   applies a request. `game/NotifierWatch.cs` notes when an Automated Notifier triggers.
-  `game/InspectReader.cs` reads the records of the three inspection tools. It finds objects with the code of the map, so both see the same things.
+  `game/InspectReader.cs` reads the records of the three inspection tools and `game/OrderReader.cs` the orders of a world. Both find objects with the code of the map, so all see the same things.
+  `game/Errands.cs` tells which settings still wait as an order, and `game/Identity.cs` gives every object and order the key behind its ID.
 - `agent/map_boards.py` validates requests, keeps the short IDs and draws the 41 boards. `agent/colony_status.py` does the same for `get_status`,
-  `agent/daily_reports.py` for `get_reports`, `agent/resources.py` for `get_resources`, `agent/buildable.py` for `get_buildable`, `agent/configuration.py` for the two configuration tools and `agent/inspection.py` for the three inspection tools. `agent/map_server.py` is the server.
+  `agent/daily_reports.py` for `get_reports`, `agent/resources.py` for `get_resources`, `agent/buildable.py` for `get_buildable`, `agent/orders.py` for `get_orders`, `agent/configuration.py` for the two configuration tools and `agent/inspection.py` for the three inspection tools. `agent/map_server.py` is the server.
   `agent/notifiers.py` is for `advance` and not connected yet, see below.
 - `world` picks a planetoid or a rocket interior by its number: 1 is home, others are numbered when they can first be viewed. `get_status` lists them. `Worlds` in
   `MapReader.cs` keeps the numbers for a run, for both tools.
 - The current world, a viewport per world, the IDs and the information alerts given so far are in `map.state` in the session folder. Every raw reading stays there as
-  `map.<n>`, `colony.<n>`, `reports.<n>`, `resources.<n>`, `buildable.<n>`, `configure.<n>` or `inspect.<n>`. `get_reports`, `get_resources` and `get_buildable` change none of the rest. Configuration and inspection only add IDs for the objects that they name.
+  `map.<n>`, `colony.<n>`, `reports.<n>`, `resources.<n>`, `buildable.<n>`, `orders.<n>`, `configure.<n>` or `inspect.<n>`. `get_reports`, `get_resources` and `get_buildable` change none of the rest. `get_orders`, configuration and inspection only add IDs for what they name.
   `alarms` has every trigger of an Automated Notifier.
 - `get_status` gives numbers with the digits the game shows. `contract.ps1` checks the formats in the installed game. Three things to know:
   - The game shows no overall research percentage, only the bar on the research button. `progress_pct` is that bar.
@@ -82,7 +83,27 @@ The six tools of `baseline-v1`, unchanged, and `get_map`, `get_status`, `get_rep
   - w, h and the ports are for the way a building is first placed. Three start turned: the memory toggle, the ribbon reader and the radbolt joint plate. Their first orientation says so.
   - `details` has the texts of the info panel in the units that the player has set in the game. The columns of `buildings` and `material_details` always have the units in their names or in the description of the tool.
   - Each call reads the whole menu, with details also the texts of every entry. How long that takes in a real colony has not been measured.
-- `configure` is the only one of the ten readings and settings tools that changes the game. `get_configure` lists what it accepts for one object. To know:
+- `get_orders` lists every visible order of a world, wherever the view of the map is. To know:
+  - What a filter leaves out, and what is behind the fog, takes no ID.
+  - An order in the table can be automatic: a plant that is set to be harvested when ripe has one as soon as it is ripe, as on the map.
+  - `configure` is a setting that waits. Settings that share one errand of the game share one order. Two need no duplicant and have `priority` null: a switch that changes by itself as soon as time runs, and the call for a rocket
+    crew. A door that automation is switching is in `pending_configuration` but is no order, because nobody asked for it.
+  - `inspect_id` of such an order has the ID of the building in `building_id`, and what was asked for in the table `requested_changes`.
+  - Not on the boards of `get_map`, because the design has no symbols for them: wrangle, attack, disinfect, empty_pipe and configure. `inspect_cell` has them.
+  - Not listed: a single repair, for which the game has no order. Moving an item to another place, dismantling a ruin that is not a building, and errands of one-time actions such as `empty_storage`, which are not in the
+    design. Work without an order, such as deliveries.
+  - `"incomplete":true` when a control could not be read, so that a `configure` order may be missing.
+- **IDs** are one sequence of whole numbers for a run: objects and orders, every world and every tool. A number is given once and never again, also after the server starts anew. The agent side keeps them in `map.state` by a key from
+  `game/Identity.cs`. To know:
+  - The game's own numbers can come back: Unity may give the number of a destroyed object to a new one, and a sweep gets a handle that was used before. `Identity.cs` notices a second object with the same number, and takes the unique
+    number of the errand for an order. A sweep, an attack and the request for a suit have none, so `Mod.cs` counts them where the game marks them, also between two readings. This is only so with the readings of `map-v1`.
+  - An order has its own ID, apart from its target and from other orders on it. A blueprint is the order: the finished building is a new object. An order that is given again after a cancel is a new one. A valve that is asked for another
+    flow keeps its errand, so also its ID. A door gets a new errand and a new ID.
+    The same holds if the game itself ever replaces an errand: a new ID, never a shared one.
+  - An ID that stands for nothing any more is `object_unavailable` in `inspect_id`, also if something new is in the same place.
+  - A critter that grows up is a new object for the game, so it gets a new ID. The design still has to say whether it should keep the old one.
+  - A run is one process of the game. Nothing here carries over to a second one.
+- `configure` is the only one of the eleven readings and settings tools that changes the game. `get_configure` lists what it accepts for one object. To know:
   - It covers the side screens of buildings and the menu buttons that switch something: storage, filters, sensors and other automation, doors and access, owners, recipes, planting,
     suits, rockets, looks. `contract.ps1` compares `Controls.cs` and `Actions.cs` with the installed game: every side screen and menu button is either covered or in its list of the others, every
     setter is one that those panels call, and the 20 fields without a setter are the ones that the panels write.
@@ -145,7 +166,7 @@ a run records the hash of every file it uses. Build again after a change there. 
 
 ## What needs game-side support first
 
-- **Any new game action.** The controller handles `get_sandstone`, `get_cots`, `dig`, `build_cot`, `wait`, `submit` (`run-calls/1`), and `get_map`, `get_status`, `get_reports`, `get_resources`, `get_buildable`, `get_configure`, `configure`, `inspect_cell`, `inspect_id` and `inspect_dupe` for profiles with `run-calls/1+map+status+reports+resources+buildable+configure+inspect`. A profile can rename, combine
+- **Any new game action.** The controller handles `get_sandstone`, `get_cots`, `dig`, `build_cot`, `wait`, `submit` (`run-calls/1`), and `get_map`, `get_status`, `get_reports`, `get_resources`, `get_buildable`, `get_orders`, `get_configure`, `configure`, `inspect_cell`, `inspect_id` and `inspect_dupe` for profiles with `run-calls/1+map+status+reports+resources+buildable+configure+inspect+orders`. A profile can rename, combine
   or leave out these. Anything else needs code in `Host.cs` and `Controller.cs`, a rebuild and a live check. Such a profile is refused until then.
 - Speeds above 3x, another warm-up, map area or build material. One wait is at most 300 game seconds in `baseline-v1` and 600 in the bridge.
 - A new save has only been tried with mock files. The map is drawn around the Printing Pod with one fixed window size. Rehearse a new save first.
@@ -163,5 +184,5 @@ a run records the hash of every file it uses. Build again after a change there. 
 - Afterwards the session folder holds `config.json`, `prompt.txt`, `calls.log` (every call, clock, reason), `final.state`, `codex/summary.json`,
   `codex/events.jsonl` and `Bench-<id>.sav`. Create `STOP` here to stop. `BenchRunner.exe cleanup <session>` removes the helper if ONI had to be closed by hand.
 
-Offline: `game\build.ps1`, then `python -B -m unittest test_run test_config test_map test_status test_reports test_resources test_buildable test_reader test_configure test_actions test_inspect test_scripting` in `tests` (about 7 minutes). They use a stand-in
+Offline: `game\build.ps1`, then `python -B -m unittest test_run test_config test_map test_status test_reports test_resources test_buildable test_reader test_configure test_actions test_inspect test_scripting test_orders` in `tests` (about 12 minutes). They use a stand-in
 game, a stand-in Codex (`tests/fakecodex.py`) and a mock save. `..\SETUP.md` says how to repeat them with the real Codex program.

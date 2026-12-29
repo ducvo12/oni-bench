@@ -20,8 +20,10 @@ public static class Menued {
     }
 }
 // Offers one order, and while that is open, to take it back. "": the button never changes. null: it is just gone.
-public abstract class Ordered:KMonoBehaviour {
-    public bool asked,free=true,fails;public string why;
+public abstract class Ordered:Workable {
+    bool now;public bool free=true,fails;public string why;
+    public bool asked{get{return now;}set{bool before=now;now=value;Changed(before);}}
+    protected virtual void Changed(bool before){}
     protected void Offer(string make,string back,string tip){
         if(fails)throw new InvalidOperationException();
         if(!asked)Menued.Button(make,why??tip,()=>{if(back!="")asked=true;},free);
@@ -36,8 +38,9 @@ public sealed class Toilet:Ordered {void OnRefreshUserMenu(object o){Offer("Clea
 public sealed class Dumpable:Ordered {void OnRefreshUserMenu(object o){Offer("Empty","Cancel Empty","Pour it out");}}
 public sealed class Compostable:Ordered {void OnRefreshUserMenu(object o){Offer("Compost","","Mark for compost");}}
 public sealed class Carvable:Ordered {void OnRefreshUserMenu(object o){Offer("Carve","Cancel Carve","Carve it");}}
-public sealed class Capturable:Ordered {void OnRefreshUserMenu(object o){Offer("Wrangle","Cancel Wrangle","Capture it");}}
-public sealed class FactionAlignment:Ordered {void OnRefreshUserMenu(object o){Offer("Attack","Cancel Attack","Attack it");}}
+public sealed class Capturable:Ordered {Chore chore;protected override void Changed(bool before){chore=asked?chore??new Chore():null;}void OnRefreshUserMenu(object o){Offer("Wrangle","Cancel Wrangle","Capture it");}}
+// Mod.cs calls Targeted after every change
+public sealed class FactionAlignment:Ordered {public bool IsPlayerTargeted(){return asked;}protected override void Changed(bool before){BenchRun.Identity.Targeted(this,before);}void OnRefreshUserMenu(object o){Offer("Attack","Cancel Attack","Attack it");}}
 public static class HiveHarvestMonitor {public sealed class Instance {bool auto=true;public void OnRefreshUserMenu(){Menued.Button(auto?"Cancel Autoharvest":"Enable Autoharvest","",()=>auto=!auto);}}}
 
 // ---- side buttons
@@ -377,8 +380,8 @@ public static partial class Program {
             case "deployed":((Load)craft.modules[2].it.gameObject.machines[0]).ModuleDeployed=true;break;
             case "painted":Of("Canvas").GetComponent<Artable>().Finish();break;
             case "base":DlcManager.dlc=false;break;
-            case "turned":foreach(var v in UnityEngine.Object.World.SelectMany(g=>g.parts.OfType<Valve>()).Where(v=>v.QueuedMaxFlow>=0)){v.GetComponent<ValveBase>().CurrentFlow=v.DesiredFlow=v.QueuedMaxFlow;v.QueuedMaxFlow=-1;}break;
-            case "opened":var door=Of("Door").GetComponent<Door>();door.CurrentState=door.RequestedState;break;
+            case "turned":foreach(var v in UnityEngine.Object.World.SelectMany(g=>g.parts.OfType<Valve>()).Where(v=>v.QueuedMaxFlow>=0))v.Turn();break;
+            case "opened":Of("Door").GetComponent<Door>().Finish();break;
             default:throw new ArgumentException(p[1]);
         }
         return true;

@@ -148,10 +148,15 @@ public sealed class LogicAlarm:KMonoBehaviour {
 public interface IPlayerControlledToggle {bool ToggleRequested{get;set;}bool ToggledOn();}
 public sealed class OperationalControlledSwitch:KMonoBehaviour {public bool wired;public bool IsLogicWired(){return wired;}}
 public sealed class LogicSwitch:KMonoBehaviour,IPlayerControlledToggle {bool asked;public bool ToggleRequested{get{return asked;}set{asked=value;Did.It("toggle "+value);}}public bool ToggledOn(){return false;}}
-public sealed class Toggleable:KMonoBehaviour {public readonly HashSet<int> queued=new HashSet<int>();public bool IsToggleQueued(int i){return queued.Contains(i);}public void Flip(int i){if(!queued.Remove(i))queued.Add(i);}}
+public interface IToggleHandler {}
+public class Toggleable:KMonoBehaviour {
+    readonly List<KeyValuePair<IToggleHandler,Chore>> targets=Enumerable.Range(0,8).Select(i=>new KeyValuePair<IToggleHandler,Chore>()).ToList();
+    public bool IsToggleQueued(int i){return targets[i].Value!=null;}public void Flip(int i){targets[i]=new KeyValuePair<IToggleHandler,Chore>(null,IsToggleQueued(i)?null:new Chore());}
+}
 public sealed class Switch:KMonoBehaviour {
-    public bool manuallyControlled=true,IsSwitchedOn;Toggleable openSwitch;int openToggleIndex=0;
-    void OnMinionToggle(){openSwitch=openSwitch??GetComponent<Toggleable>();openSwitch.Flip(openToggleIndex);}
+    public bool manuallyControlled=true,IsSwitchedOn;readonly Toggleable openSwitch;readonly int openToggleIndex=1;
+    public Switch(Toggleable switches){openSwitch=switches;}
+    void OnMinionToggle(){openSwitch.Flip(openToggleIndex);}
 }
 
 // ---- sliders, flows, radbolts
@@ -166,8 +171,9 @@ public interface ITurboModeControl {bool IsTurboModeAvailable{get;}bool IsTurboM
 // The flow of now, until a duplicant has turned the valve
 public sealed class ValveBase:KMonoBehaviour {public float CurrentFlow=10;}
 public sealed class Valve:KMonoBehaviour {
-    public float MaxFlow=10,DesiredFlow=10,QueuedMaxFlow=-1;public bool instant;
-    public void ChangeFlow(float v){Did.It("flow "+v);if(instant || v==DesiredFlow){DesiredFlow=v;QueuedMaxFlow=-1;}else QueuedMaxFlow=v;}
+    public float MaxFlow=10,DesiredFlow=10,QueuedMaxFlow=-1;public bool instant;Chore chore;
+    public void ChangeFlow(float v){Did.It("flow "+v);if(instant || v==DesiredFlow){DesiredFlow=v;QueuedMaxFlow=-1;chore=null;}else{QueuedMaxFlow=v;chore=chore??new Chore();}}
+    public void Turn(){GetComponent<ValveBase>().CurrentFlow=DesiredFlow=QueuedMaxFlow;QueuedMaxFlow=-1;chore=null;}
 }
 public sealed class LimitValve:KMonoBehaviour {public void ResetAmount(){Did.It("amount reset");}public bool displayUnitsInsteadOfMass;public float maxLimitKg=500,Limit;}
 public enum EightDirection {Up,UpLeft,Left,DownLeft,Down,DownRight,Right,UpRight}
@@ -180,9 +186,10 @@ public sealed class RailGun:KMonoBehaviour {public float MinLaunchMass=2,MaxLaun
 // ---- doors, access, owners, suits
 public sealed partial class Door {
     public enum ControlState {Auto,Opened,Locked}
-    public bool isSealed,allowAutoControl=true;public ControlState CurrentState,RequestedState;
+    public bool isSealed,allowAutoControl=true;public ControlState CurrentState,RequestedState;Chore changeStateChore;
+    public void Finish(){CurrentState=RequestedState;changeStateChore=null;}public void Automate(ControlState s){RequestedState=s;changeStateChore=null;}
     public void OrderUnseal(){Did.It("unseal");}
-    public void QueueStateChange(ControlState s){RequestedState=RequestedState!=s?s:CurrentState;Did.It("door "+RequestedState);}
+    public void QueueStateChange(ControlState s){RequestedState=RequestedState!=s?s:CurrentState;changeStateChore=RequestedState==CurrentState?null:new Chore();Did.It("door "+RequestedState);}
 }
 public sealed partial class Rotatable:KMonoBehaviour {public Orientation to;public Orientation GetOrientation(){return to;}public Orientation Rotate(){to=(Orientation)(((int)to+1)%4);Did.It("rotate "+to);return to;}}
 public interface IAssignableIdentity {string GetProperName();}
@@ -219,7 +226,7 @@ public sealed class SuitLocker:KMonoBehaviour {
     public States smi=new States();public KPrefabID stored;
     public KPrefabID GetStoredOutfit(){return stored;}
     public void DropSuit(){stored=null;Did.It("drop suit");}
-    public void ConfigRequestSuit(){smi.sm.isWaitingForSuit.now=true;Did.It("suit wanted");}
+    public void ConfigRequestSuit(){bool before=BenchRun.Identity.Awaits(this);smi.sm.isWaitingForSuit.now=true;BenchRun.Identity.Awaited(this,before);Did.It("suit wanted");}
     public void ConfigNoSuit(){smi.sm.isWaitingForSuit.now=false;Did.It("no suit");}
 }
 public sealed class SuitMarker:KMonoBehaviour {bool OnlyTraverseIfUnequipAvailable=false;void OnEnableTraverseIfUnequipAvailable(){OnlyTraverseIfUnequipAvailable=true;}void OnDisableTraverseIfUnequipAvailable(){OnlyTraverseIfUnequipAvailable=false;}}
@@ -243,7 +250,7 @@ public static class SpiceGrinder {public sealed class StatesInstance {public boo
 public static class FishFeeder {public sealed class Instance {public bool ForbidMutantSeeds;}}
 public interface IConfigurableConsumerOption {Tag GetID();string GetName();}
 public interface IConfigurableConsumer {IConfigurableConsumerOption[] GetSettingOptions();IConfigurableConsumerOption GetSelectedOption();void SetSelectedOption(IConfigurableConsumerOption o);}
-public sealed class FetchChore {}
+public sealed class FetchChore:Chore {}
 public class SingleEntityReceptacle:KMonoBehaviour {
     public enum ReceptacleDirection {Top,Side,Bottom}
     public bool enabled=true,autoReplaceEntity;public Rotatable rotatable;public ReceptacleDirection Direction;public GameObject Occupant;public FetchChore GetActiveRequest;
@@ -295,7 +302,11 @@ public static class ClusterTelescope {public sealed class Instance:ICheckboxCont
 
 // ---- menu, looks
 public sealed class BuildingEnabledButton:KMonoBehaviour {public bool IsEnabled=true;int ToggleIdx=7;void OnMenuToggle(){GetComponent<Toggleable>().Flip(ToggleIdx);Did.It("enable switch");}}
-public sealed class ConnectionManager:KMonoBehaviour {public bool showButton,IsConnected,WaitingForToggle;void OnMenuToggle(){}}
+public sealed class ToggleGeothermalVentConnection:Toggleable {}
+public sealed class ConnectionManager:KMonoBehaviour {
+    public bool showButton=true,IsConnected;ToggleGeothermalVentConnection toggleable;int toggleIdx=2;public bool WaitingForToggle{get{return toggleable && toggleable.IsToggleQueued(toggleIdx);}}
+    void OnMenuToggle(){toggleable=GetComponent<ToggleGeothermalVentConnection>();toggleable.Flip(toggleIdx);}
+}
 public sealed class AutoDisinfectable:KMonoBehaviour {bool enableAutoDisinfect=true;void EnableAutoDisinfect(){enableAutoDisinfect=true;}void DisableAutoDisinfect(){enableAutoDisinfect=false;Did.It("no disinfecting");}}
 public sealed class Repairable:KMonoBehaviour {
     public sealed class Machine {public object forbidden=new object();}
@@ -408,13 +419,14 @@ public static partial class Program {
         }
     }
     static GameObject Planted(){var g=new GameObject{prefab=true};g.Add(new KSelectable{shown="Mealwood"});g.Add(new Uprootable());return g;}
+    static void Destroy(GameObject g){UnityEngine.Object.World.Remove(g);g.destroyed=true;foreach(var c in g.parts)c.destroyed=true;}
     static BenchRun.Configurator settings;
     // panels builds them, keys gives their keys by name, did what was called since the last time. get_configure|... and configure|... are calls
     static bool Configured(BenchRun.Worlds worlds,string q){
         if(q=="panels"){Panels();settings=new BenchRun.Configurator(worlds);return true;}
-        if(q=="keys")Console.WriteLine(JsonConvert.SerializeObject(UnityEngine.Object.World.GroupBy(g=>g.GetComponent<KSelectable>().shown).Where(g=>g.Key!="").ToDictionary(g=>g.Key,g=>"o"+g.First().GetInstanceID())));
+        if(q=="keys")Console.WriteLine(JsonConvert.SerializeObject(UnityEngine.Object.World.GroupBy(g=>g.GetComponent<KSelectable>().shown).Where(g=>g.Key!="").ToDictionary(g=>g.Key,g=>BenchRun.MapReader.Key(g.First()))));
         else if(q=="did"){Console.WriteLine(JsonConvert.SerializeObject(Did.All));Did.All.Clear();}
-        else if(q.StartsWith("gone=")){UnityEngine.Object.World.RemoveAll(g=>g.GetComponent<KSelectable>().shown==q.Substring(5));return true;}
+        else if(q.StartsWith("gone=")){foreach(var g in UnityEngine.Object.World.Where(g=>g.GetComponent<KSelectable>().shown==q.Substring(5)).ToArray())Destroy(g);return true;}
         else if(q.StartsWith("get_configure|") || q.StartsWith("configure|")){
             Watch.On=true;
             string text=settings.Read(("s|"+q).Split('|'));

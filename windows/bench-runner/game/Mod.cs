@@ -26,15 +26,23 @@ namespace BenchRun {
         }
         static void AfterFrame(){if(host!=null)host.Frame();}
 
-        // Only for runs whose agent can set the options of an Automated Notifier.
+        // Only for runs with the readings of map-v1. The first two are for the options of an Automated Notifier, the others for Identity.cs.
         static NotifierWatch notifiers;
         static void Watch(Harmony harmony,NotifierWatch watch){
             notifiers=watch;
             harmony.Patch(AccessTools.Method(typeof(LogicAlarm),"OnLogicValueChanged"),new HarmonyMethod(typeof(RunMod),"BeforeSignal"),null,null,new HarmonyMethod(typeof(RunMod),"AfterSignal"));
             harmony.Patch(AccessTools.Method(typeof(GameUtil),"FocusCameraOnWorld"),new HarmonyMethod(typeof(RunMod),"BeforeCamera"));
+            harmony.Patch(AccessTools.Method(typeof(GlobalChoreProvider),"RegisterClearable"),null,new HarmonyMethod(typeof(RunMod),"AfterSweep"));
+            harmony.Patch(AccessTools.Method(typeof(FactionAlignment),"SetPlayerTargeted"),new HarmonyMethod(typeof(RunMod),"BeforeTarget"),new HarmonyMethod(typeof(RunMod),"AfterTarget"));
+            harmony.Patch(AccessTools.Method(typeof(SuitLocker),"ConfigRequestSuit"),new HarmonyMethod(typeof(RunMod),"BeforeSuit"),new HarmonyMethod(typeof(RunMod),"AfterSuit"));
         }
         static void BeforeSignal(LogicAlarm __instance,out bool __state){__state=notifiers.Before(__instance);}
         static void AfterSignal(LogicAlarm __instance,bool __state){notifiers.After(__instance,__state);}      // also after an exception
         static bool BeforeCamera(){return !notifiers.Inside;}
+        static void AfterSweep(Clearable __0){Identity.Swept(__0);}
+        static void BeforeTarget(FactionAlignment __instance,out bool __state){__state=__instance.IsPlayerTargeted();}
+        static void AfterTarget(FactionAlignment __instance,bool __state){Identity.Targeted(__instance,__state);}
+        static void BeforeSuit(SuitLocker __instance,out bool __state){__state=Identity.Awaits(__instance);}
+        static void AfterSuit(SuitLocker __instance,bool __state){Identity.Awaited(__instance,__state);}
     }
 }
