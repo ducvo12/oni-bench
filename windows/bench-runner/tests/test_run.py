@@ -41,6 +41,12 @@ with open('notes/seen.py', 'w') as f:
     f.write('FOUND = %r' % list(found))
 return {'tables': list(found), 'applied': done['applied']}
 '''
+STOCK = '''total = [r for r in get_resources(categories=['Agriculture'])['resources']['rows'] if r[1] is None]
+try:
+    get_resources(resources=['Steel'])
+except ToolError as error:
+    return [*total, error.error]
+'''
 MOVES = dict(
     trial=[[SEARCH, call('get_sandstone')], [call('dig', x=103, y=206), call('wait', seconds=30)], [call('build_cot', x=108, y=206)], [call('build_cot', x=108, y=206)],
            [call('wait', seconds=299)], [call('wait', seconds=60)], [call('get_cots')], [call('submit')], [call('dig', x=101, y=206)]],
@@ -55,6 +61,8 @@ MOVES = dict(
             [call('get_status', world=3)], [call('get_map', overlays=['entities'])], [call('submit')]],
     reports=[[call('get_reports')], [call('get_reports', cycles=[34, 2, 40, 2], metrics=['oxygen_generation', 'errands'], expand=['oxygen_generation', 'idle_time'])],
              [call('get_reports', metrics=['power'])], [call('get_reports', cycles=list(range(1, 41)), expand=['all'])], [call('get_reports', cycles=[99])], [call('submit')]],
+    resources=[[call('get_resources')], [call('get_resources', categories=['agriculture'], resources=['Oxygen', 'Fertilizer'], world=2)], [call('get_resources', world=3)],
+               [call('get_resources', resources=['Steel'])], [call('run_script', code=STOCK)], [call('submit')]],
     configure=[[call('get_map', overlays=['structures'])], [call('get_configure', id=1)], [call('configure', id=1, settings=dict(sweep_only=True, name='Größe "|" €'))],
                [call('configure', id=1, settings=dict(capacity_kg=20001))], [call('configure', id=9999, settings=dict(sweep_only=True))],
                [call('configure', id=1, action='empty_storage')], [call('configure', id=1, copy_from=1)], [call('configure', id=1, action='empty_storage', copy_from=1)], [call('submit')]],

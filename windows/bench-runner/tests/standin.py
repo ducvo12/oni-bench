@@ -16,6 +16,9 @@ RUN = json.loads((folder / 'config.json').read_text(encoding='utf-8-sig'))
 MAP = '\n'.join(['x0|100', 'ground|s|Sandstone', 'thing|Printing Pod|104|107|206|209',
                  *(f'row|{y}|' + ('ssss' + ('BBBB' if y < 210 else '....') + '......' + '??????' if y > 205 else '#' * 20) for y in range(210, 204, -1))])
 
+STOCK = [['Agriculture', None, 20680.0, 'kg'], ['Agriculture', 'Fertilizer', 0.0, 'kg'], ['Agriculture', 'Größe', 20680.0, 'kg'], ['Breathable Gas', None, .50004, 'kg'],
+         ['Breathable Gas', 'Oxygen', .50004, 'kg'], ['Raw Mineral', None, 0.0, 'kg'], *(['Raw Mineral', f'Rock {n}', 0.0, 'kg'] for n in range(116))]
+
 
 def put(name, text):
     new = folder / (name + '.tmp')
@@ -119,6 +122,8 @@ def game():
                     put('colony' + op.suffix, json.dumps(colony.answer(x, y)))
                 elif verb == 'get_reports':
                     put('reports' + op.suffix, json.dumps(reports.answer(x, y, *more)))
+                elif verb == 'get_resources':
+                    put('resources' + op.suffix, json.dumps(dict(rows=STOCK) if x in worlds else {}))
                 elif verb in ('get_configure', 'configure'):
                     put('configure' + op.suffix, json.dumps(panel(verb, y)))
                 elif verb.startswith('inspect_'):

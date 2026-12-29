@@ -98,6 +98,17 @@ foreach($i in ($game.GetType('ReportManager').Methods | Where-Object {$_.Name -e
 Confirm-That (($lines -join ' ') -eq ('1:CALORIES_CREATED 2:STRESS_DELTA 5:DISEASE_ADDED 4:DISEASE_STATUS 3:LEVEL_UP 6:TOILET_INCIDENT 7:CHORE_STATUS 21:NUMBER_OF_DOMESTICATED_CRITTERS ' +
     '22:NUMBER_OF_WILD_CRITTERS 23:ROCKETS_IN_FLIGHT 10:WORK_TIME 11:TRAVEL_TIME 12:PERSONAL_TIME 13:IDLE_TIME 18:OXYGEN_CREATED 19:ENERGY_USAGE 20:ENERGY_WASTED ' +
     '16:CONTAMINATED_OXYGEN_TOILET 17:CONTAMINATED_OXYGEN_SUBLIMATION')) 'the lines of the Daily Reports and their order'
+# What get_resources reports is the column Available of the Resources screen
+Test-Fact AllResourcesScreen SpawnRows @('GameTags::MaterialCategories','GameTags::CalorieCategories','GameTags::UnitCategories','ldc.i4.0','ldc.i4.1','ldc.i4.2','List`1<Tag>::Sort') @() 'its categories: mass, calories, units, then sorted'
+Test-Fact 'AllResourcesScreen/<>c' '<SpawnRows>b__27_0' @('GameTagExtensions::ProperNameStripLink','String::CompareTo') @() 'by name'
+Test-Fact AllResourcesScreen SpawnCategoryRow @('DiscoveredResources::GetDiscoveredResourcesFromTag','GameTagExtensions::ProperNameStripLink','AllResourcesScreen::resourceRows','::ContainsKey') @('Sort') 'a row for each discovery, in their order, once'
+Test-Fact AllResourcesScreen EnableCategoriesByActiveChildren @('DiscoveredResources::GetDiscoveredResourcesFromTag','::get_Count') @() 'hides a category without a discovery'
+Test-Fact AllResourcesScreen RefreshRows @('WorldInventory::GetAmount','WorldInventory::get_HasValidCount','ALLRESOURCESSCREEN::FIRST_FRAME_NO_DATA','ldstr 0.#','GameUtil::GetFormattedMass','GameUtil::GetFormattedCalories','GameUtil::GetFormattedUnits','::CountAmount(','RationTracker::CountAmountForItemWithID') @('StoredPrivate') 'the column'
+Test-Fact WorldInventory GetAmount @('WorldInventory::GetTotalAmount','MaterialNeeds::GetAmount','sub','ldc.r4 0','Mathf::Max') @() 'without what is reserved'
+Test-Fact WorldInventory Update @('Pickupable::get_TotalAmount','GameTags::StoredPrivate','WorldInventory::hasValidCount') @('Grid::Visible','Grid::Mass','Grid::Element') 'items of the world, not cells, whether revealed or not'
+Test-Fact KleiFormatters.MassFormatter AppendValue @('ldc.r4 5E-06','ldc.r4 1E+09','Mathf::Floor','ldc.r4 0.005','ldc.r4 1000000','ldc.r4 5','ldc.r4 5000','ldc.r4 1000') @() 'units from micrograms to tonnes'
+Test-Fact KleiFormatters.UnitsFormatter AppendValue @('KleiFormatters.StandardFloatFormatter') @() 'counts'
+Confirm-That (@($game.GetType('AllResourcesScreen').Fields | Where-Object {$_.Name -eq 'resourceRows' -and !$_.IsPublic -and "$($_.FieldType)" -like 'System.Collections.Generic.Dictionary*'}).Count -eq 1) 'AllResourcesScreen.resourceRows is a dictionary'
 Confirm-That (@($game.GetType('SpeedControlScreen').Fields | Where-Object {$_.Name -eq 'pauseCount' -and "$($_.FieldType)" -eq 'System.Int32'}).Count -eq 1) 'SpeedControlScreen.pauseCount is a number'
 Confirm-That (@($game.GetType('WorldInventory').Fields | Where-Object {$_.Name -eq 'Inventory' -and "$($_.FieldType)" -like 'System.Collections.Generic.Dictionary*'}).Count -eq 1) 'WorldInventory.Inventory is a dictionary'
 Confirm-That (@($bridgeModule.GetType('Bench.Bridge').Fields | Where-Object {$_.Name -eq 'phase' -and $_.IsStatic -and "$($_.FieldType)" -eq 'System.String'}).Count -eq 1) 'the bridge has the static text field phase'

@@ -170,12 +170,11 @@ public sealed class GameClock {
     public float GetTimeSinceStartOfCycle(){return seconds;}
     public bool IsNighttime(){return seconds>=525;}
 }
-public class WorldResourceAmountTracker<T> {
-    static readonly WorldResourceAmountTracker<T> it=new WorldResourceAmountTracker<T>();
-    public static WorldResourceAmountTracker<T> Get(){return it;}
+public class WorldResourceAmountTracker<T> where T:WorldResourceAmountTracker<T>,new() {
+    static readonly T it=new T();
+    public static T Get(){return it;}
     public float CountAmount(Dictionary<string,float> by,WorldContainer inventory,bool reachable){return reachable?inventory.food:-1;}
 }
-public sealed class RationTracker {}
 public sealed class StatusItemCategory {public string Id;}
 public sealed class StatusItem {public string Id="";public bool showInHoverCardOnly;}
 public sealed class StatusItemGroup {
@@ -554,7 +553,7 @@ public static partial class Program {
         string start=reader.Start();
         Console.WriteLine(start);
         foreach(var q in a.Skip(1)){
-            if(Inspected(worlds,reader,q) || Configured(worlds,q) || Worked(worlds,q) || Happens(q))continue;
+            if(Inspected(worlds,reader,q) || Configured(worlds,q) || Worked(worlds,q) || Stocked(worlds,q) || Happens(q))continue;
             // <world>,<left>,<bottom>,<width>,<height> is a map, <world>:<sections> a status, and reports|<cycles>|<metrics>|<expand> the Daily Reports
             Watch.On=true;
             string text=q.StartsWith("reports|")?BenchRun.ReportReader.Read(("s|get_"+q).Split('|')):q.Contains(':')?colony.Read(("s|get_status|"+q.Replace(':','|')).Split('|')):reader.Read(("s|get_map|"+q.Replace(',','|')).Split('|'));

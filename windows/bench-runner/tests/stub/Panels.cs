@@ -39,7 +39,7 @@ public sealed class DiscoveredResources {
     public static readonly Dictionary<string,string> Names=new Dictionary<string,string>{{"Cuprite","Copper Ore"},{"SandStone","Sandstone"},{"IronOre","Iron Ore"},{"BasicPlant","Mealwood"},{"BasicPlantSeed","Mealwood Seed"}};
     public readonly Dictionary<string,HashSet<Tag>> Known=new Dictionary<string,HashSet<Tag>>();
     public bool IsDiscovered(Tag t){return Known.ContainsKey(t.Name) || Known.Values.Any(v=>v.Contains(t));}
-    public HashSet<Tag> GetDiscoveredResourcesFromTag(Tag t){return Known[t.Name];}
+    public HashSet<Tag> GetDiscoveredResourcesFromTag(Tag t){HashSet<Tag> known;return Known.TryGetValue(t.Name,out known)?known:new HashSet<Tag>();}
 }
 
 // ---- names, storage
@@ -323,7 +323,6 @@ public sealed class DetailsScreen {
 // ---- more of the shared classes
 public sealed partial class WorldContainer {
     public readonly Dictionary<string,float> stock=new Dictionary<string,float>();
-    public float GetAmount(Tag t,bool related){float v;return stock.TryGetValue(t.Name,out v)?v:0;}
     public int GetCountWithAdditionalTag(Tag t,Tag more){return 0;}
 }
 public static partial class DlcManager {public static bool FeaturePlantMutationsEnabled(){return false;}}

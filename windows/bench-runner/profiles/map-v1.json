@@ -1,6 +1,6 @@
 {
   "name": "map-v1",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "server_name": "oni",
   "server": "agent/map_server.py",
   "uses": [
@@ -9,6 +9,7 @@
     "agent/map_boards.py",
     "agent/colony_status.py",
     "agent/daily_reports.py",
+    "agent/resources.py",
     "agent/configuration.py",
     "agent/inspection.py",
     "agent/scripting.py",
@@ -28,6 +29,7 @@
     "get_map",
     "get_status",
     "get_reports",
+    "get_resources",
     "get_configure",
     "configure",
     "inspect_cell",
@@ -40,7 +42,7 @@
     "list_files",
     "delete_file"
   ],
-  "bridge": "run-calls/1+map+status+reports+configure+inspect",
+  "bridge": "run-calls/1+map+status+reports+resources+configure+inspect",
   "calls": [
     "get_sandstone",
     "get_cots",
@@ -51,6 +53,7 @@
     "get_map",
     "get_status",
     "get_reports",
+    "get_resources",
     "get_configure",
     "configure",
     "inspect_cell",
