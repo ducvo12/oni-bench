@@ -35,23 +35,23 @@ The 50% usage-window guard, the subscription check and the approvals cannot be c
 
 ## The profile `map-v1`
 
-The six tools of `baseline-v1`, unchanged, and `get_map`, `get_status`, `get_reports`, `get_resources`, `get_buildable`, `get_orders`, `find`, `get_research`, `set_research`, `get_configure`, `configure`, `inspect_cell`, `inspect_id`, `inspect_dupe`, `run_script` and five tools for files as designed in [`research/mcp-design.md`](../../research/mcp-design.md). Choose it with `--set profile=map-v1`. The default stays
+The six tools of `baseline-v1`, unchanged, and `get_map`, `get_status`, `get_reports`, `get_resources`, `get_buildable`, `get_orders`, `find`, `get_research`, `set_research`, `get_skills`, `learn_skill`, `get_configure`, `configure`, `inspect_cell`, `inspect_id`, `inspect_dupe`, `run_script` and five tools for files as designed in [`research/mcp-design.md`](../../research/mcp-design.md). Choose it with `--set profile=map-v1`. The default stays
 `baseline-v1`. **It has only been tested offline. Its first live run should be watched, and compared with the screen.**
 
 - `game/MapReader.cs` reads one rectangle inside ONI, only cells and objects the player can see. `game/StatusReader.cs` reads the sections of
   `get_status`. Both are partly adapted from an MIT project: `game/THIRD_PARTY_NOTICES.md`. `game/ReportReader.cs` reads the Daily Reports
-  and `game/ResourceReader.cs` the Resources panel. `game/BuildReader.cs` reads the construction menu. `game/ResearchReader.cs` reads the research screen and selects a technology there.
+  and `game/ResourceReader.cs` the Resources panel. `game/BuildReader.cs` reads the construction menu. `game/ResearchReader.cs` reads the research screen and selects a technology there. `game/SkillReader.cs` reads the Skills screen and teaches a skill there.
   `game/Controls.cs` lists the settings of one object with the setters of its panels, `game/Actions.cs` its buttons that do something once, and `game/Configurator.cs` checks and
   applies a request. `game/NotifierWatch.cs` notes when an Automated Notifier triggers.
   `game/InspectReader.cs` reads the records of the three inspection tools, `game/OrderReader.cs` the orders of a world and `game/FindReader.cs` the things of one kind in a world. All find objects with the code of the map, so they see the same things.
   `game/Errands.cs` tells which settings and buttons still wait as an order, and `game/Identity.cs` gives every object and order the key behind its ID.
 - `agent/map_boards.py` validates requests, keeps the short IDs and draws the 41 boards. `agent/colony_status.py` does the same for `get_status`,
-  `agent/daily_reports.py` for `get_reports`, `agent/resources.py` for `get_resources`, `agent/buildable.py` for `get_buildable`, `agent/orders.py` for `get_orders`, `agent/find.py` for `find`, `agent/research.py` for the two research tools, `agent/configuration.py` for the two configuration tools and `agent/inspection.py` for the three inspection tools. `agent/map_server.py` is the server.
+  `agent/daily_reports.py` for `get_reports`, `agent/resources.py` for `get_resources`, `agent/buildable.py` for `get_buildable`, `agent/orders.py` for `get_orders`, `agent/find.py` for `find`, `agent/research.py` for the two research tools, `agent/skills.py` for the two skill tools, `agent/configuration.py` for the two configuration tools and `agent/inspection.py` for the three inspection tools. `agent/map_server.py` is the server.
   `agent/notifiers.py` is for `advance` and not connected yet, see below.
 - `world` picks a planetoid or a rocket interior by its number: 1 is home, others are numbered when they can first be viewed. `get_status` lists them. `Worlds` in
   `MapReader.cs` keeps the numbers for a run, for both tools.
 - The current world, a viewport per world, the IDs and the information alerts given so far are in `map.state` in the session folder. Every raw reading stays there as
-  `map.<n>`, `colony.<n>`, `reports.<n>`, `resources.<n>`, `buildable.<n>`, `orders.<n>`, `find.<n>`, `research.<n>`, `configure.<n>` or `inspect.<n>`. `get_reports`, `get_resources`, `get_buildable` and the research tools change none of the rest. `get_orders`, `find`, configuration and inspection only add IDs for what they name.
+  `map.<n>`, `colony.<n>`, `reports.<n>`, `resources.<n>`, `buildable.<n>`, `orders.<n>`, `find.<n>`, `research.<n>`, `skills.<n>`, `configure.<n>` or `inspect.<n>`. `get_reports`, `get_resources`, `get_buildable`, the research and the skill tools change none of the rest. `get_orders`, `find`, configuration and inspection only add IDs for what they name.
   `alarms` has every trigger of an Automated Notifier.
 - `get_status` gives numbers with the digits the game shows. `contract.ps1` checks the formats in the installed game. Three things to know:
   - The game shows no overall research percentage, only the bar on the research button. `progress_pct` is that bar.
@@ -128,7 +128,17 @@ The six tools of `baseline-v1`, unchanged, and `get_map`, `get_status`, `get_rep
   - A critter that grows up is a new object for the game, but keeps its ID. The game names the adult to the baby just before it removes the baby, and `Mod.cs` listens to that. Where the game does not say so, for example for an egg
     and what hatches from it, the new object has a new ID.
   - A run is one process of the game. Nothing here carries over to a second one.
-- `configure` and `set_research` are the only ones of the fourteen readings and settings tools that change the game. `get_configure` lists what it accepts for one object. To know:
+- `get_skills` shows the skill trees of the duplicants in `ids`, and `learn_skill` lets one duplicant learn one skill. Skills and groups go by the names of the game. To know:
+  - An ID without a skill tree is a row in `errors`, as in `inspect_dupe`, and the others are still returned. `errors` is left out if it is empty. A dead duplicant is `object_unavailable`, because the Skills screen has only the living.
+  - **Bionic Duplicants are left out for now, as the design says.** Both tools answer `bionic_not_supported` for one, and skills that only they can learn are not in any tree.
+  - `reason` is what the screen says about a skill that cannot be learned, one reason at a time: a trait, then a missing prerequisite, then missing points. So a duplicant without points can still show the prerequisite as the reason.
+  - Interest and morale are not reasons. The screen warns when a duplicant would need more morale than it has, and lets it learn. `morale_cost` is what the skill adds to `morale_required`, and 0 for a granted one.
+  - `granted` is a skill that the duplicant has without having learned it, for example from a trait. The scope `mastered` has these too.
+  - `tier` is the number of the game, which starts at 0. Rows go by group as on the screen, then by tier.
+  - `benefits` has the lines under a skill on the screen. For a skill that unlocks buildings these are the names of the buildings, as the game shows them.
+  - An unknown name is an error even if the scope would leave it out. Case and spaces are ignored, as for `get_buildable`.
+  - `learn_skill` checks and calls what a click on the skill does. It never buys a prerequisite, and a purchase that is refused leaves the earlier ones as they are.
+- `configure`, `set_research` and `learn_skill` are the only ones of the sixteen readings and settings tools that change the game. `get_configure` lists what it accepts for one object. To know:
   - It covers the side screens of buildings and the menu buttons that switch something: storage, filters, sensors and other automation, doors and access, owners, recipes, planting,
     suits, rockets, looks. `contract.ps1` compares `Controls.cs` and `Actions.cs` with the installed game: every side screen and menu button is either covered or in its list of the others, every
     setter is one that those panels call, and the 20 fields without a setter are the ones that the panels write.
@@ -191,7 +201,7 @@ a run records the hash of every file it uses. Build again after a change there. 
 
 ## What needs game-side support first
 
-- **Any new game action.** The controller handles `get_sandstone`, `get_cots`, `dig`, `build_cot`, `wait`, `submit` (`run-calls/1`), and `get_map`, `get_status`, `get_reports`, `get_resources`, `get_buildable`, `get_orders`, `find`, `get_research`, `set_research`, `get_configure`, `configure`, `inspect_cell`, `inspect_id` and `inspect_dupe` for profiles with `run-calls/1+map+status+reports+resources+buildable+configure+inspect+orders+find+research`. A profile can rename, combine
+- **Any new game action.** The controller handles `get_sandstone`, `get_cots`, `dig`, `build_cot`, `wait`, `submit` (`run-calls/1`), and `get_map`, `get_status`, `get_reports`, `get_resources`, `get_buildable`, `get_orders`, `find`, `get_research`, `set_research`, `get_skills`, `learn_skill`, `get_configure`, `configure`, `inspect_cell`, `inspect_id` and `inspect_dupe` for profiles with `run-calls/1+map+status+reports+resources+buildable+configure+inspect+orders+find+research+skills`. A profile can rename, combine
   or leave out these. Anything else needs code in `Host.cs` and `Controller.cs`, a rebuild and a live check. Such a profile is refused until then.
 - Speeds above 3x, another warm-up, map area or build material. One wait is at most 300 game seconds in `baseline-v1` and 600 in the bridge.
 - A new save has only been tried with mock files. The map is drawn around the Printing Pod with one fixed window size. Rehearse a new save first.
@@ -209,5 +219,5 @@ a run records the hash of every file it uses. Build again after a change there. 
 - Afterwards the session folder holds `config.json`, `prompt.txt`, `calls.log` (every call, clock, reason), `final.state`, `codex/summary.json`,
   `codex/events.jsonl` and `Bench-<id>.sav`. Create `STOP` here to stop. `BenchRunner.exe cleanup <session>` removes the helper if ONI had to be closed by hand.
 
-Offline: `game\build.ps1`, then `python -B -m unittest test_run test_config test_map test_status test_reports test_resources test_buildable test_reader test_configure test_actions test_inspect test_scripting test_orders test_find test_research` in `tests` (about 17 minutes). They use a stand-in
+Offline: `game\build.ps1`, then `python -B -m unittest test_run test_config test_map test_status test_reports test_resources test_buildable test_reader test_configure test_actions test_inspect test_scripting test_orders test_find test_research test_skills` in `tests` (about 18 minutes). They use a stand-in
 game, a stand-in Codex (`tests/fakecodex.py`) and a mock save. `..\SETUP.md` says how to repeat them with the real Codex program.

@@ -27,8 +27,9 @@ using UnityEngine;
 //                  inspect.<n>. See InspectReader.cs,
 //                  or <session>|get_orders|<world>, which writes orders.<n>,
 //                  or <session>|find|<world>|<kind>, which writes find.<n>,
-//                  or <session>|get_research|all or <session>|set_research|<name>, which write research.<n>. See ResearchReader.cs.
-//                  All only after map with x=1, which writes map.start. configure and set_research are the only ones of them that change something
+//                  or <session>|get_research|all or <session>|set_research|<name>, which write research.<n>. See ResearchReader.cs,
+//                  or <session>|get_skills|<objects> or <session>|learn_skill|<object>|<name>, which write skills.<n>. See SkillReader.cs.
+//                  All only after map with x=1, which writes map.start. configure, set_research and learn_skill are the only ones of them that change something
 //   op.<n>.done    its outcome
 //   alarms         the Automated Notifiers that have triggered. See NotifierWatch.cs. Also only after map with x=1
 //   map, scout     written by the verb map. scout is for the operator only
@@ -113,18 +114,19 @@ namespace BenchRun {
         InspectReader inspector;
         OrderReader orders;
         FindReader finder;
+        SkillReader skills;
         NotifierWatch notifiers;
         void Take(){
             int n=done+1;
             string request=s.Read("op."+n);
             var q=request.Split('|');
             string file=maps==null || q[0]!=s.Id || q.Length<3?null:q[1]=="get_map"?"map":q[1]=="get_status"?"colony":q[1]=="get_reports"?"reports":q[1]=="get_resources"?"resources":q[1]=="get_buildable"?"buildable":q[1]=="get_configure" || q[1]=="configure"?"configure":
-                q[1]=="get_orders"?"orders":q[1]=="find"?"find":q[1]=="get_research" || q[1]=="set_research"?"research":q[1]=="inspect_cell" || q[1]=="inspect_id" || q[1]=="inspect_dupe"?"inspect":null;
+                q[1]=="get_orders"?"orders":q[1]=="find"?"find":q[1]=="get_research" || q[1]=="set_research"?"research":q[1]=="get_skills" || q[1]=="learn_skill"?"skills":q[1]=="inspect_cell" || q[1]=="inspect_id" || q[1]=="inspect_dupe"?"inspect":null;
             if(file!=null){
                 if(!s.Fresh("heartbeat",5))throw new FormatException("No controller");
                 using(new FileStream(s.At("op."+n+".taken"),FileMode.CreateNew,FileAccess.Write,FileShare.None)){}
                 startFrame=frame;startClock=Clock;
-                try{s.Publish(file+"."+n,file=="map"?maps.Read(q):file=="colony"?colony.Read(q):file=="reports"?ReportReader.Read(q):file=="resources"?resources.Read(q):file=="buildable"?buildable.Read(q):file=="inspect"?inspector.Read(q):file=="orders"?orders.Read(q):file=="find"?finder.Read(q):file=="research"?q[1]=="set_research"?ResearchOrder.Give(q):new ResearchReader().Read():settings.Read(q));}
+                try{s.Publish(file+"."+n,file=="map"?maps.Read(q):file=="colony"?colony.Read(q):file=="reports"?ReportReader.Read(q):file=="resources"?resources.Read(q):file=="buildable"?buildable.Read(q):file=="inspect"?inspector.Read(q):file=="orders"?orders.Read(q):file=="find"?finder.Read(q):file=="research"?q[1]=="set_research"?ResearchOrder.Give(q):new ResearchReader().Read():file=="skills"?q[1]=="learn_skill"?SkillOrder.Give(skills,q):skills.Read(q):settings.Read(q));}
                 catch(Exception error){Done(false,file+" unavailable",error.GetType().Name,false);return;}
                 Done(true,"written",null,false);
                 return;
@@ -138,7 +140,7 @@ namespace BenchRun {
             else if(m.Groups[2].Value=="build")build=new NativeBuild(new[]{new Order(Survey.Cot,x,y,Survey.Material)});
             else{
                 Map();
-                if(x==1){var worlds=new Worlds();maps=new MapReader(worlds);colony=new StatusReader(worlds);resources=new ResourceReader(worlds);buildable=new BuildReader(worlds);settings=new Configurator(worlds,maps);inspector=new InspectReader(worlds,maps);orders=new OrderReader(worlds,maps);finder=new FindReader(worlds,maps);notifiers=new NotifierWatch(worlds,()=>Clock);watch(notifiers);s.Publish("map.start",maps.Start());}
+                if(x==1){var worlds=new Worlds();maps=new MapReader(worlds);colony=new StatusReader(worlds);resources=new ResourceReader(worlds);buildable=new BuildReader(worlds);settings=new Configurator(worlds,maps);inspector=new InspectReader(worlds,maps);orders=new OrderReader(worlds,maps);finder=new FindReader(worlds,maps);skills=new SkillReader(worlds,maps);notifiers=new NotifierWatch(worlds,()=>Clock);watch(notifiers);s.Publish("map.start",maps.Start());}
                 Done(true,"written",null,false);
             }
         }

@@ -131,8 +131,8 @@ public static partial class Program {
     // menu=on makes the made-up menu. learn, forget=<building>. sandbox=on. dlc=off.  buildable|<world>|<depth> is a reading.
     static bool noDlc;
     public static bool Without(object k){
-        var plan=k as TUNING.BUILDINGS.Plan;var def=k as BuildingDef;var item=k as TechItem;
-        return item!=null && item.dlc || noDlc && (plan!=null && plan.dlc || def!=null && def.dlc);
+        var plan=k as TUNING.BUILDINGS.Plan;var def=k as BuildingDef;var item=k as TechItem;var skill=k as Database.Skill;var perk=k as SkillPerk;
+        return item!=null && item.dlc || skill!=null && skill.dlc || perk!=null && perk.dlc || noDlc && (plan!=null && plan.dlc || def!=null && def.dlc);
     }
     static Descriptor D(string text,Descriptor.DescriptorType type=Descriptor.DescriptorType.Effect){return new Descriptor{text=text,type=type};}
     static BuildingDef Def(string id,string name,int w,int h,string materials,Action<BuildingDef> set=null){

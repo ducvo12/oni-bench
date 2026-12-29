@@ -232,6 +232,7 @@ public sealed class Artable:KMonoBehaviour {
 }
 public sealed class ResourceSet<T> {
     public readonly Dictionary<string,T> all=new Dictionary<string,T>();
+    public List<T> resources{get{return all.Values.ToList();}}
     public T Get(string id){return TryGet(id);}public T TryGet(string id){T t;return all.TryGetValue(id,out t)?t:default(T);}public T TryGet(HashedString id){return TryGet(id.ToString());}
 }
 namespace Database {

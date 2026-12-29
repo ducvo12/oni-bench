@@ -270,9 +270,30 @@ $techs=@($game.GetType('STRINGS.RESEARCH/TECHS').NestedTypes | ForEach-Object {$
 Confirm-That ($techs.Count -gt 100 -and @($techs | Sort-Object -Unique).Count -eq $techs.Count) "the $($techs.Count) names of technologies differ also without spaces"
 $select=@($own.Types | Where-Object {$_.Namespace -eq 'BenchRun'} | ForEach-Object {$t=$_;Get-Code @($t) | Where-Object {$_ -match 'Research::SetActiveResearch'} | ForEach-Object {$t.Name}})
 Confirm-That ("$select" -eq 'ResearchOrder') "only set_research selects a technology $select"
+# What get_skills and learn_skill rely on: the tree, the words and the reasons of the Skills screen, and what a click on a skill calls
+Test-Fact SkillsScreen BuildMinions @('Components::LiveMinionIdentities') @() 'the living'
+Test-Fact MinionIdentity OnDied @('Components::LiveMinionIdentities','::Remove(') @() 'the dead are not there'
+Test-Fact SkillsScreen SelectedMinionModel @('MinionIdentity::get_personalityResourceId','Db::Personalities','Personality::model') @() 'who is bionic'
+Test-Fact GameTags/Minions/Models .cctor @('ldstr Minion','ldstr BionicMinion') @() 'the two models'
+Test-Fact SkillsScreen RefreshSkillWidgets @('SkillGroup>::resources','SkillsScreen::GetSkillsBySkillGroup','Skill::deprecated','Game::IsCorrectDlcActiveForCurrentSave','Skill::tier','Skill::requiredDuplicantModel') @() 'which skills are shown'
+Test-Fact SkillWidget SkillPerksString @('Skill::perks','Game::IsCorrectDlcActiveForCurrentSave','GameUtil::NamesOfBuildingsRequiringSkillPerk','SkillPerk::get_alwaysShowPerkName','Resource::Name') @() 'the benefits'
+Test-Fact SkillWidget DuplicantSkillString @('MinionResume::HasMasteredSkill','MinionResume::HasBeenGrantedSkill','MinionResume::GetSkillMasteryConditions','MinionResume::CanMasterSkill','SkillGroup::choreGroupID','Traits::IsChoreGroupDisabled(HashedString,Klei.AI.Trait&)','MASTERY::PREVENTED_BY_TRAIT','MASTERY::REQUIRES_PREVIOUS_SKILLS','MASTERY::REQUIRES_MORE_SKILL_POINTS') @() 'the reasons'
+Test-Fact SkillWidget OnPointerClick @('MinionResume::GetSkillMasteryConditions','MinionResume::CanMasterSkill','MinionResume::HasMasteredSkill','MinionResume::MasterSkill') @() 'a click learns a skill'
+$orders=@($game.GetType('MinionResume/SkillMasteryConditions').Fields | Where-Object {$_.HasConstant} | ForEach-Object {"$($_.Name)=$($_.Constant)"})
+Confirm-That ("$orders" -eq 'SkillAptitude=0 StressWarning=1 UnableToLearn=2 NeedsSkillPoints=3 MissingPreviousSkill=4') "the conditions of a skill $orders"
+$words=@(Get-Code @($game.GetType('SkillWidget')) | Where-Object {$_ -match 'MASTERY::(PREVENTED|REQUIRES)'} | ForEach-Object {$_ -replace '.*::',''})
+Confirm-That ("$words" -eq 'PREVENTED_BY_TRAIT REQUIRES_PREVIOUS_SKILLS REQUIRES_MORE_SKILL_POINTS') "the screen gives the reasons in this order $words"
+$blocks=@(($game.GetType('MinionResume/<>c').Methods | Where-Object {$_.Name -like '<CanMasterSkill>*'}).Body.Instructions | Where-Object {"$($_.OpCode)" -match '^ldc\.i4\.[2-4]$'} | ForEach-Object {"$($_.OpCode)"})
+Confirm-That ("$blocks" -eq 'ldc.i4.2 ldc.i4.3 ldc.i4.4') "a trait, missing points and missing prerequisites stop it, and morale does not $blocks"
+Test-Fact MinionResume MasterSkill @('MinionResume::MasteryBySkillID','MinionResume::ApplySkillPerksForSkill','MinionResume::UpdateExpectations','MinionResume::UpdateMorale') @('Skill::priorSkills','MinionResume::CanMasterSkill') 'learns one skill, and checks nothing by itself'
+Test-Fact MinionResume GrantSkill @('MinionResume::GrantedSkillIDs','MinionResume::MasteryBySkillID') @() 'a granted skill counts as mastered too'
+Test-Fact MinionResume UpdateExpectations @('MinionResume::HasBeenGrantedSkill','Skill::tier','Attributes::QualityOfLifeExpectation') @() 'a granted skill needs no morale'
+Test-Fact Database.Skill GetMoraleExpectation @() @('call') 'the morale that a skill needs is fixed'
+$teach=@($own.Types | Where-Object {$_.Namespace -eq 'BenchRun'} | ForEach-Object {$t=$_;Get-Code @($t) | Where-Object {$_ -match 'MinionResume::(MasterSkill|UnmasterSkill|GrantSkill|UngrantSkill|Force|Set|AddE|Restore|Create)'} | ForEach-Object {$t.Name+' '+($_ -replace '.*::|\(.*','')}})
+Confirm-That ("$teach" -eq 'SkillOrder MasterSkill') "only learn_skill teaches, by the call of a click $teach"
 # Reading must stay reading
-$acts=@(Get-Code @('Identity','MapReader','InspectReader','OrderReader','FindReader','ResearchReader','BuildReader' | ForEach-Object {$own.GetType("BenchRun.$_")}) | Where-Object {$_ -match '^callv?i?r?t? ' -and $_ -notmatch '(System\.|UnityEngine\.|BenchRun\.|Newtonsoft\.)\S*::' -and $_ -match '::(set_|Set|Apply|Request|Queue|Change|Assign|Unassign|Create(?!Tooltip)|Cancel|Toggle|Update|Select|Config|Clear|On|Trigger|Add|Remove|Drop|Consume|Extract)'})
-Confirm-That (!$acts) "the map, inspection, orders, find, the research and the build catalog call nothing that changes the game $acts"
+$acts=@(Get-Code @('Identity','MapReader','InspectReader','OrderReader','FindReader','ResearchReader','SkillReader','BuildReader' | ForEach-Object {$own.GetType("BenchRun.$_")}) | Where-Object {$_ -match '^callv?i?r?t? ' -and $_ -notmatch '(System\.|UnityEngine\.|BenchRun\.|Newtonsoft\.)\S*::' -and $_ -match '::(set_|Set|Apply|Request|Queue|Change|Assign|Unassign|Create(?!Tooltip)|Cancel|Toggle|Update|Select|Config|Clear|On|Trigger|Add|Remove|Drop|Consume|Extract|Master|Grant|Ungrant|Unmaster|Force)'})
+Confirm-That (!$acts) "the map, inspection, orders, find, the research, the skills and the build catalog call nothing that changes the game $acts"
 # Private members that Controls.cs, Actions.cs and Errands.cs use by name
 $count=0
 $wrong=@(foreach($u in [regex]::Matches($source,'(Press|Peek|Owed)<([\w.]+)>\(\w[\w.]*,([^;]*?)\)')){

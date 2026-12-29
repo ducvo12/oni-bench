@@ -60,8 +60,9 @@ namespace Klei.AI {
     public sealed class Effect {public string Name,description,changes="";public float duration;public static string CreateTooltip(Effect e,bool time,string before,bool head){return e.changes==""?"":before+e.changes.Replace(";",before);}}
     public sealed class EffectInstance {public Effect effect;public float left;public float GetTimeRemaining(){return left;}}
     public sealed class Effects:KMonoBehaviour {public readonly HashSet<string> all=new HashSet<string>();public bool HasEffect(string id){return all.Contains(id);}}
-    public sealed class Trait {public string Name;}
-    public sealed class Traits:KMonoBehaviour {public List<Trait> TraitList=new List<Trait>();}
+    public sealed class Trait {public string Name,no;}
+    public sealed class Traits:KMonoBehaviour {public List<Trait> TraitList=new List<Trait>();
+        public bool IsChoreGroupDisabled(HashedString id,out Trait why){why=TraitList.FirstOrDefault(t=>t.no!=null && new HashedString(t.no)==id);return why!=null;}}
     public sealed class AttributeLevels:KMonoBehaviour {public int GetLevel(Attribute a){return a.Name.Length;}}
 }
 public sealed class Ill:KMonoBehaviour {public SicknessInstance with;}
@@ -76,12 +77,6 @@ public sealed class Attributes {
 }
 public sealed class PlantAttributes {public Klei.AI.Attribute FertilizerUsageMod=new Klei.AI.Attribute("Use"),MinRadiationThreshold=new Klei.AI.Attribute("Least"),MaxRadiationThreshold=new Klei.AI.Attribute("Most");}
 public sealed class CritterAttributes {public Klei.AI.Attribute Happiness=new Klei.AI.Attribute("Happiness");}
-public sealed class SkillPerk {public string Id;}
-public sealed class SkillPerks {
-    public SkillPerk CanDigVeryFirm=new SkillPerk{Id="Hard Digging"},CanDigNearlyImpenetrable=new SkillPerk{Id="Superhard Digging"},CanDigSuperDuperHard=new SkillPerk{Id="Super-Duperhard Digging"},
-        CanDigRadioactiveMaterials=new SkillPerk{Id="Hazmat Digging"};
-}
-public sealed class Named {public string Name;}
 public sealed partial class RoomType {
     public string Id,Name;public string[] effects;public RoomConstraints.Constraint primary_constraint;public RoomConstraints.Constraint[] additional_constraints;
     public string GetRoomEffectsString(){return effects==null?null:"<b>Effects:</b>"+String.Concat(effects.Select(e=>"\n    \u2022 "+e).ToArray());}
@@ -92,7 +87,6 @@ public sealed class RoomTypes {
 }
 public sealed partial class Db {
     public PlantAttributes PlantAttributes=new PlantAttributes();public CritterAttributes CritterAttributes=new CritterAttributes();public SkillPerks SkillPerks=new SkillPerks();public RoomTypes RoomTypes=new RoomTypes();
-    public ResourceSet<Named> Skills=new ResourceSet<Named>(),SkillGroups=new ResourceSet<Named>();
 }
 
 // ---- what the panels of things use
@@ -195,10 +189,6 @@ public sealed class FetchAreaChore:Chore {
     public StatesInstance smi=new StatesInstance();public bool IsDelivering;public GameObject GetFetchTarget;
 }
 public sealed class ChoreDriver:KMonoBehaviour {public Chore now;public Chore GetCurrentChore(){return now;}}
-public sealed class MinionResume:KMonoBehaviour {
-    public int AvailableSkillpoints=2;public Dictionary<string,bool> MasteryBySkillID=new Dictionary<string,bool>{{"Mining1",true},{"Mining2",false}};
-    public Dictionary<HashedString,float> AptitudeBySkillGroup=new Dictionary<HashedString,float>();
-}
 public sealed class Schedulable:KMonoBehaviour {public Schedule GetSchedule(){return ScheduleManager.Instance.all[0];}}
 public sealed class AssignableSlot {public string Name;public bool showInUI=true;}
 public class AssignableSlotInstance {public AssignableSlot slot;public Assignable assignable;public bool IsAssigned(){return assignable;}}
@@ -289,8 +279,8 @@ public static partial class Program {
         foreach(var c in new KMonoBehaviour[]{new Health(),new AttributeLevels(),new Schedulable(),new Effects(),new Ill{with=new SicknessInstance{left=900,Sickness=new Sickness{Name="Food Poisoning",severity=Sickness.Severity.Major},ExposureInfo=new SicknessExposureInfo{sourceInfo="Bad food"}}},
             new Ill{with=new SicknessInstance{left=60,Sickness=new Sickness{Name="Sore Back",severity=Sickness.Severity.Minor,sicknessType=Sickness.SicknessType.Injury}}}})ada.Add(c);
         ada.Add(new Traits()).TraitList.AddRange(new[]{new Trait{Name="Mole Hands"},new Trait{Name="Loud Sleeper"}});
-        db.Skills.all["Mining1"]=new Named{Name="<b>Hard Digging</b>"};db.Skills.all["Mining2"]=new Named{Name="Superhard Digging"};
-        db.SkillGroups.all["Mining"]=new Named{Name="Digging"};db.SkillGroups.all["Art"]=new Named{Name="Decorating"};
+        db.Skills.all["Mining1"]=new Database.Skill{Id="Mining1",Name="<b>Hard Digging</b>"};db.Skills.all["Mining2"]=new Database.Skill{Id="Mining2",Name="Superhard Digging"};
+        db.SkillGroups.all["Mining"]=new Database.SkillGroup{Name="Digging"};db.SkillGroups.all["Art"]=new Database.SkillGroup{Name="Decorating"};
         var resume=ada.Add(new MinionResume());resume.AptitudeBySkillGroup[new HashedString("Mining")]=1;resume.AptitudeBySkillGroup[new HashedString("Art")]=0;
         ada.Add(new ChoreDriver{now=new Chore{id=5,target=new ChoreTarget{gameObject=bench}}});
         ada.GetComponent<KSelectable>().group=new StatusItemGroup{all={new StatusItemGroup.Entry{item=new StatusItem(),text="Hungry"},new StatusItemGroup.Entry{item=new StatusItem(),category=new StatusItemCategory{Id="Main"},text="Digging"},

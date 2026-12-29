@@ -122,7 +122,7 @@ namespace BenchRun {
             var shown=go.GetComponent<KSelectable>();
             return shown?Clean(shown.GetName()):go.GetComponent<KPrefabID>().PrefabID().Name;
         }
-        static string[] Lines(string text){return (text??"").Split('\n').Select(l=>Clean(l).Trim(' ','\u2022')).Where(l=>l!="").ToArray();}
+        internal static string[] Lines(string text){return (text??"").Split('\n').Select(l=>Clean(l).Trim(' ','\u2022')).Where(l=>l!="").ToArray();}
         static object Celsius(float kelvin){return kelvin>0 && kelvin<1e9f?(object)Math.Round(kelvin-273.15,4):null;}
         static object Limit(float v){return Math.Abs(v)<1e9f?(object)v:null;}               // the game uses a huge number for none
         static string Amount(Tag tag,float amount){return Clean(GameUtil.GetFormattedByTag(tag,amount,GameUtil.TimeSlice.None));}

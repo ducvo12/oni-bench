@@ -73,6 +73,14 @@ try:
 except ToolError as error:
     return [before['queue'], get_research()['queue'], error.error]
 """
+TEACH = """took = []
+for name in ('Farming', 'Größe'):
+    try:
+        took.append(learn_skill(id=2, skill=name)['points_remaining'])
+    except ToolError as error:
+        took.append(error.error)
+return [took, get_skills(ids=[2], scope='mastered')['duplicants'][0]['skills']['rows']]
+"""
 MOVES = dict(
     trial=[[SEARCH, call('get_sandstone')], [call('dig', x=103, y=206), call('wait', seconds=30)], [call('build_cot', x=108, y=206)], [call('build_cot', x=108, y=206)],
            [call('wait', seconds=299)], [call('wait', seconds=60)], [call('get_cots')], [call('submit')], [call('dig', x=101, y=206)]],
@@ -98,6 +106,8 @@ MOVES = dict(
           [call('find', kind='debris', x=5)], [call('run_script', code=FIND)], [call('submit')]],
     research=[[call('get_research')], [call('set_research', name='größe')], [call('set_research', name='Größe')], [call('get_research')], [call('get_research', scope='open')], [call('get_research', branches=['Magic'])],
               [call('set_research')], [call('run_script', code=PLAN)], [call('submit')]],
+    skills=[[call('get_map', overlays=['structures'])], [call('get_skills')], [call('get_skills', ids=[1, 9999])], [call('learn_skill', id=1, skill='größe')], [call('learn_skill', id=1, skill='Farming')],
+            [call('learn_skill', id=1, skill='Größe')], [call('get_skills', ids=[1], groups=['Magic'])], [call('run_script', code=TEACH)], [call('submit')]],
     configure=[[call('get_map', overlays=['structures'])], [call('get_configure', id=1)], [call('configure', id=1, settings=dict(sweep_only=True, name='Größe "|" €'))],
                [call('configure', id=1, settings=dict(capacity_kg=20001))], [call('configure', id=9999, settings=dict(sweep_only=True))],
                [call('configure', id=1, action='empty_storage')], [call('configure', id=1, copy_from=1)], [call('configure', id=1, action='empty_storage', copy_from=1)], [call('submit')]],

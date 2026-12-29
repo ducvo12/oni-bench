@@ -81,8 +81,8 @@ public struct HashedString {
     public HashedString(string n){s=n;}public override string ToString(){return s;}
     public static bool operator==(HashedString a,HashedString b){return a.s==b.s;}
     public static bool operator!=(HashedString a,HashedString b){return a.s!=b.s;}
-    public override bool Equals(object o){return false;}
-    public override int GetHashCode(){return 0;}
+    public override bool Equals(object o){return o is HashedString && (HashedString)o==this;}
+    public override int GetHashCode(){return s==null?0:s.GetHashCode();}
 }
 public sealed class LocString {public string text;public static implicit operator LocString(string s){return new LocString{text=s};}public static implicit operator string(LocString s){return s.text;}}
 public sealed class StringEntry {public string String;}
@@ -339,7 +339,7 @@ public sealed class Pickupable:KMonoBehaviour {public Component storage;public b
 public sealed class Diggable:Workable {}
 public sealed class Moppable:Workable {}
 public sealed class OccupyArea:KMonoBehaviour {public ObjectLayer[] objectLayers;public CellOffset[] OccupiedCellsOffsets;}
-public sealed class MinionIdentity:KMonoBehaviour {public Equipment equipment=new Equipment();public Equipment GetEquipment(){return equipment;}}
+public sealed class MinionIdentity:KMonoBehaviour {public Equipment equipment=new Equipment();public Equipment GetEquipment(){return equipment;}public HashedString personalityResourceId=new HashedString("Ada");}
 public class Brain:KMonoBehaviour {}
 public sealed class CreatureBrain:Brain {public Tag species;}
 public static partial class Components {
@@ -556,7 +556,7 @@ public static partial class Program {
         string start=reader.Start();
         Console.WriteLine(start);
         foreach(var q in a.Skip(1)){
-            if(Ordering(worlds,reader,q) || Inspected(worlds,reader,q) || Configured(worlds,reader,q) || Worked(worlds,q) || Stocked(worlds,q) || Listed(worlds,q) || Researched(q) || Happens(q))continue;
+            if(Ordering(worlds,reader,q) || Inspected(worlds,reader,q) || Configured(worlds,reader,q) || Worked(worlds,q) || Stocked(worlds,q) || Listed(worlds,q) || Researched(q) || Learned(worlds,reader,q) || Happens(q))continue;
             // <world>,<left>,<bottom>,<width>,<height> is a map, <world>:<sections> a status, and reports|<cycles>|<metrics>|<expand> the Daily Reports
             Watch.On=true;
             string text=q.StartsWith("reports|")?BenchRun.ReportReader.Read(("s|get_"+q).Split('|')):q.Contains(':')?colony.Read(("s|get_status|"+q.Replace(':','|')).Split('|')):reader.Read(("s|get_map|"+q.Replace(',','|')).Split('|'));

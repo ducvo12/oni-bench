@@ -79,6 +79,25 @@ class Research:
         return dict(accepted=name in need or None)
 
 
+class Skills:
+    """Two skills for everybody, enough for the way of a call through the runner. test_skills.py has the real rules."""
+    learned = {}
+
+    def answer(self, verb, asked, name=''):
+        need = dict(Farming=[], Größe=['Farming'])
+        if verb == 'get_skills':
+            return dict(errors=[], duplicants=[dict(key=key, name='Größe "|" €', points=1 - len(has), morale=4, required=len(has), skills=[
+                dict(skill=n, group='Food', tier=t, prerequisites=r, benefits=['+2 "|" €'], cost=t + 1, interested=False, status='mastered' if n in has else 'locked' if has or r else 'available',
+                     reason=None if n in has or not has and not r else 'No points') for t, (n, r) in enumerate(need.items())]) for key in asked.split(',') for has in [self.learned.get(key, [])]])
+        name = base64.urlsafe_b64decode(name + '=' * (-len(name) % 4)).decode()
+        has = self.learned.setdefault(asked, [])
+        why = 'invalid_skill' if name not in need else 'already_learned' if name in has else 'insufficient_points' if has else None
+        if why:
+            return dict(error=why, message='No points' if why == 'insufficient_points' else None)
+        has.append(name)
+        return dict(accepted=True, points=0)
+
+
 def inspection(verb, asked, *more):
     """One table, enough for the way of a call through the runner. test_inspect.py has the real rules."""
     if verb == 'inspect_cell' and asked != '1':
@@ -94,7 +113,7 @@ def inspection(verb, asked, *more):
 
 
 def game():
-    tree = Research()
+    tree, school = Research(), Skills()
     g = dict(phase='Ready', note='Ready', clock=76.1, goal=0, done=0, stock=820.0, digs=set(), plans=[], cots=[], dug=0)
 
     def report():
@@ -162,6 +181,8 @@ def game():
                     put('find' + op.suffix, json.dumps(worlds[x].find(y) if x in worlds else {}))
                 elif verb in ('get_research', 'set_research'):
                     put('research' + op.suffix, json.dumps(tree.answer(verb, x)))
+                elif verb in ('get_skills', 'learn_skill'):
+                    put('skills' + op.suffix, json.dumps(school.answer(verb, x, y)))
                 elif verb in ('get_configure', 'configure'):
                     put('configure' + op.suffix, json.dumps(panel(verb, y)))
                 elif verb.startswith('inspect_'):

@@ -30,8 +30,8 @@ def build(folder):
     """Compiles the readers with the stand-ins. Returns what runs them: a colony and the steps to (exit code, lines)."""
     shutil.copy(JSON, folder)
     made = subprocess.run([str(COMPILER), '/nologo', '/nowarn:0649,0169,0414', f'/out:{folder / "reader.exe"}', f'/r:{folder / JSON.name}', '/r:netstandard.dll',
-                           *(str(HERE / f'stub/{name}.cs') for name in ('Game', 'Panels', 'Inspect', 'Works', 'Stock', 'Menu', 'Orders', 'Research')),
-                           *(str(HERE.parent / f'game/{name}.cs') for name in ('Identity', 'MapReader', 'StatusReader', 'InspectReader', 'OrderReader', 'FindReader', 'ResearchReader', 'ReportReader', 'ResourceReader', 'BuildReader', 'Configurator', 'Controls', 'Errands', 'Actions', 'NotifierWatch'))], capture_output=True, text=True)
+                           *(str(HERE / f'stub/{name}.cs') for name in ('Game', 'Panels', 'Inspect', 'Works', 'Stock', 'Menu', 'Orders', 'Research', 'Skills')),
+                           *(str(HERE.parent / f'game/{name}.cs') for name in ('Identity', 'MapReader', 'StatusReader', 'InspectReader', 'OrderReader', 'FindReader', 'ResearchReader', 'SkillReader', 'ReportReader', 'ResourceReader', 'BuildReader', 'Configurator', 'Controls', 'Errands', 'Actions', 'NotifierWatch'))], capture_output=True, text=True)
     assert made.returncode == 0, made.stdout
 
     def run(colony, *views):
