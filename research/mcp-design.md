@@ -2,7 +2,7 @@
 
 ## Session recap — December 28, 2026
 
-**Resume at review 11, `get_progress`.** Reviews 10 and 28 approve `get_research` and `set_research` together for First Night. Windows will implement them after the order and identity fixes and `find`, which includes building listings. Keep `get_events` on hold until the `advance` review (32).
+**Resume at review 13, `get_printables`.** Reviews 12 and 26 approve `get_skills` and `learn_skill` together for First Night, following research. Review 11 defers `get_progress`. Keep `get_events` on hold until the `advance` review (32).
 
 - **Working offline.** `get_map` has 41 boards including conditional radiation. `get_status` has eight sections. The two tools share world and object IDs. Live verification is outstanding. Keep the six-tool baseline as the default.
 - **Offline tested on Windows.** `get_reports` covers current and historical Daily Reports, metric selection and optional expansions per metric.
@@ -419,6 +419,20 @@ Include native power use and generation, consumption and production rates, heat,
 **Response details.** Return colony-wide `current`, `queue` and `missing_research_building` regardless of filters. Only the `technologies` table is filtered. Use `name` as the field for the technology key, including `{"name":"Basic Farming"}` for selection. Return `{"accepted":true}` or `{"accepted":false}`. Treat malformed requests and unknown names as input errors. Use null pairs for inapplicable research types.
 
 **Offline checks.** Cover an empty queue, a locked target with multiple unfinished prerequisites, selecting the active target again, rejecting completed research without changing the queue, invalid names, additive selector overlap, explicit scope restrictions and partial progress across research types.
+
+## Review 11 — `get_progress` (deferred)
+
+Skip this tool for First Night. After First Night, revisit it solely for colony achievements and imperatives visible in the game. Verify the native interface before choosing fields. Leave current statistics to `get_status`, Daily Reports to `get_reports` and any additional trend tracking to the agent. Exclude automatic session snapshots, calculated estimates and private benchmark evaluation.
+
+## Reviews 12 and 26 — `get_skills` and `learn_skill` (approved for First Night)
+
+**Selection.** Require a nonempty `ids` array of numeric duplicant IDs. Never default to all duplicants. For each requested duplicant, select the full player-visible skill tree by default. Optional `skills` and `groups` arrays select the union of named skills and branches, each skill once. Apply `scope` to that selection. Use `all` by default, `mastered` for possessed skills including granted ones, `available` for immediately purchasable skills and `locked` for unlearned skills currently unavailable. No `include_tree` or `include_locked` flags. Defer Bionic Duplicant progression.
+
+**Response.** Return a `duplicants` array, even for one ID. Each entry contains `id`, `name`, `points` (unspent), `morale`, `morale_required` and its own `skills` table. Keep the duplicant's stats even when the selection yields no rows. Use fields `skill`, `group`, `tier`, `prerequisites`, `benefits`, `morale_cost`, `interested`, `status`, `reason`. Use display names for skills and prerequisites, lists for prerequisites and benefits, and native values for the selected duplicant. Distinguish `mastered`, `granted`, `available` and `locked` where visible. Return the displayed reason for unavailability or null. Keep hidden conditions and internal identifiers private. Verify against the native Skills screen.
+
+**Purchase.** For example, query `get_skills({"ids":[12,17],"groups":["Digging"]})` and call `learn_skill({"id":12,"skill":"Hard Digging"})`. Require exactly one numeric duplicant ID and one skill name. On success return e.g. `{"accepted":true,"points_remaining":1}`. Check native eligibility at each purchase. Use standard errors for unavailable duplicants, unknown or already possessed skills, insufficient points, missing prerequisites and incompatible traits. Allow morale expectations to exceed current morale wherever ONI permits it. Never purchase prerequisites automatically or queue future skills. Scripts and future ordered batches may issue separate calls. Earlier successes survive a later rejection.
+
+**Offline checks.** Cover missing and empty IDs, distinct results for multiple duplicants, zero points with a visible tree, overlapping selectors and all scopes including granted skills. Test a skipped prerequisite, a valid two-step purchase, and a failed second purchase that preserves the first.
 
 ## Materials dictionary
 
@@ -854,7 +868,7 @@ Reference [upstream schema](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/bl
 | Positions | Tools in order |
 |---|---|
 | 1–7 | get_map, get_status, inspection (inspect_cell, inspect_id, inspect_dupe), get_resources, get_buildable, get_events, get_orders |
-| 8–13 | find, list_buildings (excluded), get_research, get_progress, get_skills, get_printables |
+| 8–13 | find, list_buildings (excluded), get_research, get_progress (deferred), get_skills, get_printables |
 | 14–18 | dig, build, cancel, build_path, deconstruct |
 | 19–23 | set_priority, harvest, sweep, mop, configuration (discovery and configure) |
 | 24–27 | set_chore_priority, set_schedule, learn_skill, move_to |
