@@ -2,7 +2,7 @@
 
 ## Session recap — December 28, 2026
 
-**Resume at review 13, `get_printables`.** Reviews 12 and 26 approve `get_skills` and `learn_skill` together for First Night, following research. Review 11 defers `get_progress`. Keep `get_events` on hold until the `advance` review (32).
+**Resume at review 14, `dig`.** Reviews 13, 29 and 30 approve `get_printables` and `choose_printable`, including rejection. Reviews 12 and 26 approve `get_skills` and `learn_skill` together for First Night, following research. Review 11 defers `get_progress`. Keep `get_events` on hold until the `advance` review (32).
 
 - **Working offline.** `get_map` has 41 boards including conditional radiation. `get_status` has eight sections. The two tools share world and object IDs. Live verification is outstanding. Keep the six-tool baseline as the default.
 - **Offline tested on Windows.** `get_reports` covers current and historical Daily Reports, metric selection and optional expansions per metric.
@@ -433,6 +433,24 @@ Skip this tool for First Night. After First Night, revisit it solely for colony 
 **Purchase.** For example, query `get_skills({"ids":[12,17],"groups":["Digging"]})` and call `learn_skill({"id":12,"skill":"Hard Digging"})`. Require exactly one numeric duplicant ID and one skill name. On success return e.g. `{"accepted":true,"points_remaining":1}`. Check native eligibility at each purchase. Use standard errors for unavailable duplicants, unknown or already possessed skills, insufficient points, missing prerequisites and incompatible traits. Allow morale expectations to exceed current morale wherever ONI permits it. Never purchase prerequisites automatically or queue future skills. Scripts and future ordered batches may issue separate calls. Earlier successes survive a later rejection.
 
 **Offline checks.** Cover missing and empty IDs, distinct results for multiple duplicants, zero points with a visible tree, overlapping selectors and all scopes including granted skills. Test a skipped prerequisite, a valid two-step purchase, and a failed second purchase that preserves the first.
+
+## Reviews 13, 29 and 30 — Printing Pod (approved design)
+
+**Agreed direction.** Read the shared offer with `get_printables({})`. Investigate using ONI's native selection flow headlessly. Upstream builds its own list and passes the selected deliverable directly to the pod. Preserve the actual choices and their order across reads while the same offer remains open. Check native offer lifetime separately from the cooldown after a decision. Never reroll on read or apply an old selection to a replacement offer.
+
+**Offer format.** When unavailable, return `available:false` and `next_in_seconds` using the same visible cooldown as status. When ready, return `available:true`, `offer_id` and one `options` array in native left-to-right card order. Preserve interleaved card types. Each card has a one-based `id` local to this offer and a `type`. Inline the player-visible card details. For `dupe` include name, interests, attributes, traits, stress reaction and overjoyed response. For `care_package` include item, quantity and unit. Defer Bionic Duplicants. A card number is never an object ID for inspection.
+
+**Decision.** Combine selection and rejection in `choose_printable`. Pass the card's exact `id` as `choice`, e.g. `{"offer_id":42,"choice":2}` selects the second card. Use `{"offer_id":42,"choice":"reject"}` to reject the whole offer. On success return `accepted:true` and echo `choice`. Invalid choices leave the offer intact. Route delivery by `world` using the same world IDs as `get_status`. Do not ask for a pod ID or generate separate offers per world.
+
+**Delivery.** On acceptance, omit `world` to deliver to the home world (`1`), regardless of viewport. Validate the destination before consuming the offer and leave the offer open on invalid destinations. Rejection needs no destination.
+
+**Offline findings (installed build 766861).** The first cooldown is 1,500 game seconds. The timer stops at zero while ready. Accepting or rejecting starts a new 1,800-second cooldown. Readiness alone generates no cards. Keep `get_status` passive. The first ready `get_printables` opens the native selection and commits the roll, using package eligibility at opening. Closing and reopening preserves the cards even after three cycles. Reloading a ready save preserves readiness but discards the cards. Both duplicants and packages go to the pod used to confirm the choice. Package contents appear after the opening animation.
+
+**Selection safeguard.** Require a successful `get_printables` returning the current cards to the contestant in this run before either acceptance or rejection. A contestant script counts as retrieval even if it discards the cards. A readiness check, a failed read or guessing a sequential ID does not qualify. Return a stable `offer_id` from the shared allocator and require it alongside `choice`. Bind each option ID to the actual card for that offer. Invalidate on reload, consumption or replacement. Reject stale requests without affecting a newer offer.
+
+**Randomness.** Preserve ONI's native rolls, even when runs from the same save receive different cards. The effect on longer benchmarks is unmeasured.
+
+**Pending verification.** Require native generation. Report any headless blocker before considering alternatives. Verify screen availability, end-of-frame card generation while paused, restoration of pause state, delivery and stale choices in a separately approved live test.
 
 ## Materials dictionary
 
