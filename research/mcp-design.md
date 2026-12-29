@@ -326,13 +326,15 @@ Discovery takes an object ID and describes only the settings available for that 
 
 **Deferred, optional.** Do not charge for local computation in First Night. Revisit only after First Night, if warranted. Measure script CPU, peak memory, tool calls and intermediate response sizes separately from model tokens. Compare compilation, startup, game calls and processing time before considering a language change. Execution limits remain separate from charging.
 
-## Review 4 — `get_resources`
+## Review 4 — `get_resources` (approved for First Night)
 
 **Approved scope.** Mirror the player-visible Resources panel for the selected world. Return only the **Available** column for now. Include the panel’s category summaries and individual resources in panel order, including visible zero rows. Preserve native labels and displayed precision. Convert displayed mass to kg for both category and resource rows (20.7 t becomes 20700 kg and 500 g becomes 0.5 kg). Do not expose extra precision from raw game values. Leave unit counts and other non-mass quantities unchanged. Omit Total, Reserved, history graphs and locations. No arbitrary row limit. Use optional `world` (default to the current map world), `categories` and `resources` filters. Omit filters to read the whole panel. Respect world visibility and leave the viewport unchanged.
 
+**Additive filters.** Return the union of selected categories and individual resources in panel order. Category selections include their summary and member rows. Individual selections add only the requested resource rows. Return each matching panel row once even if both filters select it. For example, `{"categories":["Agriculture"],"resources":["Oxygen","Fertilizer"]}` returns the Agriculture summary and its members, including Fertilizer once, plus Oxygen.
+
 **Inventory semantics.** Follow the panel’s item accounting. Oxygen in the atmosphere does not count as available inventory. With no oxygen in canisters the Oxygen row can show 0 kg even in a breathable colony. Do not add environmental masses, undug terrain or private storage separately. Read native category values directly, without summing rounded rows or recomputing availability from Total and Reserved.
 
-**Proposed response shape.** Abbreviated from the supplied panel. A null type identifies the category row. Keep the amount numeric and carry the unit separately.
+**Response shape.** Abbreviated from the supplied panel. A null type identifies the category row. Keep the amount numeric and carry the unit separately.
 
 ```json
 {
@@ -801,6 +803,6 @@ Reference [upstream schema](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/bl
 | 35–37 | get_lifecycle, load_save, save_checkpoint |
 | 38 | get_reports (reviewed alongside get_status) |
 
-The 38 review positions cover 41 planned tool names. First Night also adds `run_script` and five workspace operations outside that order. Review 3 splits inspection into three tools. Review 23 adds configuration discovery alongside editing. First Night includes positions 2, 3, 23 and 38. Positions 1, 4–7, 14–16 and 31–32 are also in the provisional First Night set. Keep planned, deferred, excluded and runner-only tools separate. Verify actual dispatch restrictions as well as the published schema.
+The 38 review positions cover 41 planned tool names. First Night also adds `run_script` and five workspace operations outside that order. Review 3 splits inspection into three tools. Review 23 adds configuration discovery alongside editing. First Night includes positions 2–4, 23 and 38. Positions 1, 5–7, 14–16 and 31–32 are also in the provisional First Night set. Keep planned, deferred, excluded and runner-only tools separate. Verify actual dispatch restrictions as well as the published schema.
 
 First Night context — Windows headless, 3× simulation, build three cots before night and check the original duplicants sleeping at second 599. Pause while thinking. Bounded game-time advances with interrupts, no agent code while asleep. While awake the agent can script and explicitly invoke its own blueprints. Native placement, ordered partial batches, no strategic helpers. Runner owns lifecycle, speed, evaluation and budget. These constraints come from the original brief. The remaining tools have no final contracts yet.
