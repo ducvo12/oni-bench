@@ -2,7 +2,7 @@
 
 ## Session recap — December 28, 2026
 
-**Reviews 3 and 23 approved for First Night.** Windows added [configuration discovery and editing](#configuration-discovery-and-editing) and started [inspection](#approved-inspection-contract). [Agent-written scripts](#agent-written-scripts) are approved for First Night. The configuration follow-up is approved. Review 4 uses the Resources panel’s Available column. Review 5 covers unlocked buildings only. Next in the [tool order](#wider-review) is `get_events`.
+**Reviews 3 and 23 approved for First Night.** Windows added [configuration discovery and editing](#configuration-discovery-and-editing) and started [inspection](#approved-inspection-contract). [Agent-written scripts](#agent-written-scripts) are approved for First Night. The configuration follow-up is approved. Review 4 uses the Resources panel’s Available column. Review 5 covers unlocked buildings only. Review 6 limits events to the most recent advance. Next in the [tool order](#wider-review) is `get_orders`.
 
 - **Working offline.** `get_map` has 41 boards including conditional radiation. `get_status` has eight sections. The two tools share world and object IDs. Live verification is outstanding. Keep the six-tool baseline as the default.
 - **Offline tested on Windows.** `get_reports` covers current and historical Daily Reports, metric selection and optional expansions per metric.
@@ -374,9 +374,13 @@ Include native power use and generation, consumption and production rates, heat,
 
 ## Decision for tool 6 — `get_events`
 
-Keep `advance` and `get_events` separate. Report why time stopped in `advance` and leave event history to explicit `get_events` calls. Include both the construction order ID and resulting building ID in each visible construction completion event. Reading history must not consume status alerts.
+**Approved history window.** Keep `advance` and `get_events` separate. Report why time stopped in `advance`. Let the agent explicitly retrieve what happened while it was asleep during the most recent advance, including an advance that ended early on an interrupt. Keep that interval available for repeated reads until the next advance replaces it. Never accumulate a run-wide history. Agents can save selected records in their own workspace. Reading events does not acknowledge status alerts.
 
-**Open for review.** Decide which changes to log and how much history to retain. The [upstream reader](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api/ApiEvents.cs#L133-L149) pages by sequence number. Only player-visible events may consume public sequence numbers or contribute to counts. Exclude internal session metadata and save paths.
+**Approved events.** Include visible building completions, digging completions, research completions, duplicant deaths, native alerts raised and cleared, and Automated Notifier triggers. Keep the construction order ID and resulting building ID together in one completion record. Record completed work even when the agent originally requested it. Exclude commands issued, agent cancellations, printed duplicant arrivals and direct configuration edits. Do not synthesize alerts from hidden measurements.
+
+**Visibility and checks.** Apply player visibility at the time of the event. Hidden activity must not affect public numbering or counts. Exclude save paths and session metadata. Verify that an alert raised and cleared during one advance leaves both records, that repeated reads are stable and that a subsequent quiet advance returns no earlier events. Preserve existing object IDs when the window expires.
+
+**Later review.** Revisit `advance` separately, including interrupts and interval boundaries. The current profile exposes `wait`. The [upstream reader](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api/ApiEvents.cs#L133-L149) pages by sequence number. The exact fields, filters and paging for the single interval remain open.
 
 ## Materials dictionary
 
