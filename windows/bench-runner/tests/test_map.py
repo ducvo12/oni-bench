@@ -709,12 +709,13 @@ class MapTest(unittest.TestCase):
 
     # ---- the other tools and the dictionary
 
-    def test_the_six_tools_are_unchanged(self):
+    def test_the_simple_tools_are_unchanged(self):
+        """All but dig, which test_dig.py has."""
         s = self.open(World())
-        self.assertEqual(s.server.session.tools[:6], server.TOOLS)
+        self.assertEqual([t for t in s.server.session.tools[:6] if t['name'] != 'dig'], [t for t in server.TOOLS if t['name'] != 'dig'])
         s.server.mail.ask = lambda line: 'got ' + line
-        self.assertEqual(s.raw('dig', dict(x=3, y=4)), dict(content=[dict(type='text', text='got dig|3|4')], isError=False))
-        self.assertEqual(s.raw('dig', dict(x=3))['content'][0]['text'], 'Error')
+        self.assertEqual(s.raw('build_cot', dict(x=3, y=4)), dict(content=[dict(type='text', text='got build_cot|3|4')], isError=False))
+        self.assertEqual(s.raw('build_cot', dict(x=3))['content'][0]['text'], 'Error')
         unknown = s.server.handle(dict(jsonrpc='2.0', id=1, method='tools/call', params=dict(name='inspect', arguments={})))
         self.assertIn('error', unknown)
 
@@ -744,7 +745,7 @@ class RunnerTest(test_run.RunTest):
         first = json.loads(said[0][1])
         self.assertEqual([b['grid'] for b in first['boards']], [b['grid'] for b in WORKED['boards']])
         self.assertIn('w must be', json.loads(said[1][1])['error'])
-        self.assertEqual(said[2][1], 'Success')
+        self.assertEqual(json.loads(said[2][1])['marked'], 1)
         self.assertEqual(json.loads(said[3][1])['viewport'], first['viewport'])
         self.assertEqual(json.loads(said[5][1]), dict(error='World unavailable'))
         other = json.loads(said[6][1])

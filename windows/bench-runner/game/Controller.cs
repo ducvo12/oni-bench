@@ -31,7 +31,7 @@ namespace BenchRun {
         // What this build can do for a profile. A new call needs code here and in Host.cs, and then a new name for the set.
         const string Bridge="run-calls/1";
         static readonly string[] Handled={"get_sandstone","get_cots","dig","build_cot","wait","submit"};
-        const string Reading=Bridge+"+map+status+reports+resources+buildable+configure+inspect+orders+find+research+skills+printables";
+        const string Reading=Bridge+"+map+status+reports+resources+buildable+configure+inspect+orders+find+research+skills+printables+dig";
         const string Metric="(calorie_generation|stress_change|disease_status|attribute_increases|errands|domesticated_critters|wild_critters|rocket_missions_underway|work_time|travel_time|personal_time|idle_time|oxygen_generation|power_usage|power_wasted)";
         const string Cycle="[1-9][0-9]{0,8}";
         const string Thing="o-?[0-9]{1,10}(g[0-9]{1,9})?(:[a-z0-9:]{0,24})?";      // the key of an object, or of an order on it
@@ -51,6 +51,7 @@ namespace BenchRun {
             {"learn_skill",new[]{"skills.",@"\Alearn_skill\|"+Thing+@"\|[A-Za-z0-9_-]{1,2000}\z"}},
             {"get_printables",new[]{"printables.",@"\Aget_printables\|all\z"}},
             {"choose_printable",new[]{"printables.",@"\Achoose_printable\|o0:offer:[0-9a-f]{8}:[1-9][0-9]{0,8}\|([1-9][0-9]{0,2}\|[1-9][0-9]{0,3}|reject\|0)\z"}},
+            {"dig_area",new[]{"dig.",@"\Adig_area\|[1-9][0-9]{0,3}(\|(-1|[0-9]{1,7})){4}\|[1-9!]\z"}},
             {"get_configure",new[]{"configure.",@"\Aget_configure\|"+Thing+@"\|[01]\z"}},
             {"configure",new[]{"configure.",@"\Aconfigure\|"+Thing+@"\|[A-Za-z0-9_-]{1,200000}\z"}},
             {"inspect_cell",new[]{"inspect.",@"\Ainspect_cell\|[1-9][0-9]{0,3}\|"+Tile+"(;"+Tile+@")*\|"+Filter+"(,"+Filter+@")*\z"}},
@@ -310,6 +311,7 @@ namespace BenchRun {
                                         people=alive;
                                     }
                                     answer(result["ok"]=="yes"?Readings[q[0]][0]+ops:"Error",result["outcome"]);
+                                    Require(result["fault"]!="yes","Orders failed inside ONI: "+result["detail"]);
                                 }
                             }
                             else if(!ordered){ops++;ordered=true;s.Publish("op."+ops,s.Id+"|"+(q[0]=="dig"?"dig":"build")+"|"+q[1]+"|"+q[2]);}

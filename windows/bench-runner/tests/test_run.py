@@ -120,6 +120,8 @@ MOVES = dict(
     printables=[[call('choose_printable', offer_id=1, choice=1)], [call('get_printables')], [call('get_printables')], [call('choose_printable', offer_id=1, choice=3)], [call('choose_printable', offer_id=1, choice=2, world=0)],
                 [call('run_script', code=PRINT)], [call('wait', seconds=30)], [call('get_sandstone')], [call('choose_printable', offer_id=1, choice='reject')], [call('submit')]],
     crowd=[[call('get_printables')], [call('get_printables')], [call('submit')]],
+    dig=[[call('dig', x=103, y=206, w=-2, priority='!')], [call('dig', x=-10 ** 20, y=205, w=10 ** 21, h=2)], [call('dig', x=5, y=5, w=0)], [call('dig', x=1, y=1, world=3)], [call('dig', y=1)],
+         [call('run_script', code='return [dig(x=100, y=210, h=-1)["marked"] for _ in range(2)]')], [call('wait', seconds=30)], [call('get_sandstone')], [call('submit')]],
     configure=[[call('get_map', overlays=['structures'])], [call('get_configure', id=1)], [call('configure', id=1, settings=dict(sweep_only=True, name='Größe "|" €'))],
                [call('configure', id=1, settings=dict(capacity_kg=20001))], [call('configure', id=9999, settings=dict(sweep_only=True))],
                [call('configure', id=1, action='empty_storage')], [call('configure', id=1, copy_from=1)], [call('configure', id=1, action='empty_storage', copy_from=1)], [call('submit')]],

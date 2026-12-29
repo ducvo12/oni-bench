@@ -1,4 +1,4 @@
-"""The scripted rehearsal of the profile baseline-v1: the same server, tools and controller as the contestant, without a model.
+"""The scripted rehearsal of baseline-v1 and map-v1: the same server, tools and controller as the contestant, without a model.
 
     python -B scripted.py run <session>       started by BenchRunner.exe attend rehearse
 """
@@ -42,6 +42,11 @@ def facts(path):
     raise OSError(f'{path.name} could not be read')
 
 
+def dug(answer):
+    """The answer of baseline-v1 as it is, or from that of map-v1 how many tiles are marked now and were before"""
+    return (json.loads(answer)['marked'], json.loads(answer)['already_marked']) if answer.startswith('{"marked"') else answer
+
+
 def run(folder):
     def expect(ok, what):
         print('ok   ' if ok else 'FAIL ', what, flush=True)
@@ -61,8 +66,8 @@ def run(folder):
     expect(clock() == after, 'the clock stood still for 5 real seconds')
     expect((total > 304 or call('wait', seconds=min(300, total)) == 'Error') and clock() == after, 'more than the time left runs nothing')
     x, y = map(int, scout['dig'].split(','))
-    expect(call('dig', x=x, y=y) == 'Success', 'dig')
-    expect(call('dig', x=x, y=y) == 'Error', 'the same dig again')
+    expect(dug(call('dig', x=x, y=y)) in ('Success', (1, 0)), 'dig')
+    expect(dug(call('dig', x=x, y=y)) in ('Error', (0, 1)), 'the same dig again')
     for _ in range(4):
         call('wait', seconds=20)
         now = float(call('get_sandstone'))

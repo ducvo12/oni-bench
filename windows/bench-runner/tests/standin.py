@@ -120,6 +120,16 @@ class Pod:
         return dict(accepted=True)
 
 
+def area(digs, *ends):
+    """The part of the map above in the rectangle, enough for the way of a call through the runner. test_dig.py has the real rules."""
+    left, bottom, right, top = map(int, ends)
+    cells = [(x, y) for x in range(100, 120) for y in range(205, 211) if left <= x <= right and bottom <= y <= top]
+    kinds = {c: 'undiggable' if c[1] == 205 else 'already_marked' if c in digs else 'marked' if c[0] < 104 else 'unrevealed' if c[0] > 113 else 'not_solid' for c in cells}
+    digs.update(c for c, kind in kinds.items() if kind == 'marked')
+    seen = {k: list(kinds.values()).count(k) for k in ('marked', 'already_marked', 'not_solid', 'undiggable', 'occupied', 'unrevealed')}
+    return dict(seen, insufficient_skill=sum(kind == 'marked' and c[0] == 100 for c, kind in kinds.items()))
+
+
 def inspection(verb, asked, *more):
     """One table, enough for the way of a call through the runner. test_inspect.py has the real rules."""
     if verb == 'inspect_cell' and asked != '1':
@@ -207,6 +217,8 @@ def game():
                     put('skills' + op.suffix, json.dumps(school.answer(verb, x, y)))
                 elif verb in ('get_printables', 'choose_printable'):
                     put('printables' + op.suffix, json.dumps(pod.answer(verb, x, y)))
+                elif verb == 'dig_area':
+                    put('dig' + op.suffix, json.dumps(area(g['digs'], y, *more[:3]) if x in worlds else {}))
                 elif verb in ('get_configure', 'configure'):
                     put('configure' + op.suffix, json.dumps(panel(verb, y)))
                 elif verb.startswith('inspect_'):

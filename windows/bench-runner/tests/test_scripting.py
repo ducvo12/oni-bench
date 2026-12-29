@@ -467,13 +467,13 @@ except ToolError as failed:
         s, asked = self.open(), []
         s.server.mail.ask = lambda line: asked.append(line) or 'Success'
         for call in 'wait(seconds=30)', 'submit()', 'run_script(code="return 1")':
-            got = self.fails(s, 'script_error', f'dig(x=1, y=2)\n{call}\ndig(x=3, y=4)')
-            self.assertEqual((got['type'], got['completed'], 'not_available_in_scripts' in got['message'], got['line']), ('ToolError', dict(dig=1), True, 2))
-        self.assertEqual(asked, ['dig|1|2'] * 3)
-        self.assertEqual(self.script(s, 'return dig(x=1, y=2)'), 'Success')
+            got = self.fails(s, 'script_error', f'build_cot(x=1, y=2)\n{call}\nbuild_cot(x=3, y=4)')
+            self.assertEqual((got['type'], got['completed'], 'not_available_in_scripts' in got['message'], got['line']), ('ToolError', dict(build_cot=1), True, 2))
+        self.assertEqual(asked, ['build_cot|1|2'] * 3)
+        self.assertEqual(self.script(s, 'return build_cot(x=1, y=2)'), 'Success')
         s.server.mail.ask = lambda line: 'Error'
-        self.assertEqual(self.fails(s, 'script_error', 'dig(x=1, y=2)')['message'], 'dig: Error')
-        self.assertEqual(self.fails(s, 'script_error', 'dig(x=1)')['message'], 'dig: Error')
+        self.assertEqual(self.fails(s, 'script_error', 'build_cot(x=1, y=2)')['message'], 'build_cot: Error')
+        self.assertEqual(self.fails(s, 'script_error', 'build_cot(x=1)')['message'], 'build_cot: Error')
 
 
 class IsolationTest(unittest.TestCase):
@@ -573,7 +573,7 @@ class RunnerTest(test_run.RunTest):
         self.assertEqual([r[0] for r in json.loads(said[8])['files']['rows']], ['notes/seen.py', 'scripts/look.py'])
         log = (self.folder / 'calls.log').read_text(encoding='utf-8-sig')
         self.assertEqual([line.split('|')[2] for line in log.splitlines()],
-                         ['get_map', 'get_map', 'get_status', 'get_reports', 'inspect_id', 'configure', 'get_status', 'dig', 'wait', 'inspect_id', 'submit'], 'each inner call is counted')
+                         ['get_map', 'get_map', 'get_status', 'get_reports', 'inspect_id', 'configure', 'get_status', 'dig_area', 'wait', 'inspect_id', 'submit'], 'each inner call is counted')
         self.assertEqual((self.folder / 'commands.log').read_text().split('\n')[:-1], ['load', 'advance 15 1 Standard', 'advance 30 3 Standard', 'save'])
         # What the model received in the whole run has nothing of what only the script read.
         entries = [json.loads(line) for line in (self.folder / 'server.jsonl').read_text(encoding='utf-8').splitlines()]

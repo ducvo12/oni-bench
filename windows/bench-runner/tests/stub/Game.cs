@@ -66,7 +66,7 @@ namespace UnityEngine {
         public T GetComponent<T>(){return gameObject.GetComponent<T>();}
     }
 }
-public class KMonoBehaviour:Component {}
+public class KMonoBehaviour:Component {public bool isSpawned=true;}
 public sealed partial class Transform:Component {}
 public struct Vector2I {public int x,y;}
 public struct CellOffset {public int x,y;public CellOffset(int a,int b){x=a;y=b;}}
@@ -120,7 +120,7 @@ public static partial class ElementLoader {
     }
     public static Element FindElementByHash(SimHashes id){return All[id];}
 }
-public static class Grid {
+public static partial class Grid {
     public static readonly int WidthInCells=140,HeightInCells=64;
     public static readonly Cells<byte> Visible=new Cells<byte>(null);
     public static readonly Cells<byte> WorldIdx=new Cells<byte>(null);
@@ -207,7 +207,7 @@ public sealed partial class Immigration {public static readonly Immigration Inst
 public sealed class GameFlowManager:UnityEngine.Object {public static readonly GameFlowManager Instance=new GameFlowManager();public bool over;public bool IsGameOver(){return over;}}
 public sealed class Operational:KMonoBehaviour {public bool IsOperational=true,IsActive;}
 public sealed class Telepad:KMonoBehaviour {}
-public enum ObjectLayer {Building=1,Backwall=2,FoundationTile=9,GasConduit=12,LiquidConduit=16,LiquidConduitConnection=19,SolidConduit=20,Wire=26,WireConnectors=29,LogicGate=30,LogicWire=31}
+public enum ObjectLayer {Building=1,Backwall=2,DigPlacer=7,FoundationTile=9,GasConduit=12,LiquidConduit=16,LiquidConduitConnection=19,SolidConduit=20,Wire=26,WireConnectors=29,LogicGate=30,LogicWire=31,NumLayers=45}
 public enum ConduitType {None,Gas,Liquid,Solid}
 public enum Orientation {Neutral,R90,R180,R270,NumRotations,FlipH,FlipV}
 public interface ISecondaryInput {bool HasSecondaryConduitType(ConduitType t);CellOffset GetSecondaryConduitOffset(ConduitType t);}
@@ -315,16 +315,17 @@ public sealed class KPrefabID:KMonoBehaviour {
     public bool HasTag(Tag t){return tags.Contains(t.Name);}
 }
 public static partial class Assets {public static GameObject GetPrefab(Tag t){var g=new GameObject{prefab=true};g.Add(new KSelectable{shown=t.Name=="HatchHard"?"Stone Hatch":t.Name});return g;}}
-public sealed class KSelectable:KMonoBehaviour {public string shown="";public bool IsSelectable=true;public StatusItemGroup group;public StatusItemGroup GetStatusItemGroup(){return group;}public string GetName(){return "<link=\"X\">"+shown+"</link>";}}
+public sealed class KSelectable:KMonoBehaviour {public string shown="";public bool IsSelectable=true;public StatusItemGroup group;public StatusItemGroup GetStatusItemGroup(){return group;}public List<StatusItem> shows=new List<StatusItem>();public bool HasStatusItem(StatusItem s){return shows.Contains(s);}public string GetName(){return "<link=\"X\">"+shown+"</link>";}}
 public sealed class PrimaryElement:KMonoBehaviour {
     public SimHashes ElementID;public float Mass=1,Units=1,Temperature=300;public byte DiseaseIdx=255;public int DiseaseCount;
     public Element Element{get{return ElementLoader.All[ElementID];}}
 }
-public sealed class PrioritySetting {public int priority_value;}
+public struct PrioritySetting {public PriorityScreen.PriorityClass priority_class;public int priority_value;public PrioritySetting(PriorityScreen.PriorityClass c,int v){priority_class=c;priority_value=v;}}
 public sealed class Prioritizable:KMonoBehaviour {
     public int value=5;public bool top;
     public bool IsPrioritizable(){return true;}
     public bool IsTopPriority(){return top;}
+    public void SetMasterPriority(PrioritySetting s){value=s.priority_value;top=s.priority_class==PriorityScreen.PriorityClass.topPriority;}
     public PrioritySetting GetMasterPriority(){return new PrioritySetting{priority_value=value};}
 }
 public sealed class WiltCondition:KMonoBehaviour {public bool wilting;public bool IsWilting(){return wilting;}public string causes="";public string WiltCausesString(){return causes;}}
@@ -558,7 +559,7 @@ public static partial class Program {
         string start=reader.Start();
         Console.WriteLine(start);
         foreach(var q in a.Skip(1)){
-            if(Ordering(worlds,reader,q) || Inspected(worlds,reader,q) || Configured(worlds,reader,q) || Worked(worlds,q) || Stocked(worlds,q) || Listed(worlds,q) || Researched(q) || Learned(worlds,reader,q) || Printed(worlds,q) || Happens(q))continue;
+            if(Ordering(worlds,reader,q) || Inspected(worlds,reader,q) || Configured(worlds,reader,q) || Worked(worlds,q) || Stocked(worlds,q) || Listed(worlds,q) || Researched(q) || Learned(worlds,reader,q) || Printed(worlds,q) || Dug(worlds,q) || Happens(q))continue;
             // <world>,<left>,<bottom>,<width>,<height> is a map, <world>:<sections> a status, and reports|<cycles>|<metrics>|<expand> the Daily Reports
             Watch.On=true;
             string text=q.StartsWith("reports|")?BenchRun.ReportReader.Read(("s|get_"+q).Split('|')):q.Contains(':')?colony.Read(("s|get_status|"+q.Replace(':','|')).Split('|')):reader.Read(("s|get_map|"+q.Replace(',','|')).Split('|'));

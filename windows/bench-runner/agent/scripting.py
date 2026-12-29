@@ -279,7 +279,7 @@ class Script:
         calls[name] = calls.get(name, 0) + 1
         self.facts['call_seconds'] = round(self.facts['call_seconds'] + time.monotonic() - began, 3)
         self.facts['observed'] += len(text)
-        if ok and name in CHANGING and text != b'{"accepted":false}':      # a technology that is completed already
+        if ok and name in CHANGING and text != b'{"accepted":false}' and not text.startswith(b'{"marked":0,'):      # a technology that is completed already, or no new order
             self.completed[name] = self.completed.get(name, 0) + 1
         return dict(ok=ok), text
 
