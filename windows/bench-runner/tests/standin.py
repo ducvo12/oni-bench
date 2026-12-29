@@ -130,6 +130,22 @@ def area(digs, *ends):
     return dict(seen, insufficient_skill=sum(kind == 'marked' and c[0] == 100 for c, kind in kinds.items()))
 
 
+def blueprint(plans, verb, kind, way, priority, materials, points):
+    """Two types, once per place, enough for the way of a call through the runner. test_build.py has the real rules."""
+    kind, *materials = (base64.urlsafe_b64decode(n + '=' * (-len(n) % 4)).decode() for n in [kind, *(materials.split(',') if materials != '-' else [])])
+    if kind not in ('Cot', 'Tile'):
+        return dict(error='type', more=None)
+    path = [tuple(map(int, p.split(','))) for p in points.split(';')]
+    if verb == 'drag':
+        new = {(x, y) for a, b in zip(path, path[1:]) for x in range(min(a[0], b[0]), max(a[0], b[0]) + 1) for y in range(min(a[1], b[1]), max(a[1], b[1]) + 1)} - set(plans)
+        plans += new
+        return dict(placed=len(new), joined_existing=0, skipped=0, materials=(materials or ['Sandstone']) if new else [], warnings=[], reason=None, code=None)
+    if path[0] in plans:
+        return dict(accepted=False, reason='Must be built in unoccupied space')
+    plans.append(path[0])
+    return dict(accepted=True, key=f'o{7000 + len(plans)}', materials=materials or ['Sandstone'], warnings=['Colony Lacks Skill'] if priority == '!' else [])
+
+
 def inspection(verb, asked, *more):
     """One table, enough for the way of a call through the runner. test_inspect.py has the real rules."""
     if verb == 'inspect_cell' and asked != '1':
@@ -145,7 +161,7 @@ def inspection(verb, asked, *more):
 
 
 def game():
-    tree, school, pod = Research(), Skills(), Pod()
+    tree, school, pod, blueprints = Research(), Skills(), Pod(), []
     g = dict(phase='Ready', note='Ready', clock=76.1, goal=0, done=0, stock=820.0, digs=set(), plans=[], cots=[], dug=0)
 
     def report():
@@ -219,6 +235,8 @@ def game():
                     put('printables' + op.suffix, json.dumps(pod.answer(verb, x, y)))
                 elif verb == 'dig_area':
                     put('dig' + op.suffix, json.dumps(area(g['digs'], y, *more[:3]) if x in worlds else {}))
+                elif verb in ('place', 'drag'):
+                    put('place' + op.suffix, json.dumps(blueprint(blueprints, verb, y, *more) if x in worlds else {}))
                 elif verb in ('get_configure', 'configure'):
                     put('configure' + op.suffix, json.dumps(panel(verb, y)))
                 elif verb.startswith('inspect_'):

@@ -30,8 +30,9 @@ using UnityEngine;
 //                  or <session>|get_research|all or <session>|set_research|<name>, which write research.<n>. See ResearchReader.cs,
 //                  or <session>|get_skills|<objects> or <session>|learn_skill|<object>|<name>, which write skills.<n>. See SkillReader.cs,
 //                  or <session>|dig_area|<world>|<left>|<bottom>|<right>|<top>|<priority>, which writes dig.<n>. See DigArea.cs,
+//                  or <session>|place|<world>|<type>|<orientation>|<priority>|<materials>|<x>,<y>, or drag with several points, which write place.<n>. See BlueprintOrder.cs,
 //                  or <session>|get_printables|all or <session>|choose_printable|<offer>|<card or reject>|<world or 0>, which write printables.<n>. See PrintableReader.cs.
-//                  All only after map with x=1, which writes map.start. dig_area, configure, set_research, learn_skill and choose_printable are the only ones of them
+//                  All only after map with x=1, which writes map.start. dig_area, place, drag, configure, set_research, learn_skill and choose_printable are the only ones of them
 //                  that change something. The first get_printables of an offer makes the game roll its cards
 //   op.<n>.done    its outcome. After choose_printable also people=, how many duplicants live now
 //   alarms         the Automated Notifiers that have triggered. See NotifierWatch.cs. Also only after map with x=1
@@ -48,7 +49,7 @@ namespace BenchRun {
         string last;
         NativeDig dig;
         NativeBuild build;
-        IEnumerator<string> printing,digging;
+        IEnumerator<string> printing,digging,placing;
         bool failed;
         int frame=-1,pausedFrame=-1,startFrame,done;
         double pausedClock,startClock,nextLook;
@@ -81,6 +82,7 @@ namespace BenchRun {
             }
             if(printing!=null){Print();return;}
             if(digging!=null){Dig();return;}
+            if(placing!=null){Place();return;}
             if(s.Cancelled || phase()!="Paused" || SpeedControlScreen.Instance==null ||
                 Depth!=1){pausedFrame=-1;return;}
             if(pausedFrame<0 || Clock!=pausedClock){pausedFrame=frame;pausedClock=Clock;}
@@ -119,6 +121,19 @@ namespace BenchRun {
             Done(fault==null,fault??"written",detail,fault!=null && area.Began);
         }
 
+        // One step of place or drag. Whatever happens, the construction menu is put away afterwards. A failure after the click ends the run, as for any other order.
+        void Place(){
+            string fault=null,detail=null;
+            try{
+                if(!placing.MoveNext())throw new InvalidOperationException("no answer");
+                if(placing.Current==null)return;
+                s.Publish("place."+(done+1),placing.Current);
+            }catch(Exception e){fault="place unavailable";detail=e.GetType().Name+". "+e.Message;}
+            placing=null;
+            blueprint.Close();
+            Done(fault==null,fault??"written",detail,fault!=null && blueprint.Began);
+        }
+
         // What must hold before an order or a reading, or null.
         string Waiting(){
             string no=NativeDig.Blocked();
@@ -151,16 +166,18 @@ namespace BenchRun {
         SkillReader skills;
         PrintableReader printables;
         DigArea area;
+        BlueprintOrder blueprint;
         NotifierWatch notifiers;
         void Take(){
             int n=done+1;
             string request=s.Read("op."+n);
             var q=request.Split('|');
-            if(maps!=null && q[0]==s.Id && q.Length>2 && (q[1]=="get_printables" || q[1]=="choose_printable" || q[1]=="dig_area" && q.Length==8)){
+            if(maps!=null && q[0]==s.Id && q.Length>2 && (q[1]=="get_printables" || q[1]=="choose_printable" || q[1]=="dig_area" && q.Length==8 || (q[1]=="place" || q[1]=="drag") && q.Length==8)){
                 if(!s.Fresh("heartbeat",5))throw new FormatException("No controller");
                 using(new FileStream(s.At("op."+n+".taken"),FileMode.CreateNew,FileAccess.Write,FileShare.None)){}
                 startFrame=frame;startClock=Clock;
                 if(q[1]=="dig_area")digging=area.Start(q);
+                else if(q[1]=="place" || q[1]=="drag")placing=blueprint.Start(q);
                 else printing=printables.Start(q);
                 return;
             }
@@ -184,7 +201,7 @@ namespace BenchRun {
             else if(m.Groups[2].Value=="build")build=new NativeBuild(new[]{new Order(Survey.Cot,x,y,Survey.Material)});
             else{
                 Map();
-                if(x==1){var worlds=new Worlds();maps=new MapReader(worlds);colony=new StatusReader(worlds);resources=new ResourceReader(worlds);buildable=new BuildReader(worlds);settings=new Configurator(worlds,maps);inspector=new InspectReader(worlds,maps);orders=new OrderReader(worlds,maps);finder=new FindReader(worlds,maps);skills=new SkillReader(worlds,maps);printables=new PrintableReader(worlds,()=>Session.Now,Guid.NewGuid().ToString("N").Substring(0,8));area=new DigArea(worlds,()=>Session.Now,NativeDig.Blocked);notifiers=new NotifierWatch(worlds,()=>Clock);watch(notifiers);s.Publish("map.start",maps.Start());}
+                if(x==1){var worlds=new Worlds();maps=new MapReader(worlds);colony=new StatusReader(worlds);resources=new ResourceReader(worlds);buildable=new BuildReader(worlds);settings=new Configurator(worlds,maps);inspector=new InspectReader(worlds,maps);orders=new OrderReader(worlds,maps);finder=new FindReader(worlds,maps);skills=new SkillReader(worlds,maps);printables=new PrintableReader(worlds,()=>Session.Now,Guid.NewGuid().ToString("N").Substring(0,8));area=new DigArea(worlds,()=>Session.Now,NativeDig.Blocked);blueprint=new BlueprintOrder(worlds,()=>Session.Now,NativeDig.Blocked);notifiers=new NotifierWatch(worlds,()=>Clock);watch(notifiers);s.Publish("map.start",maps.Start());}
                 Done(true,"written",null,false);
             }
         }

@@ -142,7 +142,7 @@ public static partial class Grid {
 public sealed partial class WorldContainer:KMonoBehaviour {
     public int id;public float food;public WorldContainer worldInventory{get{return this;}}public bool IsDiscovered,IsModuleInterior;public float DiscoveryTimestamp;public Vector2 minimumBounds,maximumBounds;
 }
-// Without activeWorld: the reader must not depend on what the game shows.
+// activeWorld is in Blueprint.cs: the reader must not depend on what the game shows.
 public sealed partial class ClusterManager {
     public static readonly ClusterManager Instance=new ClusterManager();
     public List<WorldContainer> WorldContainers=new List<WorldContainer>();
@@ -174,6 +174,7 @@ public sealed class GameClock {
     public int cycle;public float seconds=125.9f;
     public int GetCycle(){return cycle;}
     public float GetTimeSinceStartOfCycle(){return seconds;}
+    public float GetTime(){return cycle*600+seconds;}
     public bool IsNighttime(){return seconds>=525;}
 }
 public class WorldResourceAmountTracker<T> where T:WorldResourceAmountTracker<T>,new() {
@@ -207,7 +208,7 @@ public sealed partial class Immigration {public static readonly Immigration Inst
 public sealed class GameFlowManager:UnityEngine.Object {public static readonly GameFlowManager Instance=new GameFlowManager();public bool over;public bool IsGameOver(){return over;}}
 public sealed class Operational:KMonoBehaviour {public bool IsOperational=true,IsActive;}
 public sealed class Telepad:KMonoBehaviour {}
-public enum ObjectLayer {Building=1,Backwall=2,DigPlacer=7,FoundationTile=9,GasConduit=12,LiquidConduit=16,LiquidConduitConnection=19,SolidConduit=20,Wire=26,WireConnectors=29,LogicGate=30,LogicWire=31,NumLayers=45}
+public enum ObjectLayer {Building=1,Backwall=2,DigPlacer=7,FoundationTile=9,ReplacementTile=11,GasConduit=12,LiquidConduit=16,LiquidConduitTile=17,ReplacementLiquidConduit=18,LiquidConduitConnection=19,SolidConduit=20,Wire=26,WireTile=27,ReplacementWire=28,WireConnectors=29,LogicGate=30,LogicWire=31,NumLayers=45}
 public enum ConduitType {None,Gas,Liquid,Solid}
 public enum Orientation {Neutral,R90,R180,R270,NumRotations,FlipH,FlipV}
 public interface ISecondaryInput {bool HasSecondaryConduitType(ConduitType t);CellOffset GetSecondaryConduitOffset(ConduitType t);}
@@ -228,8 +229,9 @@ public sealed partial class BuildingDef {
 }
 public class Building:KMonoBehaviour {
     public BuildingDef Def;
-    public Orientation Orientation{get{return Orientation.Neutral;}}
-    public CellOffset GetRotatedOffset(CellOffset o){return o;}
+    public ObjectLayer? layer;public Orientation turn;
+    public Orientation Orientation{get{return turn;}}
+    public CellOffset GetRotatedOffset(CellOffset o){return Rotatable.GetRotatedCellOffset(o,turn);}
     int At(CellOffset o){return Grid.OffsetCell(gameObject.cell,o);}
     public int GetUtilityInputCell(){return At(Def.input);}
     public int GetUtilityOutputCell(){return At(Def.output);}
@@ -263,7 +265,8 @@ public sealed class WireUtilityNetworkLink:UtilityNetworkLink {}
 public sealed class LogicUtilityNetworkLink:UtilityNetworkLink {public LogicWire.BitDepth bitDepth;}
 public sealed class ConduitBridge:KMonoBehaviour {public ConduitType type;}
 public sealed class SolidConduitBridge:KMonoBehaviour {}
-public sealed class KAnimGraphTileVisualizer:KMonoBehaviour {public int Connections;}
+[Flags] public enum UtilityConnections {Left=1,Right=2,Up=4,Down=8}
+public sealed class KAnimGraphTileVisualizer:KMonoBehaviour {public UtilityConnections Connections;}
 public sealed class Battery:KMonoBehaviour {public float JoulesAvailable,Capacity;}
 public sealed class PowerTransformer:KMonoBehaviour {}
 public sealed class LogicWire:KMonoBehaviour {public enum BitDepth {OneBit,FourBit}public BitDepth MaxBitDepth;}
@@ -326,7 +329,7 @@ public sealed class Prioritizable:KMonoBehaviour {
     public bool IsPrioritizable(){return true;}
     public bool IsTopPriority(){return top;}
     public void SetMasterPriority(PrioritySetting s){value=s.priority_value;top=s.priority_class==PriorityScreen.PriorityClass.topPriority;}
-    public PrioritySetting GetMasterPriority(){return new PrioritySetting{priority_value=value};}
+    public PrioritySetting GetMasterPriority(){return new PrioritySetting(top?PriorityScreen.PriorityClass.topPriority:PriorityScreen.PriorityClass.basic,value);}
 }
 public sealed class WiltCondition:KMonoBehaviour {public bool wilting;public bool IsWilting(){return wilting;}public string causes="";public string WiltCausesString(){return causes;}}
 public sealed class Growing:KMonoBehaviour {
@@ -503,9 +506,9 @@ public static partial class Program {
         Build("Tile","Tile",at,10,1,1,false,d=>{d.IsFoundation=true;d.ObjectLayer=ObjectLayer.FoundationTile;});
         Build("Bed","Cot",at,11,2,2,false,null).GetComponent<Deconstructable>().chore=new Chore{id=70};
         Build("InsulationTile","Insulated Tile",at+2,10,1,1,true,d=>{d.IsFoundation=true;d.ObjectLayer=ObjectLayer.FoundationTile;});
-        Build("Wire","Wire",at,13,1,1,false,d=>d.ObjectLayer=ObjectLayer.Wire).Add(new KAnimGraphTileVisualizer{Connections=3});
-        Build("LiquidConduit","Liquid Pipe",at+1,13,1,1,false,d=>d.ObjectLayer=ObjectLayer.LiquidConduit).Add(new KAnimGraphTileVisualizer{Connections=2});
-        Build("LiquidConduit","Liquid Pipe",at+2,13,1,1,true,d=>d.ObjectLayer=ObjectLayer.LiquidConduit).Add(new KAnimGraphTileVisualizer{Connections=1});
+        Build("Wire","Wire",at,13,1,1,false,d=>d.ObjectLayer=ObjectLayer.Wire).Add(new KAnimGraphTileVisualizer{Connections=(UtilityConnections)3});
+        Build("LiquidConduit","Liquid Pipe",at+1,13,1,1,false,d=>d.ObjectLayer=ObjectLayer.LiquidConduit).Add(new KAnimGraphTileVisualizer{Connections=(UtilityConnections)2});
+        Build("LiquidConduit","Liquid Pipe",at+2,13,1,1,true,d=>d.ObjectLayer=ObjectLayer.LiquidConduit).Add(new KAnimGraphTileVisualizer{Connections=(UtilityConnections)1});
         Build("LiquidConduitBridge","Liquid Bridge",at,15,3,1,false,d=>{d.ObjectLayer=ObjectLayer.LiquidConduitConnection;d.input=one;d.output=new CellOffset(2,0);
             d.BuildingComplete.Add(new ConduitBridge{type=ConduitType.Liquid});});
         Build("WireBridge","Wire Bridge",at,16,3,1,false,d=>{d.ObjectLayer=ObjectLayer.WireConnectors;d.BuildingComplete.Add(new WireUtilityNetworkLink{link1=one,link2=new CellOffset(2,0)});});
@@ -559,7 +562,7 @@ public static partial class Program {
         string start=reader.Start();
         Console.WriteLine(start);
         foreach(var q in a.Skip(1)){
-            if(Ordering(worlds,reader,q) || Inspected(worlds,reader,q) || Configured(worlds,reader,q) || Worked(worlds,q) || Stocked(worlds,q) || Listed(worlds,q) || Researched(q) || Learned(worlds,reader,q) || Printed(worlds,q) || Dug(worlds,q) || Happens(q))continue;
+            if(Ordering(worlds,reader,q) || Inspected(worlds,reader,q) || Configured(worlds,reader,q) || Worked(worlds,q) || Stocked(worlds,q) || Listed(worlds,q) || Researched(q) || Learned(worlds,reader,q) || Printed(worlds,q) || Dug(worlds,q) || Placing(worlds,q) || Happens(q))continue;
             // <world>,<left>,<bottom>,<width>,<height> is a map, <world>:<sections> a status, and reports|<cycles>|<metrics>|<expand> the Daily Reports
             Watch.On=true;
             string text=q.StartsWith("reports|")?BenchRun.ReportReader.Read(("s|get_"+q).Split('|')):q.Contains(':')?colony.Read(("s|get_status|"+q.Replace(':','|')).Split('|')):reader.Read(("s|get_map|"+q.Replace(',','|')).Split('|'));

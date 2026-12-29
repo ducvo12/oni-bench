@@ -232,7 +232,7 @@ public static partial class Program {
         bench.Add(new LogicPorts{inputPortInfo=new[]{new LogicPorts.Port{cellOffset=new CellOffset(1,0),spriteType=LogicPortSpriteType.RibbonInput}}});
         bench.Add(new EnergyConsumer{WattsUsed=60,WattsNeededWhenActive=120});bench.Add(new Workable{worker=Of("Ada").Add(new Worker())});
         bench.Add(new Assignable{assignee=Components.MinionAssignablesProxy.Items[0]});bench.Add(new HighEnergyParticleStorage{Particles=12.7f});
-        Build("SolidConduit","Conveyor Rail",7,34,1,1,false,d=>d.ObjectLayer=ObjectLayer.SolidConduit).Add(new KAnimGraphTileVisualizer{Connections=3});
+        Build("SolidConduit","Conveyor Rail",7,34,1,1,false,d=>d.ObjectLayer=ObjectLayer.SolidConduit).Add(new KAnimGraphTileVisualizer{Connections=(UtilityConnections)3});
         var cargo=Loose("Cuprite","Copper Ore",7,34,20);cargo.GetComponent<KPrefabID>().tags.Add("StoredPrivate");Game.Instance.solidConduitFlow.cargo[cargo.cell]=cargo.GetComponent<Pickupable>();
         var ribbon=Build("LogicRibbon","Automation Ribbon",8,34,1,1,false,d=>d.ObjectLayer=ObjectLayer.LogicWire);ribbon.Add(new KAnimGraphTileVisualizer());ribbon.Add(new LogicWire{MaxBitDepth=LogicWire.BitDepth.FourBit});
         Build("WireBridgeHighWattage","Heavi-Watt Joint Plate",9,34,1,1,false,d=>{d.IsFoundation=true;d.BuildingComplete.Add(new WireUtilityNetworkLink{link1=new CellOffset(-1,0),link2=new CellOffset(1,0)});});

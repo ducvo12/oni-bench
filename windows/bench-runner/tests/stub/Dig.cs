@@ -7,25 +7,25 @@ using System.Linq;
 using UnityEngine;
 
 public static class ToolParameterMenu {public static class FILTERLAYERS {public static readonly string TILES="TILES",NATURALBACKWALL="NATURALBACKWALL",UPROOTPLANTS="UPROOTPLANTS";}}
-public static class PriorityScreen {public enum PriorityClass {idle=-1,basic,high,personalNeeds,topPriority,compulsory}}
+public sealed partial class PriorityScreen {public enum PriorityClass {idle=-1,basic,high,personalNeeds,topPriority,compulsory}}
 public sealed class DigTool {
     public static readonly DigTool Instance=new DigTool();
     public List<string> On=new List<string>{"TILES","UPROOTPLANTS"};
     public bool IsActiveLayer(string layer){return On.Contains(layer);}
 }
-public static class InterfaceTool {public static readonly Klei.Input.InterfaceToolConfig ActiveConfig=new Klei.Input.InterfaceToolConfig();}
+public class InterfaceTool:KMonoBehaviour {public GameObject visualizer;public static readonly Klei.Input.InterfaceToolConfig ActiveConfig=new Klei.Input.InterfaceToolConfig();}
 public static partial class Grid {
     public static bool IsVisible(int c){return Visible[c]>0;}
     public static readonly ObjectLayerIndexer Objects=new ObjectLayerIndexer();
     public sealed class ObjectLayerIndexer {
         static bool On(GameObject g,int layer){
             if(layer==(int)ObjectLayer.DigPlacer)return g.parts.OfType<Diggable>().Any();
-            return g.parts.OfType<Building>().Any(b=>(int)b.Def.ObjectLayer==layer);
+            return g.parts.OfType<Building>().Any(b=>(int)(b.layer??b.Def.ObjectLayer)==layer || (b.layer??b.Def.ObjectLayer)==b.Def.ObjectLayer && b.Def.TileLayer!=ObjectLayer.NumLayers && (int)b.Def.TileLayer==layer) && !g.parts.OfType<Constructable>().Any(c=>!c.isSpawned && g.parts.OfType<Rotatable>().Any());      // one that can be turned is there when it starts
         }
         public GameObject this[int c,int layer]{get{Watch.Cell(c,"objects");return UnityEngine.Object.World.FirstOrDefault(g=>g.Cells().Contains(c) && On(g,layer));}}
     }
 }
-namespace Database {public sealed class BuildingStatusItems {public StatusItem ColonyLacksRequiredSkillPerk=new StatusItem{Id="Colony"},ClusterColonyLacksRequiredSkillPerk=new StatusItem{Id="Cluster"},DigRequiresSkillPerk=new StatusItem{Id="Ready"};}}
+namespace Database {public sealed class BuildingStatusItems {public StatusItem ColonyLacksRequiredSkillPerk=new StatusItem{Id="Colony"},ClusterColonyLacksRequiredSkillPerk=new StatusItem{Id="Cluster"},DigRequiresSkillPerk=new StatusItem{Id="Ready"},InvalidBuildingLocation=new StatusItem{Id="Place"};}}
 public sealed partial class Db {public Database.BuildingStatusItems BuildingStatusItems=new Database.BuildingStatusItems();}
 namespace Klei.Input {
     public sealed class InterfaceToolConfig {public readonly DigAction DigAction=new DigAction();}

@@ -35,23 +35,23 @@ The 50% usage-window guard, the subscription check and the approvals cannot be c
 
 ## The profile `map-v1`
 
-The six tools of `baseline-v1`, all but `dig` unchanged, a `dig` for whole rectangles, and `get_map`, `get_status`, `get_reports`, `get_resources`, `get_buildable`, `get_orders`, `find`, `get_research`, `set_research`, `get_skills`, `learn_skill`, `get_printables`, `choose_printable`, `get_configure`, `configure`, `inspect_cell`, `inspect_id`, `inspect_dupe`, `run_script` and five tools for files as designed in [`research/mcp-design.md`](../../research/mcp-design.md). Choose it with `--set profile=map-v1`. The default stays
+The six tools of `baseline-v1`, all but `dig` unchanged, a `dig` for whole rectangles, `build`, and `get_map`, `get_status`, `get_reports`, `get_resources`, `get_buildable`, `get_orders`, `find`, `get_research`, `set_research`, `get_skills`, `learn_skill`, `get_printables`, `choose_printable`, `get_configure`, `configure`, `inspect_cell`, `inspect_id`, `inspect_dupe`, `run_script` and five tools for files as designed in [`research/mcp-design.md`](../../research/mcp-design.md). Choose it with `--set profile=map-v1`. The default stays
 `baseline-v1`. **It has only been tested offline. Its first live run should be watched, and compared with the screen.**
 
 - `game/MapReader.cs` reads one rectangle inside ONI, only cells and objects the player can see. `game/StatusReader.cs` reads the sections of
   `get_status`. Both are partly adapted from an MIT project: `game/THIRD_PARTY_NOTICES.md`. `game/ReportReader.cs` reads the Daily Reports
-  and `game/ResourceReader.cs` the Resources panel. `game/BuildReader.cs` reads the construction menu. `game/ResearchReader.cs` reads the research screen and selects a technology there. `game/SkillReader.cs` reads the Skills screen and teaches a skill there. `game/PrintableReader.cs` opens the screen of the Printing Pod, reads its cards and chooses one there. `game/DigArea.cs` places dig orders on a rectangle.
+  and `game/ResourceReader.cs` the Resources panel. `game/BuildReader.cs` reads the construction menu. `game/ResearchReader.cs` reads the research screen and selects a technology there. `game/SkillReader.cs` reads the Skills screen and teaches a skill there. `game/PrintableReader.cs` opens the screen of the Printing Pod, reads its cards and chooses one there. `game/DigArea.cs` places dig orders on a rectangle. `game/BlueprintOrder.cs` places blueprints with the construction menu.
   `game/Controls.cs` lists the settings of one object with the setters of its panels, `game/Actions.cs` its buttons that do something once, and `game/Configurator.cs` checks and
   applies a request. `game/NotifierWatch.cs` notes when an Automated Notifier triggers.
   `game/InspectReader.cs` reads the records of the three inspection tools, `game/OrderReader.cs` the orders of a world and `game/FindReader.cs` the things of one kind in a world. All find objects with the code of the map, so they see the same things.
   `game/Errands.cs` tells which settings and buttons still wait as an order, and `game/Identity.cs` gives every object and order the key behind its ID.
 - `agent/map_boards.py` validates requests, keeps the short IDs and draws the 41 boards. `agent/colony_status.py` does the same for `get_status`,
-  `agent/daily_reports.py` for `get_reports`, `agent/resources.py` for `get_resources`, `agent/buildable.py` for `get_buildable`, `agent/orders.py` for `get_orders`, `agent/find.py` for `find`, `agent/research.py` for the two research tools, `agent/skills.py` for the two skill tools, `agent/printables.py` for the two tools of the Printing Pod, `agent/dig.py` for `dig`, `agent/configuration.py` for the two configuration tools and `agent/inspection.py` for the three inspection tools. `agent/map_server.py` is the server.
+  `agent/daily_reports.py` for `get_reports`, `agent/resources.py` for `get_resources`, `agent/buildable.py` for `get_buildable`, `agent/orders.py` for `get_orders`, `agent/find.py` for `find`, `agent/research.py` for the two research tools, `agent/skills.py` for the two skill tools, `agent/printables.py` for the two tools of the Printing Pod, `agent/dig.py` for `dig`, `agent/build.py` for `build`, `agent/configuration.py` for the two configuration tools and `agent/inspection.py` for the three inspection tools. `agent/map_server.py` is the server.
   `agent/notifiers.py` is for `advance` and not connected yet, see below.
 - `world` picks a planetoid or a rocket interior by its number: 1 is home, others are numbered when they can first be viewed. `get_status` lists them. `Worlds` in
   `MapReader.cs` keeps the numbers for a run, for both tools.
 - The current world, a viewport per world, the IDs and the information alerts given so far are in `map.state` in the session folder. Every raw reading stays there as
-  `map.<n>`, `colony.<n>`, `reports.<n>`, `resources.<n>`, `buildable.<n>`, `orders.<n>`, `find.<n>`, `research.<n>`, `skills.<n>`, `printables.<n>`, `dig.<n>`, `configure.<n>` or `inspect.<n>`. `get_reports`, `get_resources`, `get_buildable`, the research and the skill tools change none of the rest. `get_orders`, `find`, configuration and inspection only add IDs for what they name, and `get_printables` one for an offer. `choose_printable` and `dig` change none of it.
+  `map.<n>`, `colony.<n>`, `reports.<n>`, `resources.<n>`, `buildable.<n>`, `orders.<n>`, `find.<n>`, `research.<n>`, `skills.<n>`, `printables.<n>`, `dig.<n>`, `place.<n>`, `configure.<n>` or `inspect.<n>`. `get_reports`, `get_resources`, `get_buildable`, the research and the skill tools change none of the rest. `get_orders`, `find`, configuration and inspection only add IDs for what they name, `get_printables` one for an offer and `build` one for a single blueprint. `choose_printable` and `dig` change none of it.
   `alarms` has every trigger of an Automated Notifier.
 - `get_status` gives numbers with the digits the game shows. `contract.ps1` checks the formats in the installed game. Three things to know:
   - The game shows no overall research percentage, only the bar on the research button. `progress_pct` is that bar.
@@ -161,7 +161,25 @@ The six tools of `baseline-v1`, all but `dig` unchanged, a `dig` for whole recta
     one has not started after 30 frames, the value is null.
   - The agent side cuts numbers down to what can matter, and the game side clips them to the world. A large rectangle is spread over several frames of about 50 ms. How long thousands of orders take in the real game has not been measured.
   - If the game fails after an order may have been placed, the run ends, as with the other orders.
-- `dig`, `configure`, `set_research`, `learn_skill` and `choose_printable` are the only ones of the nineteen tools for reading, orders and settings that change the game. The first `get_printables` of an offer also makes the game roll its cards. `get_configure` lists what it accepts for one object. To know:
+- `build` places one blueprint at `x`, `y`, or those of a drag along `path`. The calls to the game are `place` and `drag`. `build_cot` of `baseline-v1` stays beside it, unchanged. To know:
+  - **It works the construction menu and its tools**, as traced in the installed game: it presses the button of the building, chooses materials, direction and priority there, and clicks or drags with the tool that the menu hands over.
+    So the default materials, the check of the place, replacements, connections and the order are the game's own. Nothing here chooses a material, a place or a way around something.
+  - The default materials are what the menu selects: the last choice for this building in this world while there is enough of it, otherwise by the game's rule for the stock, which keeps a few materials for last. The menu remembers each
+    choice, also one of `build`. A material that is named and short is refused, never replaced.
+  - **Only the world that the game shows can be built in.** The menu, its stock and its tool belong to that world, and the helper never switches it. Another one gives an error.
+  - The game's tool only asks whether the tile at the mouse is revealed, and then its answer tells of the others. So a place is refused, or left out of a drag, unless all tiles of the building and those that the game checks for its support
+    are revealed. By hand a building can be placed partly in the fog.
+  - `x`, `y` is the bottom-left tile of the building as it will stand. The points of `path` are where the mouse is, which is the tile that the game counts from. A drag starts there, so its spacing is that of a player.
+  - A drag is a click on each tile for buildings and tiles, because that is what the tool does. All clicks of about half a second go into one frame, since the menu can take the tool away between two frames. That happens if the
+    material has run out or if there can only be one of the building. The rest counts as `skipped` then, with a `reason` for the first case. Within one frame the game would put the next building over one that can be turned and has not
+    started yet, so those tiles are left out here.
+  - A line is drawn with the button down and placed when it is released, in one frame. The game connects neighbors in the path, not neighbors on the map. It takes the last tile away when the path goes back, and does not join a path that
+    crosses itself. A drag that meets unrevealed tiles is released before them and pressed again behind them. In one piece the game would join both sides around a hidden corner, or do nothing if the first tile is hidden.
+  - `joined_existing` counts tiles with a line, or its blueprint, whose connections changed. Those of a finished line change at once, without an order. `skipped` are the tiles of the path without a new blueprint or connection.
+  - The game asks for the material when the tool is taken, not for each tile. So a drag can place more than the stock is for, and the rest waits.
+  - Each call first waits until the menu has looked at all buildings again, about 50 frames. A script with very many calls of `build` can reach its 150 seconds. A drag is one call.
+  - If the game fails after something may have been placed, the run ends, as with the other orders. Afterwards the menu is closed and has the priority from before.
+- `dig`, `build`, `configure`, `set_research`, `learn_skill` and `choose_printable` are the only ones of the twenty tools for reading, orders and settings that change the game. The first `get_printables` of an offer also makes the game roll its cards. `get_configure` lists what it accepts for one object. To know:
   - It covers the side screens of buildings and the menu buttons that switch something: storage, filters, sensors and other automation, doors and access, owners, recipes, planting,
     suits, rockets, looks. `contract.ps1` compares `Controls.cs` and `Actions.cs` with the installed game: every side screen and menu button is either covered or in its list of the others, every
     setter is one that those panels call, and the 20 fields without a setter are the ones that the panels write.
@@ -224,7 +242,7 @@ a run records the hash of every file it uses. Build again after a change there. 
 
 ## What needs game-side support first
 
-- **Any new game action.** The controller handles `get_sandstone`, `get_cots`, `dig`, `build_cot`, `wait`, `submit` (`run-calls/1`), and `get_map`, `get_status`, `get_reports`, `get_resources`, `get_buildable`, `get_orders`, `find`, `get_research`, `set_research`, `get_skills`, `learn_skill`, `get_printables`, `choose_printable`, `dig_area`, `get_configure`, `configure`, `inspect_cell`, `inspect_id` and `inspect_dupe` for profiles with `run-calls/1+map+status+reports+resources+buildable+configure+inspect+orders+find+research+skills+printables+dig`. A profile can rename, combine
+- **Any new game action.** The controller handles `get_sandstone`, `get_cots`, `dig`, `build_cot`, `wait`, `submit` (`run-calls/1`), and `get_map`, `get_status`, `get_reports`, `get_resources`, `get_buildable`, `get_orders`, `find`, `get_research`, `set_research`, `get_skills`, `learn_skill`, `get_printables`, `choose_printable`, `dig_area`, `place`, `drag`, `get_configure`, `configure`, `inspect_cell`, `inspect_id` and `inspect_dupe` for profiles with `run-calls/1+map+status+reports+resources+buildable+configure+inspect+orders+find+research+skills+printables+dig+build`. A profile can rename, combine
   or leave out these. Anything else needs code in `Host.cs` and `Controller.cs`, a rebuild and a live check. Such a profile is refused until then.
 - Speeds above 3x, another warm-up, map area or build material. One wait is at most 300 game seconds in `baseline-v1` and 600 in the bridge.
 - A new save has only been tried with mock files. The map is drawn around the Printing Pod with one fixed window size. Rehearse a new save first.
@@ -242,5 +260,5 @@ a run records the hash of every file it uses. Build again after a change there. 
 - Afterwards the session folder holds `config.json`, `prompt.txt`, `calls.log` (every call, clock, reason), `final.state`, `codex/summary.json`,
   `codex/events.jsonl` and `Bench-<id>.sav`. Create `STOP` here to stop. `BenchRunner.exe cleanup <session>` removes the helper if ONI had to be closed by hand.
 
-Offline: `game\build.ps1`, then `python -B -m unittest test_run test_config test_map test_status test_reports test_resources test_buildable test_reader test_configure test_actions test_inspect test_scripting test_orders test_find test_research test_skills test_printables test_dig` in `tests` (about 22 minutes). They use a stand-in
+Offline: `game\build.ps1`, then `python -B -m unittest test_run test_config test_map test_status test_reports test_resources test_buildable test_reader test_configure test_actions test_inspect test_scripting test_orders test_find test_research test_skills test_printables test_dig test_build` in `tests` (about 27 minutes). They use a stand-in
 game, a stand-in Codex (`tests/fakecodex.py`) and a mock save. `..\SETUP.md` says how to repeat them with the real Codex program.

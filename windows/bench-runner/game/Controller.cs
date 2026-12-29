@@ -31,8 +31,10 @@ namespace BenchRun {
         // What this build can do for a profile. A new call needs code here and in Host.cs, and then a new name for the set.
         const string Bridge="run-calls/1";
         static readonly string[] Handled={"get_sandstone","get_cots","dig","build_cot","wait","submit"};
-        const string Reading=Bridge+"+map+status+reports+resources+buildable+configure+inspect+orders+find+research+skills+printables+dig";
+        const string Reading=Bridge+"+map+status+reports+resources+buildable+configure+inspect+orders+find+research+skills+printables+dig+build";
         const string Metric="(calorie_generation|stress_change|disease_status|attribute_increases|errands|domesticated_critters|wild_critters|rocket_missions_underway|work_time|travel_time|personal_time|idle_time|oxygen_generation|power_usage|power_wasted)";
+        const string Point="(-1|[0-9]{1,7}),(-1|[0-9]{1,7})";
+        const string Plan=@"[1-9][0-9]{0,3}\|[A-Za-z0-9_-]{1,2000}\|(-|[a-z0-9_]{1,30})\|[1-9!]\|(-|[A-Za-z0-9_-]{2,2000}(,[A-Za-z0-9_-]{2,2000}){0,9})\|";   // the choice in the construction menu
         const string Cycle="[1-9][0-9]{0,8}";
         const string Thing="o-?[0-9]{1,10}(g[0-9]{1,9})?(:[a-z0-9:]{0,24})?";      // the key of an object, or of an order on it
         const string Tile="-?[0-9]{1,8},-?[0-9]{1,8}",Filter="(environment|buildings|utilities|duplicants|critters|plants|debris|orders|room)";
@@ -52,6 +54,8 @@ namespace BenchRun {
             {"get_printables",new[]{"printables.",@"\Aget_printables\|all\z"}},
             {"choose_printable",new[]{"printables.",@"\Achoose_printable\|o0:offer:[0-9a-f]{8}:[1-9][0-9]{0,8}\|([1-9][0-9]{0,2}\|[1-9][0-9]{0,3}|reject\|0)\z"}},
             {"dig_area",new[]{"dig.",@"\Adig_area\|[1-9][0-9]{0,3}(\|(-1|[0-9]{1,7})){4}\|[1-9!]\z"}},
+            {"place",new[]{"place.",@"\Aplace\|"+Plan+Point+@"\z"}},
+            {"drag",new[]{"place.",@"\Adrag\|"+Plan+Point+"(;"+Point+@")*\z"}},
             {"get_configure",new[]{"configure.",@"\Aget_configure\|"+Thing+@"\|[01]\z"}},
             {"configure",new[]{"configure.",@"\Aconfigure\|"+Thing+@"\|[A-Za-z0-9_-]{1,200000}\z"}},
             {"inspect_cell",new[]{"inspect.",@"\Ainspect_cell\|[1-9][0-9]{0,3}\|"+Tile+"(;"+Tile+@")*\|"+Filter+"(,"+Filter+@")*\z"}},

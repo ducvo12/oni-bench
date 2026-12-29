@@ -1,5 +1,5 @@
 // Stand-ins for test_buildable.py: the construction menu, its info panel and the panel for rocket modules, as traced in the installed game (game/contract.ps1).
-// The world that the game shows is missing on purpose, and so is everything that places a building: the reader must not need them.
+// The world that the game shows cannot be read by the reader. What places a building is in Blueprint.cs.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -11,7 +11,7 @@ public static class DebugHandler {public static bool InstantBuildMode;}
 public sealed partial class Game {public bool SandboxModeActive;}
 public sealed partial class Db {public BuildingAttributes BuildingAttributes=new BuildingAttributes();}
 public sealed class BuildingAttributes {public Klei.AI.Attribute OverheatTemperature=new Klei.AI.Attribute("Overheat"){Id="OverheatTemperature"},Decor=new Klei.AI.Attribute("Decor"){Id="Decor"};}
-public static class PlanScreen {
+public sealed partial class PlanScreen {
     static readonly string[] LAST_SUBCATEGORIES={"ports"};
     public static bool TechRequirementsMet(TechItem t){return DebugHandler.InstantBuildMode || Game.Instance.SandboxModeActive || t==null || t.IsComplete();}
     public static int Last(){return LAST_SUBCATEGORIES.Length;}
@@ -103,8 +103,8 @@ public static partial class ElementLoader {
     public static Element GetElement(Tag t){Element e;return Solids.TryGetValue(t.Name,out e)?e:null;}
 }
 public sealed class Sorting:KMonoBehaviour,IHasSortOrder {public int sortOrder{get;set;}}
-public static class MaterialSelectionPanel {public static Tag[] GetSplitMaterialCategoryTags(Tag t){return t.Name.Split('&').Select(n=>new Tag(n)).ToArray();}}
-public static class MaterialSelector {
+public sealed partial class MaterialSelectionPanel {public static Tag[] GetSplitMaterialCategoryTags(Tag t){return t.Name.Split('&').Select(n=>new Tag(n)).ToArray();}}
+public sealed partial class MaterialSelector {
     public static readonly Dictionary<string,string> Of=new Dictionary<string,string>{{"Metal","IronOre Cuprite Wolframite Cobaltite Aluminum"},{"BuildableRaw","Granite SandStone"},{"BuildingFiber","Reed"},{"Plastic","Plastic"}};
     public static List<Tag> GetValidMaterials(Tag t,bool omit){
         if(omit)throw new InvalidOperationException();
@@ -180,7 +180,7 @@ public static partial class Program {
 
         Plan("Base","Base",false,"Ladder:ladders","Tile:tiles","Printer:default","GlassTile:tiles","OldTile:tiles","SecretTile:tiles","SmallPod:default");
         Def("Ladder","Ladder",1,1,"BuildableRaw:100");
-        Def("Tile","Tile",1,1,"BuildableRaw:200",d=>d.BuildLocationRule=BuildLocationRule.Tile);
+        Def("Tile","Tile",1,1,"BuildableRaw:200",d=>{d.BuildLocationRule=BuildLocationRule.Tile;d.ObjectLayer=ObjectLayer.FoundationTile;d.ReplacementLayer=ObjectLayer.ReplacementTile;d.Replaceable=true;});
         Def("Printer","Wall Printer",1,2,"Metal:50",d=>{d.BuildLocationRule=BuildLocationRule.OnWall;d.PermittedRotations=PermittedRotations.FlipH;});
         Def("GlassTile","Window Tile",1,1,"BuildableRaw:0.25");
         Def("OldTile","Old Tile",1,1,"Metal:1",d=>d.Deprecated=true);Def("SecretTile","Secret Tile",1,1,"Metal:1",d=>d.ShowInBuildMenu=false);

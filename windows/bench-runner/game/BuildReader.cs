@@ -22,6 +22,8 @@ namespace BenchRun {
         readonly Worlds worlds;
         public BuildReader(Worlds shared){worlds=shared;}
         static string Clean(string s){return MapReader.Clean(s);}
+        // For BlueprintOrder.cs: what the catalog has now
+        public static IEnumerable<BuildingDef> Unlocked(){return Menu().Select(e=>e.Def);}
         static T Part<T>(BuildingDef def) where T:class {return def.BuildingComplete?def.BuildingComplete.GetComponent<T>():null;}
 
         // <session>|get_buildable|<world>|<0 for the list, 1 with details, 2 also with the properties of the materials>
@@ -77,7 +79,7 @@ namespace BenchRun {
         }
 
         // ---- materials
-        static List<Tag> Choices(Tag need){
+        internal static List<Tag> Choices(Tag need){
             bool free=DebugHandler.InstantBuildMode || Game.Instance.SandboxModeActive;
             var all=MaterialSelector.GetValidMaterials(need,false).Where(t=>free || DiscoveredResources.Instance.IsDiscovered(t)).Distinct().ToList();
             all.Sort(Order);
@@ -134,7 +136,8 @@ namespace BenchRun {
                 ingredients=def.CraftRecipe.Ingredients.Select(i=>new object[]{i.tag.Name,i.amount}),ports=Ports(def,turn,left,bottom),details=Lines(go),module=Module(def)};
         }
         // How the building can be turned, starting with the way it is first placed.
-        static string[] Ways(BuildingDef def){
+        static string[] Ways(BuildingDef def){return Turns(def).Select(InspectReader.Way).ToArray();}
+        internal static List<Orientation> Turns(BuildingDef def){
             var all=new List<Orientation>{Orientation.Neutral};
             switch(def.PermittedRotations){
                 case PermittedRotations.R90:all.Add(Orientation.R90);break;
@@ -143,7 +146,7 @@ namespace BenchRun {
                 case PermittedRotations.FlipV:all.Add(Orientation.FlipV);break;
             }
             int first=Math.Max(0,all.IndexOf(def.InitialOrientation));
-            return all.Skip(first).Concat(all.Take(first)).Select(InspectReader.Way).ToArray();
+            return all.Skip(first).Concat(all.Take(first)).ToList();
         }
         // In the words that the game has for a place that does not fit. None for what only has to be free.
         static IEnumerable<string> Rules(BuildingDef def){
