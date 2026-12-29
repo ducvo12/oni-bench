@@ -45,9 +45,9 @@ For each tool, start with the pinned schema and the actual C# handler. Identify 
 
 ## Visibility across all agent-facing MCP tools
 
-Use the game's player-visible state for every observation, query and action response. Previously revealed areas remain available as allowed by native visibility, even outside the current viewport. Exclude hidden objects and cells before computing totals, counts, search results, legends, room boundaries or network connections. Never expose hidden identities, measurements or diagnostics through structured data, events, validation errors or individual batch results.
+Use the game's player-visible state for every observation, query and action response. Previously revealed areas remain available as allowed by native visibility, even outside the current viewport. Exclude hidden objects and cells from benchmark calculations, search results, legends, room boundaries and network connections. If ONI explicitly displays an aggregate, return that same player-visible value even when it includes hidden contributors. Preserve its native scope and precision. Never derive additional breakdowns from hidden contributors. Never expose hidden identities, measurements or diagnostics through structured data, events, validation errors or individual batch results.
 
-Check each tool against two states with identical player-visible information and different contents behind fog. For example, a hidden resource must not change `find` results or `get_resources` totals. Neither inspection nor a placement response may reveal what occupies an unrevealed cell.
+Check each tool against two states with identical player-visible information and different contents behind fog. A hidden item must never appear in `find`. Its contribution to `get_resources` is allowed only to the extent that it changes the native Available column. Never return the hidden item’s identity or location. Neither inspection nor a placement response may reveal what occupies an unrevealed cell.
 
 ## Shared record format across MCP tools
 
@@ -354,7 +354,7 @@ Discovery takes an object ID and describes only the settings available for that 
 }
 ```
 
-**Verification.** Trace the native Available column before adapting the [upstream reader](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api/ApiQueries.cs#L90-L161). Its positive-only filter, 80-entry cap and private storage addition do not match this contract. Check a reservation where Total differs from Available, oxygen with and without canisters, zero versus undiscovered entries, kg conversion from displayed tonnes and grams, unchanged counts, over 80 entries and unchanged visible results under fog.
+**Verification.** Trace the native Available column before adapting the [upstream reader](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api/ApiQueries.cs#L90-L161). Its positive-only filter, 80-entry cap and private storage addition do not match this contract. Check a reservation where Total differs from Available, oxygen with and without canisters, zero versus undiscovered entries, kg conversion from displayed tonnes and grams, unchanged counts, over 80 entries and parity with the displayed Available column even when it counts items under fog.
 
 ## Review 5 — `get_buildable`
 
