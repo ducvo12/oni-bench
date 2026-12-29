@@ -118,7 +118,7 @@ namespace BenchRun {
         static string Id(Found f){return Option.Mark+f.Key;}
         static string Clean(string s){return MapReader.Clean(s);}
         static string Called(Tag t){string n=Clean(t.ProperName());return n==""?t.Name:n;}
-        static string Called(GameObject go){
+        internal static string Called(GameObject go){
             var shown=go.GetComponent<KSelectable>();
             return shown?Clean(shown.GetName()):go.GetComponent<KPrefabID>().PrefabID().Name;
         }
@@ -328,17 +328,24 @@ namespace BenchRun {
                 if(text!="")Put("details",new Row("building_id",id,"kind",d.type.ToString().ToLowerInvariant(),"text",text));
             }
         }
-        // Every stack that the storage panel lists.
-        void Storage(GameObject go,string id){
+        // Every stack that the storage panel lists. Also for FindReader.cs.
+        internal static IEnumerable<GameObject> Kept(GameObject go){
             foreach(var box in go.GetComponentsInChildren<IStorage>()){
                 if(!box.ShouldShowInUI())continue;
                 foreach(var item in box.GetItems()){
                     var pe=item?item.GetComponent<PrimaryElement>():null;
-                    if(pe && pe.Mass>0)Put("storage",Stack(item,id));
+                    if(pe && pe.Mass>0)yield return item;
                 }
             }
+        }
+        internal static int? Bolts(GameObject go){
             var bolts=go.GetComponent<HighEnergyParticleStorage>();
-            if(bolts && bolts.Particles>0)Put("storage",new Row("building_id",id,"type","Radbolts","count",Mathf.FloorToInt(bolts.Particles)));
+            return bolts && bolts.Particles>0?(int?)Mathf.FloorToInt(bolts.Particles):null;
+        }
+        void Storage(GameObject go,string id){
+            foreach(var item in Kept(go))Put("storage",Stack(item,id));
+            var bolts=Bolts(go);
+            if(bolts!=null)Put("storage",new Row("building_id",id,"type","Radbolts","count",bolts));
         }
         // What holds now for the settings of get_configure, in the terms of configure, and in a second table what was asked for and still waits.
         void Settings(GameObject go,string id){

@@ -25,7 +25,8 @@ using UnityEngine;
 //                  or <session>|get_configure|<object>|<0 or 1> or <session>|configure|<object>|<settings>, which write configure.<n>. See Configurator.cs,
 //                  or <session>|inspect_cell|<world>|<cells>|<filters>, <session>|inspect_id|<objects> or <session>|inspect_dupe|<objects>, which write
 //                  inspect.<n>. See InspectReader.cs,
-//                  or <session>|get_orders|<world>, which writes orders.<n>.
+//                  or <session>|get_orders|<world>, which writes orders.<n>,
+//                  or <session>|find|<world>|<kind>, which writes find.<n>.
 //                  All only after map with x=1, which writes map.start. configure is the only one of them that changes something
 //   op.<n>.done    its outcome
 //   alarms         the Automated Notifiers that have triggered. See NotifierWatch.cs. Also only after map with x=1
@@ -110,18 +111,19 @@ namespace BenchRun {
         Configurator settings;
         InspectReader inspector;
         OrderReader orders;
+        FindReader finder;
         NotifierWatch notifiers;
         void Take(){
             int n=done+1;
             string request=s.Read("op."+n);
             var q=request.Split('|');
             string file=maps==null || q[0]!=s.Id || q.Length<3?null:q[1]=="get_map"?"map":q[1]=="get_status"?"colony":q[1]=="get_reports"?"reports":q[1]=="get_resources"?"resources":q[1]=="get_buildable"?"buildable":q[1]=="get_configure" || q[1]=="configure"?"configure":
-                q[1]=="get_orders"?"orders":q[1]=="inspect_cell" || q[1]=="inspect_id" || q[1]=="inspect_dupe"?"inspect":null;
+                q[1]=="get_orders"?"orders":q[1]=="find"?"find":q[1]=="inspect_cell" || q[1]=="inspect_id" || q[1]=="inspect_dupe"?"inspect":null;
             if(file!=null){
                 if(!s.Fresh("heartbeat",5))throw new FormatException("No controller");
                 using(new FileStream(s.At("op."+n+".taken"),FileMode.CreateNew,FileAccess.Write,FileShare.None)){}
                 startFrame=frame;startClock=Clock;
-                try{s.Publish(file+"."+n,file=="map"?maps.Read(q):file=="colony"?colony.Read(q):file=="reports"?ReportReader.Read(q):file=="resources"?resources.Read(q):file=="buildable"?buildable.Read(q):file=="inspect"?inspector.Read(q):file=="orders"?orders.Read(q):settings.Read(q));}
+                try{s.Publish(file+"."+n,file=="map"?maps.Read(q):file=="colony"?colony.Read(q):file=="reports"?ReportReader.Read(q):file=="resources"?resources.Read(q):file=="buildable"?buildable.Read(q):file=="inspect"?inspector.Read(q):file=="orders"?orders.Read(q):file=="find"?finder.Read(q):settings.Read(q));}
                 catch(Exception error){Done(false,file+" unavailable",error.GetType().Name,false);return;}
                 Done(true,"written",null,false);
                 return;
@@ -135,7 +137,7 @@ namespace BenchRun {
             else if(m.Groups[2].Value=="build")build=new NativeBuild(new[]{new Order(Survey.Cot,x,y,Survey.Material)});
             else{
                 Map();
-                if(x==1){var worlds=new Worlds();maps=new MapReader(worlds);colony=new StatusReader(worlds);resources=new ResourceReader(worlds);buildable=new BuildReader(worlds);settings=new Configurator(worlds,maps);inspector=new InspectReader(worlds,maps);orders=new OrderReader(worlds,maps);notifiers=new NotifierWatch(worlds,()=>Clock);watch(notifiers);s.Publish("map.start",maps.Start());}
+                if(x==1){var worlds=new Worlds();maps=new MapReader(worlds);colony=new StatusReader(worlds);resources=new ResourceReader(worlds);buildable=new BuildReader(worlds);settings=new Configurator(worlds,maps);inspector=new InspectReader(worlds,maps);orders=new OrderReader(worlds,maps);finder=new FindReader(worlds,maps);notifiers=new NotifierWatch(worlds,()=>Clock);watch(notifiers);s.Publish("map.start",maps.Start());}
                 Done(true,"written",null,false);
             }
         }

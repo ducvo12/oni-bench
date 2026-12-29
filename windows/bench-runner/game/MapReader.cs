@@ -34,7 +34,7 @@ namespace BenchRun {
         }
     }
 
-    // One thing that Observe or Entity found, for InspectReader.cs: a building, a plant and so on, or an order on it with a key of its own.
+    // One thing that Observe or Entity found, for InspectReader.cs, OrderReader.cs and FindReader.cs: a building, a plant and so on, or an order on it with a key of its own.
     internal sealed class Found {
         public GameObject Go;
         public WorldContainer World;
@@ -44,7 +44,7 @@ namespace BenchRun {
         public int[] At;                                            // the revealed cells that it is on
         public Errand Errand;                                       // of the order configure
         public bool Automatic;                                      // an errand that the game gave by itself, which nobody ordered
-        public bool Utility;
+        public bool Utility,Solid;                                  // Solid: its tiles are filled by the building, not by the ground
         public int? Links;
         public readonly List<Port> Ports=new List<Port>();
     }
@@ -547,12 +547,13 @@ namespace BenchRun {
                 net=line??bridge;
                 utility=net!=null && !b.Def.IsFoundation;             // A joint plate is also a tile.
                 if(utility)rect=box(occupied.Where(Seen));   // A hidden bridge end stays hidden.
+                bool solid=b.Def.IsFoundation || Part<Door>(b.Def)!=null || Part<SimCellOccupier>(b.Def)!=null;
                 if(done)objects.Add(new{kind="building",key,type,symbol,rect,at,priority,utility,net,germ,element=pe?Material(pe.Element):null,
                     backwall=b.Def.ObjectLayer==ObjectLayer.Backwall,layer=(int)b.Def.ObjectLayer,
-                    solid=b.Def.IsFoundation || Part<Door>(b.Def)!=null || Part<SimCellOccupier>(b.Def)!=null,battery=done?Stored(go):null});
+                    solid,battery=done?Stored(go):null});
                 else order("build",key);
                 var f=done?Note(go,"building",key,type,rect,at,priority):new Found();
-                f.Utility=utility;f.Net=net;
+                f.Utility=utility;f.Net=net;f.Solid=solid;
                 if(line!=null)Segment(f,b,cell,key,type,line,planned);
                 else if(bridge!=null){
                     bool flows=bridge!="power" && bridge!="automation";

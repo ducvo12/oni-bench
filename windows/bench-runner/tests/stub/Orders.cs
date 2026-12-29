@@ -1,4 +1,5 @@
-// More stand-ins, for the orders that only game/OrderReader.cs and InspectReader.cs tell about, and for what the game does with orders between two readings.
+// More stand-ins, for the orders that only game/OrderReader.cs and InspectReader.cs tell about, for what the game does with orders between two readings,
+// and for game/FindReader.cs.
 // Written for the tests, not taken from the game.
 using System;
 using System.Collections.Generic;
@@ -65,6 +66,29 @@ public static partial class Program {
     //   full=<name>                                    it needs to be emptied by itself
     //   ripe=<name>, harvest=<name>, spare=<name>      a plant gets ripe, the player orders its harvest, and forbids it
     //   grow=<name>,<new name>[,reuse]                 a baby is replaced by its adult, with reuse with the number of the last object that is gone
+    // For find: place=<building>,<x>,<y>,<w>,<h>, relic= and vent= like it, fog=<x>,<y>,<w>,<h>, fill=<x>,<y>,<w>,<h>,<element>,<kg>, title=<thing>,<name>, spoil=<storage>
+    static bool Placed(string q){
+        var p=q.Split('=');
+        if(p.Length!=2 || !new[]{"place","relic","vent","fog","fill","title","spoil"}.Contains(p[0]))return false;
+        var n=p[1].Split(',');
+        if(p[0]=="title"){Of(n[0]).GetComponent<KSelectable>().shown=n[1];return true;}
+        if(p[0]=="spoil"){Of(n[0]).GetComponent<Storage>().spoiled=true;return true;}
+        if(p[0]=="fog" || p[0]=="fill"){
+            foreach(var o in Box(Int32.Parse(n[2]),Int32.Parse(n[3]))){
+                int c=Grid.OffsetCell(Grid.XYToCell(Int32.Parse(n[0]),Int32.Parse(n[1])),o);
+                if(p[0]=="fog"){Grid.Visible[c]=0;continue;}
+                var e=ElementLoader.All[(SimHashes)Enum.Parse(typeof(SimHashes),n[4])];
+                Grid.Element[c]=e;Grid.Mass[c]=F(n[5]);Grid.Solid[c]=!e.IsGas && !e.IsLiquid && !e.IsVacuum;
+            }
+            return true;
+        }
+        int x=Int32.Parse(n[1]),y=Int32.Parse(n[2]),w=Int32.Parse(n[3]),h=Int32.Parse(n[4]);
+        if(p[0]=="place"){Build(n[0].Replace(" ",""),n[0],x,y,w,h,false,null);return true;}
+        var g=Thing(p[0]=="vent"?"Geyser":"Relic",n[0],x,y,Box(w,h));
+        g.Add(new OccupyArea{OccupiedCellsOffsets=Box(w,h),objectLayers=new[]{ObjectLayer.Building}});
+        if(p[0]=="vent")g.Add(new Geyser());
+        return true;
+    }
     static bool Ordering(BenchRun.Worlds worlds,BenchRun.MapReader reader,string q){
         if(q=="orders"){Orders();return true;}
         if(q.StartsWith("get_orders|")){
@@ -74,6 +98,14 @@ public static partial class Program {
             Console.WriteLine(text);
             return true;
         }
+        if(q.StartsWith("find|")){
+            Watch.On=true;
+            string text=new BenchRun.FindReader(worlds,reader).Read(("s|"+q).Split('|'));
+            Watch.On=false;
+            Console.WriteLine(text);
+            return true;
+        }
+        if(Placed(q))return true;
         var p=q.Split('=');
         if(p.Length!=2 || !new[]{"mark","unmark","handle","dig","undig","mop","top","plan","built","swap","suit","done","automate","carried","full","ripe","harvest","spare","grow"}.Contains(p[0]))return false;
         var n=p[1].Split(',');

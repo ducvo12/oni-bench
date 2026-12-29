@@ -55,7 +55,7 @@ public sealed class SpacecraftManager {
 public sealed class ClustercraftExteriorDoor:KMonoBehaviour {public WorldContainer GetTargetWorld(){return null;}}
 public sealed class Storage:KMonoBehaviour,IStorage {
     public readonly List<GameObject> items=new List<GameObject>();
-    public bool ShouldShowInUI(){return showInUI;}public List<GameObject> GetItems(){return items;}
+    public bool spoiled;public bool ShouldShowInUI(){return showInUI;}public List<GameObject> GetItems(){if(spoiled)throw new InvalidOperationException();return items;}
     public float GetAmountAvailable(Tag t){return items.Where(i=>i.PrefabID()==t).Sum(i=>i.GetComponent<PrimaryElement>().Mass);}
     public bool showInUI=true,allowSettingOnlyFetchMarkedItems=true;public List<Tag> storageFilters=new List<Tag>();
     bool marked;

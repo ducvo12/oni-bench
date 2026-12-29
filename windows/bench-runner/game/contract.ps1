@@ -246,9 +246,11 @@ Get-Code @($screens+$menus+@($more | ForEach-Object {$game.GetType($_)})) | ForE
 $setters=@($inside | Where-Object {$_ -match '^callv?i?r?t? ' -and $_ -notmatch '(System\.|UnityEngine\.|BenchRun\.|Newtonsoft\.)\S*::' -and $_ -match '::(set_|Set|Apply|Request|Queue|Change|Assign|Unassign|Create|Cancel|Toggle|Update|Select|Config|Clear|On|Trigger|Order|Drop|Reset|Start|Swap|Rotate|Land|Empty|Force)'} | ForEach-Object {$_ -replace '^\S+ ',''} | Sort-Object -Unique)
 $foreign=@($setters | Where-Object {!$native.Contains($_)})
 Confirm-That ($setters.Count -gt 40 -and !$foreign) "the panels use the same $($setters.Count) setters $foreign"
+# What find tells apart
+Test-Fact GeyserGenericConfig CreateGeyser @('AddOrGet<Geyser>','OccupyArea::objectLayers') @() 'geysers, vents and volcanoes have a part of their own, on the building layer'
 # Reading must stay reading
-$acts=@(Get-Code @('Identity','MapReader','InspectReader','OrderReader','BuildReader' | ForEach-Object {$own.GetType("BenchRun.$_")}) | Where-Object {$_ -match '^callv?i?r?t? ' -and $_ -notmatch '(System\.|UnityEngine\.|BenchRun\.|Newtonsoft\.)\S*::' -and $_ -match '::(set_|Set|Apply|Request|Queue|Change|Assign|Unassign|Create(?!Tooltip)|Cancel|Toggle|Update|Select|Config|Clear|On|Trigger|Add|Remove|Drop|Consume|Extract)'})
-Confirm-That (!$acts) "the map, inspection, orders and the build catalog call nothing that changes the game $acts"
+$acts=@(Get-Code @('Identity','MapReader','InspectReader','OrderReader','FindReader','BuildReader' | ForEach-Object {$own.GetType("BenchRun.$_")}) | Where-Object {$_ -match '^callv?i?r?t? ' -and $_ -notmatch '(System\.|UnityEngine\.|BenchRun\.|Newtonsoft\.)\S*::' -and $_ -match '::(set_|Set|Apply|Request|Queue|Change|Assign|Unassign|Create(?!Tooltip)|Cancel|Toggle|Update|Select|Config|Clear|On|Trigger|Add|Remove|Drop|Consume|Extract)'})
+Confirm-That (!$acts) "the map, inspection, orders, find and the build catalog call nothing that changes the game $acts"
 # Private members that Controls.cs, Actions.cs and Errands.cs use by name
 $count=0
 $wrong=@(foreach($u in [regex]::Matches($source,'(Press|Peek|Owed)<([\w.]+)>\(\w[\w.]*,([^;]*?)\)')){

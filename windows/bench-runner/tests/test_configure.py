@@ -325,7 +325,7 @@ class ConfigureTest(unittest.TestCase):
 
     def test_tool_descriptions(self):
         s = self.open()
-        look, change = s.server.session.tools[12:14]
+        look, change = (t for t in s.server.session.tools if t['name'] in ('get_configure', 'configure'))
         self.assertEqual([look, change], configuration.TOOLS)
         for code in 'object_unavailable', 'not_configurable':
             self.assertIn(code, look['description'])

@@ -60,6 +60,12 @@ try:
 except ToolError as error:
     return [len(rows), rows[0][2], error.error]
 """
+FIND = """found = find(kind='building', x=100, y=49)
+try:
+    find(kind='building', world=3)
+except ToolError as error:
+    return [found['total'], found['results']['rows'][0], error.error]
+"""
 MOVES = dict(
     trial=[[SEARCH, call('get_sandstone')], [call('dig', x=103, y=206), call('wait', seconds=30)], [call('build_cot', x=108, y=206)], [call('build_cot', x=108, y=206)],
            [call('wait', seconds=299)], [call('wait', seconds=60)], [call('get_cots')], [call('submit')], [call('dig', x=101, y=206)]],
@@ -80,6 +86,9 @@ MOVES = dict(
                [call('get_buildable', buildings=['SteelDoor'], details=True)], [call('get_buildable', include_locked=True)], [call('run_script', code=BUILD)], [call('submit')]],
     orders=[[call('get_orders', actions=['build'], targets=['cot'])], [call('get_orders', priorities=[7, '!'])], [call('get_orders', world=2)], [call('get_orders', world=3)],
             [call('get_map', overlays=['orders'])], [call('run_script', code=ORDERS)], [call('submit')]],
+    find=[*([call('find', kind=k, **(dict(query=['Oxygen']) if k == 'element' else {}))] for k in ('element', 'debris', 'building', 'utility', 'plant', 'critter', 'geyser', 'feature', 'duplicant', 'stored')),
+          [call('find', kind='building', x=100, y=49, limit=1)], [call('find', kind='building', viewport_only=True)], [call('find', kind='critter', world=2)], [call('find', kind='critter', world=3)],
+          [call('find', kind='debris', x=5)], [call('run_script', code=FIND)], [call('submit')]],
     configure=[[call('get_map', overlays=['structures'])], [call('get_configure', id=1)], [call('configure', id=1, settings=dict(sweep_only=True, name='Größe "|" €'))],
                [call('configure', id=1, settings=dict(capacity_kg=20001))], [call('configure', id=9999, settings=dict(sweep_only=True))],
                [call('configure', id=1, action='empty_storage')], [call('configure', id=1, copy_from=1)], [call('configure', id=1, action='empty_storage', copy_from=1)], [call('submit')]],

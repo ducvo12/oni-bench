@@ -127,6 +127,20 @@ class World:
                 rows.append([o['key'], o['action'], o['type'], *box(shown if o['utility'] else o['cells']), o['priority'], x, y])
         return dict(orders=rows, faults=[])
 
+    def find(self, kind):
+        """Like game/FindReader.cs: what is revealed of one kind, whatever is in view. Nothing here is stored in anything, and every tile has 1 kg."""
+        there = {c for c in self.inside if c not in self.fog}
+        if kind == 'element':
+            built = {c for o in self.objects if o.get('solid') for c in o['cells']}
+            at = {c: ELEMENTS[self.cells.get(c, CELL)['element']] for c in there}
+            names = sorted({e['name'] for e in at.values()})
+            return dict(names=names, faults=[], cells=[[names.index(e['name']), *c, 1.0] for c, e in at.items() if e['state'] != 'Solid' or c not in built])
+        fits = dict(debris=lambda o: o['kind'] == 'debris', plant=lambda o: o['kind'] == 'plant', building=lambda o: o['kind'] == 'building' and not o['utility'],
+                    utility=lambda o: o['kind'] == 'building' and o['net'], duplicant=lambda o: o['kind'] == 'entity' and o['type'] == 'Duplicant',
+                    critter=lambda o: o['kind'] == 'entity' and o['type'] != 'Duplicant').get(kind, lambda o: False)
+        return dict(faults=[], objects=[dict(key=o['key'], type=o['type'], name=o.get('name') or o['type'], rect=box(o['cells']), kg=o.get('kg'), count=o.get('count'), goods=None,
+                                             at=[n for c in o['cells'] if c in there for n in c]) for o in self.objects if fits(o) and there & set(o['cells'])])
+
 
 class Colony:
     """worlds: the viewable ones by number, as in Session.worlds of test_map.py. names: {number: (name, type, kcal)}"""

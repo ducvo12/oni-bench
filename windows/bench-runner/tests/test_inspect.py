@@ -413,7 +413,7 @@ class InspectTest(unittest.TestCase):
         self.assertEqual(s.did(), [])
 
     def test_tool_descriptions(self):
-        tools = self.open().server.session.tools[14:17]
+        tools = [t for t in self.open().server.session.tools if t['name'].startswith('inspect_')]
         self.assertEqual(tools, inspection.TOOLS)
         cell, by_id, dupe = tools
         self.assertEqual(cell['inputSchema']['properties']['filters']['items']['enum'], ALL)

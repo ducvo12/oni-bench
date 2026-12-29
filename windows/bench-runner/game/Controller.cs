@@ -31,7 +31,7 @@ namespace BenchRun {
         // What this build can do for a profile. A new call needs code here and in Host.cs, and then a new name for the set.
         const string Bridge="run-calls/1";
         static readonly string[] Handled={"get_sandstone","get_cots","dig","build_cot","wait","submit"};
-        const string Reading=Bridge+"+map+status+reports+resources+buildable+configure+inspect+orders";
+        const string Reading=Bridge+"+map+status+reports+resources+buildable+configure+inspect+orders+find";
         const string Metric="(calorie_generation|stress_change|disease_status|attribute_increases|errands|domesticated_critters|wild_critters|rocket_missions_underway|work_time|travel_time|personal_time|idle_time|oxygen_generation|power_usage|power_wasted)";
         const string Cycle="[1-9][0-9]{0,8}";
         const string Thing="o-?[0-9]{1,10}(g[0-9]{1,9})?(:[a-z0-9:]{0,24})?";      // the key of an object, or of an order on it
@@ -44,6 +44,7 @@ namespace BenchRun {
             {"get_resources",new[]{"resources.",@"\Aget_resources\|[1-9][0-9]{0,3}\z"}},
             {"get_buildable",new[]{"buildable.",@"\Aget_buildable\|[1-9][0-9]{0,3}\|[0-2]\z"}},
             {"get_orders",new[]{"orders.",@"\Aget_orders\|[1-9][0-9]{0,3}\z"}},
+            {"find",new[]{"find.",@"\Afind\|[1-9][0-9]{0,3}\|(element|debris|building|utility|plant|critter|geyser|feature|duplicant|stored)\z"}},
             {"get_configure",new[]{"configure.",@"\Aget_configure\|"+Thing+@"\|[01]\z"}},
             {"configure",new[]{"configure.",@"\Aconfigure\|"+Thing+@"\|[A-Za-z0-9_-]{1,200000}\z"}},
             {"inspect_cell",new[]{"inspect.",@"\Ainspect_cell\|[1-9][0-9]{0,3}\|"+Tile+"(;"+Tile+@")*\|"+Filter+"(,"+Filter+@")*\z"}},
