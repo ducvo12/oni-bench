@@ -380,7 +380,7 @@ Include native power use and generation, consumption and production rates, heat,
 
 **Visibility and checks.** Apply player visibility at the time of the event. Hidden activity must not affect public numbering or counts. Exclude save paths and session metadata. Verify that an alert raised and cleared during one advance leaves both records, that repeated reads are stable and that a subsequent quiet advance returns no earlier events. Preserve existing object IDs when the window expires.
 
-**Later review.** Revisit `advance` separately, including interrupts and interval boundaries. The current profile exposes `wait`. The [upstream reader](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api/ApiEvents.cs#L133-L149) pages by sequence number. The exact fields, filters and paging for the single interval remain open.
+**Hold implementation until review 32.** Design `get_events` and `advance` together, including interrupts and interval boundaries. Keep them separate tools. The current profile exposes `wait`. The [upstream reader](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api/ApiEvents.cs#L133-L149) pages by sequence number. The exact fields, filters and paging for the single interval remain open.
 
 ## Materials dictionary
 
@@ -821,7 +821,7 @@ Reference [upstream schema](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/bl
 | 19–23 | set_priority, harvest, sweep, mop, configuration (discovery and configure) |
 | 24–27 | set_chore_priority, set_schedule, learn_skill, move_to |
 | 28–30 | set_research, choose_printable, reject_printables |
-| 31–34 | batch, advance, wait, set_speed |
+| 31–34 | batch, advance (finish get_events here before implementing it), wait, set_speed |
 | 35–37 | get_lifecycle, load_save, save_checkpoint |
 | 38 | get_reports (reviewed alongside get_status) |
 
