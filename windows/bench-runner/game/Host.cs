@@ -13,7 +13,7 @@ using NativePlacement;      // NativeBuild
 using UnityEngine;
 
 // The game side of a run: numbered native orders and a state reading, only while the v0.6 bridge holds the colony paused.
-// It never pauses, resumes, saves or loads.
+// It never pauses, resumes, saves or loads. The screen of the Printing Pod pauses once more while PrintableReader.cs has it open.
 //
 //   host.state     what holds now: clock, last finished order, stock, blueprints, cots. why= is empty when stock is freshly counted
 //   op.<n>         from the controller: <session>|<verb>|<x>|<y>. Verbs: dig, build, map. Taken in order, each once
@@ -28,9 +28,11 @@ using UnityEngine;
 //                  or <session>|get_orders|<world>, which writes orders.<n>,
 //                  or <session>|find|<world>|<kind>, which writes find.<n>,
 //                  or <session>|get_research|all or <session>|set_research|<name>, which write research.<n>. See ResearchReader.cs,
-//                  or <session>|get_skills|<objects> or <session>|learn_skill|<object>|<name>, which write skills.<n>. See SkillReader.cs.
-//                  All only after map with x=1, which writes map.start. configure, set_research and learn_skill are the only ones of them that change something
-//   op.<n>.done    its outcome
+//                  or <session>|get_skills|<objects> or <session>|learn_skill|<object>|<name>, which write skills.<n>. See SkillReader.cs,
+//                  or <session>|get_printables|all or <session>|choose_printable|<offer>|<card or reject>|<world or 0>, which write printables.<n>. See PrintableReader.cs.
+//                  All only after map with x=1, which writes map.start. configure, set_research, learn_skill and choose_printable are the only ones of them that
+//                  change something. The first get_printables of an offer makes the game roll its cards
+//   op.<n>.done    its outcome. After choose_printable also people=, how many duplicants live now
 //   alarms         the Automated Notifiers that have triggered. See NotifierWatch.cs. Also only after map with x=1
 //   map, scout     written by the verb map. scout is for the operator only
 //   host.error     the host stopped for good
@@ -45,6 +47,7 @@ namespace BenchRun {
         string last;
         NativeDig dig;
         NativeBuild build;
+        IEnumerator<string> printing;
         bool failed;
         int frame=-1,pausedFrame=-1,startFrame,done;
         double pausedClock,startClock,nextLook;
@@ -54,6 +57,7 @@ namespace BenchRun {
             if(pauses==null || piles==null)throw new MissingFieldException("pauseCount or Inventory");
         }
         static double Clock {get{return GameClock.Instance.GetTimeAsDouble();}}
+        static int Depth {get{return (int)pauses.GetValue(SpeedControlScreen.Instance);}}
         static WorldContainer World {get{return ClusterManager.Instance.activeWorld;}}
 
         public void Frame(){
@@ -74,8 +78,9 @@ namespace BenchRun {
                 Done(r.Outcome==NativePlacement.Outcome.Placed,r.Outcome+" "+r.Text,b.Stopped+(b.Fault==null?"":" / "+b.Fault),b.Fault!=null);
                 return;
             }
+            if(printing!=null){Print();return;}
             if(s.Cancelled || phase()!="Paused" || SpeedControlScreen.Instance==null ||
-                (int)pauses.GetValue(SpeedControlScreen.Instance)!=1){pausedFrame=-1;return;}
+                Depth!=1){pausedFrame=-1;return;}
             if(pausedFrame<0 || Clock!=pausedClock){pausedFrame=frame;pausedClock=Clock;}
             if(Session.Now<nextLook)return;
             nextLook=Session.Now+.1;
@@ -83,6 +88,21 @@ namespace BenchRun {
             if(news!=null)s.Publish("alarms",news);                 // before the state, so whoever sees the new clock finds it
             State(why);
             if(why==null && File.Exists(s.At("op."+(done+1))))Take();
+        }
+
+        // One step of get_printables or choose_printable. Whatever happens, the screen is closed afterwards and the game paused as before, or the run ends.
+        void Print(){
+            string text=null,fault=null,detail=null;
+            try{
+                if(!printing.MoveNext())throw new InvalidOperationException("no answer");
+                text=printing.Current;
+                if(text==null)return;
+                s.Publish("printables."+(done+1),text);
+            }catch(Exception e){fault="printables unavailable. "+e.Message;detail=e.GetType().Name;}
+            printing=null;
+            PrintableReader.Close();
+            if(Depth!=1)throw new InvalidOperationException("The game is paused "+Depth+" times after the screen of the Printing Pod. "+fault);
+            Done(fault==null,fault??"written",detail,false,true);
         }
 
         // What must hold before an order or a reading, or null.
@@ -115,11 +135,19 @@ namespace BenchRun {
         OrderReader orders;
         FindReader finder;
         SkillReader skills;
+        PrintableReader printables;
         NotifierWatch notifiers;
         void Take(){
             int n=done+1;
             string request=s.Read("op."+n);
             var q=request.Split('|');
+            if(maps!=null && q[0]==s.Id && q.Length>2 && (q[1]=="get_printables" || q[1]=="choose_printable")){
+                if(!s.Fresh("heartbeat",5))throw new FormatException("No controller");
+                using(new FileStream(s.At("op."+n+".taken"),FileMode.CreateNew,FileAccess.Write,FileShare.None)){}
+                startFrame=frame;startClock=Clock;
+                printing=printables.Start(q);
+                return;
+            }
             string file=maps==null || q[0]!=s.Id || q.Length<3?null:q[1]=="get_map"?"map":q[1]=="get_status"?"colony":q[1]=="get_reports"?"reports":q[1]=="get_resources"?"resources":q[1]=="get_buildable"?"buildable":q[1]=="get_configure" || q[1]=="configure"?"configure":
                 q[1]=="get_orders"?"orders":q[1]=="find"?"find":q[1]=="get_research" || q[1]=="set_research"?"research":q[1]=="get_skills" || q[1]=="learn_skill"?"skills":q[1]=="inspect_cell" || q[1]=="inspect_id" || q[1]=="inspect_dupe"?"inspect":null;
             if(file!=null){
@@ -140,14 +168,15 @@ namespace BenchRun {
             else if(m.Groups[2].Value=="build")build=new NativeBuild(new[]{new Order(Survey.Cot,x,y,Survey.Material)});
             else{
                 Map();
-                if(x==1){var worlds=new Worlds();maps=new MapReader(worlds);colony=new StatusReader(worlds);resources=new ResourceReader(worlds);buildable=new BuildReader(worlds);settings=new Configurator(worlds,maps);inspector=new InspectReader(worlds,maps);orders=new OrderReader(worlds,maps);finder=new FindReader(worlds,maps);skills=new SkillReader(worlds,maps);notifiers=new NotifierWatch(worlds,()=>Clock);watch(notifiers);s.Publish("map.start",maps.Start());}
+                if(x==1){var worlds=new Worlds();maps=new MapReader(worlds);colony=new StatusReader(worlds);resources=new ResourceReader(worlds);buildable=new BuildReader(worlds);settings=new Configurator(worlds,maps);inspector=new InspectReader(worlds,maps);orders=new OrderReader(worlds,maps);finder=new FindReader(worlds,maps);skills=new SkillReader(worlds,maps);printables=new PrintableReader(worlds,()=>Session.Now,Guid.NewGuid().ToString("N").Substring(0,8));notifiers=new NotifierWatch(worlds,()=>Clock);watch(notifiers);s.Publish("map.start",maps.Start());}
                 Done(true,"written",null,false);
             }
         }
-        void Done(bool ok,string outcome,string detail,bool fault){
+        void Done(bool ok,string outcome,string detail,bool fault,bool count=false){
             var f=new Facts();
             f.Add("ok",ok?"yes":"no");f.Add("outcome",outcome.Trim());f.Add("detail",detail);f.Add("fault",fault?"yes":"no");
             f.Add("clock.before",Session.F(startClock));f.Add("clock.after",Session.F(Clock));f.Add("frames",(frame-startFrame).ToString());
+            if(count)f.Add("people",Components.LiveMinionIdentities.Items.Count.ToString());
             done++;
             State(Waiting());
             s.Publish("op."+done+".done",f.ToString());

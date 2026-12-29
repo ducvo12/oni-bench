@@ -31,7 +31,7 @@ namespace BenchRun {
         // What this build can do for a profile. A new call needs code here and in Host.cs, and then a new name for the set.
         const string Bridge="run-calls/1";
         static readonly string[] Handled={"get_sandstone","get_cots","dig","build_cot","wait","submit"};
-        const string Reading=Bridge+"+map+status+reports+resources+buildable+configure+inspect+orders+find+research+skills";
+        const string Reading=Bridge+"+map+status+reports+resources+buildable+configure+inspect+orders+find+research+skills+printables";
         const string Metric="(calorie_generation|stress_change|disease_status|attribute_increases|errands|domesticated_critters|wild_critters|rocket_missions_underway|work_time|travel_time|personal_time|idle_time|oxygen_generation|power_usage|power_wasted)";
         const string Cycle="[1-9][0-9]{0,8}";
         const string Thing="o-?[0-9]{1,10}(g[0-9]{1,9})?(:[a-z0-9:]{0,24})?";      // the key of an object, or of an order on it
@@ -49,6 +49,8 @@ namespace BenchRun {
             {"set_research",new[]{"research.",@"\Aset_research\|[A-Za-z0-9_-]{1,2000}\z"}},
             {"get_skills",new[]{"skills.",@"\Aget_skills\|"+Thing+"(,"+Thing+@")*\z"}},
             {"learn_skill",new[]{"skills.",@"\Alearn_skill\|"+Thing+@"\|[A-Za-z0-9_-]{1,2000}\z"}},
+            {"get_printables",new[]{"printables.",@"\Aget_printables\|all\z"}},
+            {"choose_printable",new[]{"printables.",@"\Achoose_printable\|o0:offer:[0-9a-f]{8}:[1-9][0-9]{0,8}\|([1-9][0-9]{0,2}\|[1-9][0-9]{0,3}|reject\|0)\z"}},
             {"get_configure",new[]{"configure.",@"\Aget_configure\|"+Thing+@"\|[01]\z"}},
             {"configure",new[]{"configure.",@"\Aconfigure\|"+Thing+@"\|[A-Za-z0-9_-]{1,200000}\z"}},
             {"inspect_cell",new[]{"inspect.",@"\Ainspect_cell\|[1-9][0-9]{0,3}\|"+Tile+"(;"+Tile+@")*\|"+Filter+"(,"+Filter+@")*\z"}},
@@ -196,6 +198,7 @@ namespace BenchRun {
             double deadline=Session.Now+150,last=0,since=0,mark=-1,left=c.Budget,asked=0;
             int calls=0,ops=0,seconds=0;            // calls answered, orders sent to the helper, length of the running wait
             bool ordered=false;                     // the current call has an order out
+            int people=c.People,before=people;      // duplicants alive. They differ until the bridge has counted one that the Printing Pod made
             Console.WriteLine("Session "+s.Folder);
             Action<string,string> answer=(text,detail)=>{
                 Log(s,(calls+1)+"|"+ask+"|"+text+"|clock="+still+"|left="+Session.F(left)+"|ms="+(int)((Session.Now-asked)*1000)+"|"+detail);
@@ -241,7 +244,8 @@ namespace BenchRun {
                         if(Gate(s,"review")){s.Send("ack-mods");review=true;deadline=now+60;}else wait="review";
                     }else if(phase=="Paused"){
                         double t=Number(a[5]);
-                        Require(a[13]=="paused" && Number(a[14])==0 && a[7]==c.People.ToString(),"Not paused with "+c.People+" duplicants");
+                        if(a[7]==people.ToString())before=people;
+                        Require(a[13]=="paused" && Number(a[14])==0 && (a[7]==people.ToString() || a[7]==before.ToString()),"Not paused with "+people+" duplicants");
                         if(advancing && t==mark)continue;      // the advance has not begun
                         if(still==null)still=a[5];
                         Require(a[5]==still,"Clock moved");
@@ -295,10 +299,16 @@ namespace BenchRun {
                                     if(!Regex.IsMatch(ask,Readings[q[0]][1])){
                                         answer("Error","invalid "+q[0]+" call");continue;
                                     }
+                                    if(q[0]=="choose_printable"){before=people;people++;}
                                     ops++;ordered=true;s.Publish("op."+ops,s.Id+"|"+ask);
                                 }else if(File.Exists(s.At("op."+ops+".done"))){
                                     var result=Get(s,"op."+ops+".done");
                                     Require(result["clock.before"]==result["clock.after"],"Clock moved during a reading");
+                                    if(q[0]=="choose_printable"){
+                                        int alive=Int32.Parse(result["people"]);
+                                        Require(alive==people || alive==before,"There are "+alive+" duplicants after a choice at the Printing Pod");
+                                        people=alive;
+                                    }
                                     answer(result["ok"]=="yes"?Readings[q[0]][0]+ops:"Error",result["outcome"]);
                                 }
                             }

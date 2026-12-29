@@ -291,8 +291,45 @@ Test-Fact MinionResume UpdateExpectations @('MinionResume::HasBeenGrantedSkill',
 Test-Fact Database.Skill GetMoraleExpectation @() @('call') 'the morale that a skill needs is fixed'
 $teach=@($own.Types | Where-Object {$_.Namespace -eq 'BenchRun'} | ForEach-Object {$t=$_;Get-Code @($t) | Where-Object {$_ -match 'MinionResume::(MasterSkill|UnmasterSkill|GrantSkill|UngrantSkill|Force|Set|AddE|Restore|Create)'} | ForEach-Object {$t.Name+' '+($_ -replace '.*::|\(.*','')}})
 Confirm-That ("$teach" -eq 'SkillOrder MasterSkill') "only learn_skill teaches, by the call of a click $teach"
+# What get_printables and choose_printable rely on: the screen of the Printing Pod makes the cards once, keeps them, and a click there takes or rejects them
+Test-Fact TelepadSideScreen '<OnSpawn>b__14_0' @('ImmigrantScreen::InitializeImmigrantScreen') @() 'the button of the pod opens the screen'
+Test-Fact ImmigrantScreen InitializeImmigrantScreen @('ImmigrantScreen::instance','ImmigrantScreen::Initialize(Telepad)','ldc.i4.1','KScreen::Show') @() 'opens it for one pod'
+Test-Fact ImmigrantScreen Initialize @('CharacterSelectionController::InitializeContainers','stfld Telepad ImmigrantScreen::telepad') @('Immigration::') 'and remembers that pod'
+Test-Fact ImmigrantScreen OnSpawn @('ldc.i4.0','KScreen::Show') @() 'it starts closed'
+$start=@($game.GetType('CharacterSelectionController').Methods | Where-Object {$_.Name -eq 'InitializeContainers'} | ForEach-Object {$_.Body.Instructions} | Where-Object {$_.Operand} | ForEach-Object {"$($_.Operand)" -replace '^.* ',''} | Select-Object -First 5) -join ' '
+Confirm-That ($start -match '^CharacterSelectionController::DisableProceedButton\(\) CharacterSelectionController::containers .*::get_Count\(\)$') "opening it again with cards ends before the roll $start"
+Test-Fact CharacterSelectionController InitializeContainers @('CustomGameSettingConfigs::CarePackages','Random::Range','Transform::SetSiblingIndex','CharacterSelectionController::containers') @('GenerateCharacter') 'how many cards of which kind, and packages in between'
+foreach($card in 'CharacterContainer','CarePackageContainer'){
+    $later=@($game.GetType($card).NestedTypes | Where-Object {$_.Name -like '<DelayedGeneration>*'} | ForEach-Object {$_.Methods} | Where-Object {$_.Name -eq 'MoveNext'} | ForEach-Object {$_.Body.Instructions} | ForEach-Object {"$($_.Operand)"}) -join ';'
+    Confirm-That ($later -match 'SequenceUtil::get_WaitForEndOfFrame' -and $later -match "$($card)::GenerateCharacter") "$card makes its card at the end of the frame"
+    Test-Fact $card OnSpawn @("$($card)::DelayedGeneration",'MonoBehaviour::StartCoroutine') @() 'once'
+    Test-Fact $card SelectDeliverable @('CharacterSelectionController::AddDeliverable') @() 'what a click on a card does'
+    Test-Fact $card DeselectDeliverable @('CharacterSelectionController::RemoveDeliverable') @() 'and a second click'
+}
+Test-Fact CharacterSelectionController AddDeliverable @('Debug::LogError','CharacterSelectionController::EnableProceedButton','CharacterSelectionController::selectableCount') @() 'only so many at once, then the button works'
+Test-Fact CharacterContainer SetInfoText @('MinionStartingStats::Name','MinionStartingStats::Traits','MinionStartingStats::skillAptitudes','MinionStartingStats::stressTrait','MinionStartingStats::joyTrait','Klei.AI.Trait::GetName','Models::Bionic') @() 'what a duplicant shows'
+$shown=@($game.GetType('CharacterContainer').NestedTypes | Where-Object {$_.Name -like '<SetAttributes>*'} | ForEach-Object {$_.Methods} | Where-Object {$_.Name -eq 'MoveNext'} | ForEach-Object {$_.Body.Instructions} | ForEach-Object {"$($_.Operand)"}) -join ';'
+Confirm-That ($shown -match 'CharacterContainer::animController' -and $shown -match 'AttributeTable' -and $shown -match 'RemoveAll' -and $shown -match 'GetTotalValue' -and $shown -match 'current') 'its attributes come from the figure on the card, a frame later'
+Test-Fact 'CharacterContainer/<>c' '<SetAttributes>b__84_1' @('Attribute::ShowInUI') @() 'and only these'
+Test-Fact CarePackageContainer GetSpawnableName @('KSelectableExtensions::GetProperName','EquippableFacade::GetNameOverride','CarePackageInstanceData::facadeID') @() 'the name of a package'
+Test-Fact CarePackageContainer GetSpawnableQuantityOnly @('ElementLoader::GetElement','GameUtil::GetFormattedMass','EdiblesManager::GetFoodInfo','FoodInfo::CaloriesPerUnit','GameUtil::GetFormattedCaloriesForItem','CarePackageInfo::quantity') @() 'its amount: mass, calories or number'
+Test-Fact ImmigrantScreen OnProceed @('ImmigrantScreen::telepad','CharacterSelectionController::selectedDeliverables','Telepad::OnAcceptDelivery','KScreen::Show','::Clear()') @() 'takes the selected card at that pod and drops all cards'
+Test-Fact ImmigrantScreen OnRejectionConfirmed @('ImmigrantScreen::ClearRejectedShuffleState','KScreen::Show') @() 'rejects after a second question'
+Test-Fact ImmigrantScreen ClearRejectedShuffleState @('Telepad::RejectAll','::Clear()') @() 'and drops all cards'
+Test-Fact Telepad OnAcceptDelivery @('Immigration::EndImmigration','ITelepadDeliverable::Deliver','Grid::PosToCell') @() 'delivers there and starts the wait'
+Test-Fact Telepad RejectAll @('Immigration::EndImmigration') @() 'starts the wait too'
+Test-Fact ImmigrantScreen Deactivate @('ldc.i4.0','KScreen::Show') @('::Clear()') 'closing keeps the cards'
+Test-Fact KModalScreen OnShow @('SpeedControlScreen::Pause','SpeedControlScreen::Unpause') @() 'the screen pauses once more, and takes that back'
+Test-Fact MinionStartingStats Deliver @('Assets::GetPrefab','GameObject::SetActive') @() 'makes the duplicant at once'
+Test-Fact MinionIdentity OnSpawn @('Components::LiveMinionIdentities','::Add(') @() 'counts it when it starts'
+foreach($f in 'CharacterSelectionController::containers System.Collections.Generic.List`1<ITelepadDeliverableContainer>','CharacterSelectionController::selectedDeliverables System.Collections.Generic.List`1<ITelepadDeliverable>','CharacterSelectionController::proceedButton KButton','CharacterContainer::animController KBatchedAnimController','ImmigrantScreen::rejectButton KButton','ImmigrantScreen::confirmRejectionBtn KButton'){
+    $t,$n,$k=$f -split '::| '
+    Confirm-That (@($game.GetType($t).Fields | Where-Object {$_.Name -eq $n -and !$_.IsPublic -and !$_.IsStatic -and "$($_.FieldType)" -eq $k}).Count -eq 1) "$t.$n is a private $k"
+}
+$pod=@($own.Types | Where-Object {$_.Namespace -eq 'BenchRun'} | ForEach-Object {$t=$_;Get-Code @($t) | Where-Object {$_ -match '(ITelepadDeliverableContainer|KButton|KToggle|ImmigrantScreen|CharacterSelectionController|CharacterContainer|CarePackageContainer|Telepad|Immigration|MinionStartingStats|ITelepadDeliverable|CarePackageInfo|CarePackageInstanceData)::' -and $_ -match '^(callv?i?r?t?|newobj|stfld|ldftn) ' -and $_ -notmatch '::(get_|IsSelected|GetGameObject|GetTimeRemaining)' -and $_ -notmatch 'Predicate|Func`|Action`'} | ForEach-Object {$t.Name+' '+($_ -replace '^.*[ .](\w+::\w+)\(.*$','$1')}} | Sort-Object -Unique) -join ', '
+Confirm-That ($pod -eq 'PrintableOrder ImmigrantScreen::InitializeImmigrantScreen, PrintableOrder ITelepadDeliverableContainer::DeselectDeliverable, PrintableOrder ITelepadDeliverableContainer::SelectDeliverable, PrintableOrder KButton::SignalClick, PrintableReader ImmigrantScreen::InitializeImmigrantScreen') "get_printables only opens and closes the screen, only choose_printable clicks there, and no card is made or changed here: $pod"
 # Reading must stay reading
-$acts=@(Get-Code @('Identity','MapReader','InspectReader','OrderReader','FindReader','ResearchReader','SkillReader','BuildReader' | ForEach-Object {$own.GetType("BenchRun.$_")}) | Where-Object {$_ -match '^callv?i?r?t? ' -and $_ -notmatch '(System\.|UnityEngine\.|BenchRun\.|Newtonsoft\.)\S*::' -and $_ -match '::(set_|Set|Apply|Request|Queue|Change|Assign|Unassign|Create(?!Tooltip)|Cancel|Toggle|Update|Select|Config|Clear|On|Trigger|Add|Remove|Drop|Consume|Extract|Master|Grant|Ungrant|Unmaster|Force)'})
+$acts=@(Get-Code @('Identity','MapReader','InspectReader','OrderReader','FindReader','ResearchReader','SkillReader','PrintableReader','BuildReader' | ForEach-Object {$own.GetType("BenchRun.$_")}) | Where-Object {$_ -match '^callv?i?r?t? ' -and $_ -notmatch '(System\.|UnityEngine\.|BenchRun\.|Newtonsoft\.)\S*::' -and $_ -match '::(set_|Set|Apply|Request|Queue|Change|Assign|Unassign|Create(?!Tooltip)|Cancel|Toggle|Update|Select|Config|Clear|On|Trigger|Add|Remove|Drop|Consume|Extract|Master|Grant|Ungrant|Unmaster|Force)'})
 Confirm-That (!$acts) "the map, inspection, orders, find, the research, the skills and the build catalog call nothing that changes the game $acts"
 # Private members that Controls.cs, Actions.cs and Errands.cs use by name
 $count=0

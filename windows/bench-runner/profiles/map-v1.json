@@ -1,6 +1,6 @@
 {
   "name": "map-v1",
-  "version": "1.12.0",
+  "version": "1.13.0",
   "server_name": "oni",
   "server": "agent/map_server.py",
   "uses": [
@@ -15,6 +15,7 @@
     "agent/find.py",
     "agent/research.py",
     "agent/skills.py",
+    "agent/printables.py",
     "agent/configuration.py",
     "agent/inspection.py",
     "agent/scripting.py",
@@ -42,6 +43,8 @@
     "set_research",
     "get_skills",
     "learn_skill",
+    "get_printables",
+    "choose_printable",
     "get_configure",
     "configure",
     "inspect_cell",
@@ -54,7 +57,7 @@
     "list_files",
     "delete_file"
   ],
-  "bridge": "run-calls/1+map+status+reports+resources+buildable+configure+inspect+orders+find+research+skills",
+  "bridge": "run-calls/1+map+status+reports+resources+buildable+configure+inspect+orders+find+research+skills+printables",
   "calls": [
     "get_sandstone",
     "get_cots",
@@ -73,6 +76,8 @@
     "set_research",
     "get_skills",
     "learn_skill",
+    "get_printables",
+    "choose_printable",
     "get_configure",
     "configure",
     "inspect_cell",

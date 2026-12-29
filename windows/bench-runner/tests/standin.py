@@ -98,6 +98,28 @@ class Skills:
         return dict(accepted=True, points=0)
 
 
+class Pod:
+    """One offer with a duplicant and a package, enough for the way of a call through the runner. test_printables.py has the real rules."""
+    key, printed = 'o0:offer:00c0ffee:1', 0
+
+    def __init__(self):
+        self.open = True
+
+    def answer(self, verb, asked, choice=''):
+        if verb == 'get_printables':
+            self.printed += scenario == 'crowd'         # somebody who was not printed
+            return dict(available=True, offer=self.key, options=[
+                dict(type='dupe', name='Größe "|" €', interests=['Food'], attributes=[dict(name='Athletics', value=3.0)], traits=['Mole Hands'], stress='Ugly Crier', joy=None),
+                dict(type='care_package', item='Copper Ore', quantity=1000.0, unit='kg')]) if self.open else dict(available=False, next=1800.0)
+        if not self.open or asked != self.key:
+            return dict(error='offer_expired')
+        if choice not in ('1', '2', 'reject'):
+            return dict(error='invalid_choice')
+        self.open = False
+        self.printed += choice == '1'
+        return dict(accepted=True)
+
+
 def inspection(verb, asked, *more):
     """One table, enough for the way of a call through the runner. test_inspect.py has the real rules."""
     if verb == 'inspect_cell' and asked != '1':
@@ -113,12 +135,12 @@ def inspection(verb, asked, *more):
 
 
 def game():
-    tree, school = Research(), Skills()
+    tree, school, pod = Research(), Skills(), Pod()
     g = dict(phase='Ready', note='Ready', clock=76.1, goal=0, done=0, stock=820.0, digs=set(), plans=[], cots=[], dug=0)
 
     def report():
         running = g['phase'] == 'Running'
-        line = '|'.join([g['phase'], g['note'], str(os.getpid()), 'Null', '0', f'{g["clock"]:.6f}', '0', str(RUN['save']['duplicants']), '0', '0', '1', '0', '0',
+        line = '|'.join([g['phase'], g['note'], str(os.getpid()), 'Null', '0', f'{g["clock"]:.6f}', '0', str(RUN['save']['duplicants'] + pod.printed), '0', '0', '1', '0', '0',
                          '-' if running else 'paused', '3.0' if running else '0.000000', '0', '0', '0', 'muted', 'Standard', '0', '0', '0'])
         put('status', line)
 
@@ -183,6 +205,8 @@ def game():
                     put('research' + op.suffix, json.dumps(tree.answer(verb, x)))
                 elif verb in ('get_skills', 'learn_skill'):
                     put('skills' + op.suffix, json.dumps(school.answer(verb, x, y)))
+                elif verb in ('get_printables', 'choose_printable'):
+                    put('printables' + op.suffix, json.dumps(pod.answer(verb, x, y)))
                 elif verb in ('get_configure', 'configure'):
                     put('configure' + op.suffix, json.dumps(panel(verb, y)))
                 elif verb.startswith('inspect_'):
@@ -208,7 +232,8 @@ def game():
                     g['plans'] += [at] * ok
                 g['done'] += 1
                 state()
-                put(op.name + '.done', f'ok={"yes" if ok else "no"}\noutcome=x\ndetail=\nfault=no\nclock.before={g["clock"]:.6f}\nclock.after={g["clock"]:.6f}\n')
+                put(op.name + '.done', f'ok={"yes" if ok else "no"}\noutcome=x\ndetail=\nfault=no\nclock.before={g["clock"]:.6f}\nclock.after={g["clock"]:.6f}\n'
+                    + (f'people={RUN["save"]["duplicants"] + pod.printed}\n' if verb == 'choose_printable' else ''))
             state()
     report()
     with open(folder / 'Player.log', 'a') as f:

@@ -136,13 +136,14 @@ namespace BenchRun {
             return ScheduleManager.Instance.GetSchedules().Select(s=>(object)new{name=MapReader.Clean(s.name),current_block=MapReader.Clean(s.GetCurrentScheduleBlock().name)}).ToArray();
         }
         // The Printing Pod shows its time in tenths of a cycle, and the last 100 seconds in whole seconds. It shows none when it is ready, off or gone.
-        static object Printing(){
+        static object Printing(){return new{ready=Immigration.Instance.ImmigrantsAvailable,remaining_seconds=Cooldown()};}
+        internal static decimal? Cooldown(){
             var pods=Immigration.Instance;
             var flow=GameFlowManager.Instance;
             bool counting=!pods.ImmigrantsAvailable && !(flow && flow.IsGameOver())
                 && Components.Telepads.Items.Any(t=>t && t.GetComponent<Operational>() && t.GetComponent<Operational>().IsOperational);
             float left=pods.GetTimeRemaining();
-            return new{ready=pods.ImmigrantsAvailable,remaining_seconds=!counting?null:(decimal?)(left>100?Shown(left/600,"F1")*600:(int)left)};
+            return !counting?null:(decimal?)(left>100?Shown(left/600,"F1")*600:(int)left);
         }
     }
 }

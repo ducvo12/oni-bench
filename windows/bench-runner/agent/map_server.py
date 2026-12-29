@@ -1,11 +1,11 @@
 """The MCP server of the profile map-v1: the six tools of server.py, unchanged, get_map, get_status, get_reports, get_resources, get_buildable,
-get_orders, find, get_research, set_research, get_skills, learn_skill, get_configure, configure, inspect_cell, inspect_id, inspect_dupe, run_script and the five tools for the files of the workspace.
+get_orders, find, get_research, set_research, get_skills, learn_skill, get_printables, choose_printable, get_configure, configure, inspect_cell, inspect_id, inspect_dupe, run_script and the five tools for the files of the workspace.
 
     python -B map_server.py <session folder>
 
-The readings, configure, set_research and learn_skill ask the game for one answer each through the same numbered calls. Only the last three change something there. The current world, a viewport per
+The readings, configure, set_research, learn_skill and choose_printable ask the game for one answer each through the same numbered calls. Only the last four change something there, and the first get_printables of an offer makes the game roll its cards. The current world, a viewport per
 world, the run's short IDs and the information alerts given so far are in map.state in the session folder, because Codex can start this server more than once. They change only when a call succeeds,
-and never with get_reports, get_resources, get_buildable, the research or the skill tools. get_orders, find and the configuration and inspection tools only use the IDs and the current world, and give new IDs to the objects and orders that they name.
+and never with get_reports, get_resources, get_buildable, the research or the skill tools. get_orders, find and the configuration and inspection tools only use the IDs and the current world, and give new IDs to the objects and orders that they name. get_printables gives one to an offer, and choose_printable changes none of this.
 The game side gives worlds their numbers (Worlds in game/MapReader.cs).
 A call that a script makes goes through handle() like one of the agent, so it has the same checks, numbers, log and saved state. Only its answer goes to the script.
 """
@@ -27,6 +27,7 @@ import find             # noqa: E402
 import inspection       # noqa: E402
 import map_boards       # noqa: E402
 import orders           # noqa: E402
+import printables       # noqa: E402
 import research         # noqa: E402
 import resources        # noqa: E402
 import sandbox          # noqa: E402
@@ -40,6 +41,7 @@ UNAVAILABLE = dict(get_map='The map is unavailable.', get_status='The status is 
                    get_resources='The resources are unavailable.', get_buildable='The construction menu is unavailable.', get_orders='The orders are unavailable.', find='The search is unavailable.',
                    get_research='The research is unavailable.', set_research='The research is unavailable. It is unknown whether something was changed.',
                    get_skills='The skills are unavailable.', learn_skill='The skills are unavailable. It is unknown whether something was changed.',
+                   get_printables='The printables are unavailable.', choose_printable='The printables are unavailable. It is unknown whether something was changed.',
                    get_configure='The settings are unavailable.', configure='The settings are unavailable. It is unknown whether something was changed.',
                    **{t['name']: 'The inspection is unavailable.' for t in inspection.TOOLS},
                    run_script='sandbox_unavailable', **{t['name']: 'The workspace is unavailable.' for t in workspace.TOOLS})
@@ -105,13 +107,13 @@ def tool(available):
 class MapServer(server.Server):
     def __init__(self, folder):
         super().__init__(folder)
-        self._info = dict(name='oni', version='1.13.0')
+        self._info = dict(name='oni', version='1.14.0')
         try:
             self.start = json.loads(self.read('map.start'))
         except (OSError, ValueError):       # No run yet, only a question which tools there are.
             self.start = {}
         self.available = map_boards.boards_available(self.start.get('radiation') is True)
-        self.session = type('Tools', (), dict(tools=[*server.TOOLS, tool(self.available), colony_status.TOOL, daily_reports.TOOL, resources.TOOL, buildable.TOOL, orders.TOOL, find.TOOL, *research.TOOLS, *skills.TOOLS, *configuration.TOOLS,
+        self.session = type('Tools', (), dict(tools=[*server.TOOLS, tool(self.available), colony_status.TOOL, daily_reports.TOOL, resources.TOOL, buildable.TOOL, orders.TOOL, find.TOOL, *research.TOOLS, *skills.TOOLS, *printables.TOOLS, *configuration.TOOLS,
                                                       *inspection.TOOLS, scripting.TOOL, *workspace.TOOLS]))
         self.faults, self.script = None, None         # script: the workspace and the measured facts of the script that runs now
 
@@ -241,6 +243,17 @@ class MapServer(server.Server):
         wanted = skills.settle('learn_skill', given)
         return skills.answer(wanted, self.ask(skills.call('learn_skill', wanted, self.state()['ids']), 'skills')), None
 
+    def get_printables(self, given):
+        printables.settle('get_printables', given)
+        state = self.state()
+        ids = map_boards.Ids(state['ids'], state['last'])
+        body = printables.render(self.ask(printables.call('get_printables', given, state['ids']), 'printables'), ids)
+        return body, dict(state, ids=ids.known, last=ids.last) if ids.last != state['last'] else None
+
+    def choose_printable(self, given):
+        wanted = printables.settle('choose_printable', given)
+        return printables.answer(wanted, self.ask(printables.call('choose_printable', wanted, self.state()['ids']), 'printables')), None
+
     def configure(self, name, given):
         """get_configure and configure"""
         wanted = configuration.settle(name, given)
@@ -305,7 +318,7 @@ class MapServer(server.Server):
             if name == 'run_script':
                 return self.run_script(given), None
             body, state = dict(get_map=self.get_map, get_status=self.get_status, get_reports=self.get_reports, get_resources=self.get_resources,
-                               get_buildable=self.get_buildable, get_orders=self.get_orders, find=self.find, get_research=self.get_research, set_research=self.set_research, get_skills=self.get_skills, learn_skill=self.learn_skill,
+                               get_buildable=self.get_buildable, get_orders=self.get_orders, find=self.find, get_research=self.get_research, set_research=self.set_research, get_skills=self.get_skills, learn_skill=self.learn_skill, get_printables=self.get_printables, choose_printable=self.choose_printable,
                                **{t['name']: functools.partial(self.configure, t['name']) for t in configuration.TOOLS},
                                **{t['name']: functools.partial(self.inspect, t['name']) for t in inspection.TOOLS},
                                **{n: functools.partial(self.files, n) for n in FILES})[name](given)

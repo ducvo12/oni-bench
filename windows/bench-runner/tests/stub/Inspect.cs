@@ -60,7 +60,7 @@ namespace Klei.AI {
     public sealed class Effect {public string Name,description,changes="";public float duration;public static string CreateTooltip(Effect e,bool time,string before,bool head){return e.changes==""?"":before+e.changes.Replace(";",before);}}
     public sealed class EffectInstance {public Effect effect;public float left;public float GetTimeRemaining(){return left;}}
     public sealed class Effects:KMonoBehaviour {public readonly HashSet<string> all=new HashSet<string>();public bool HasEffect(string id){return all.Contains(id);}}
-    public sealed class Trait {public string Name,no;}
+    public sealed class Trait {public string Name,no;public string GetName(){return Name;}}
     public sealed class Traits:KMonoBehaviour {public List<Trait> TraitList=new List<Trait>();
         public bool IsChoreGroupDisabled(HashedString id,out Trait why){why=TraitList.FirstOrDefault(t=>t.no!=null && new HashedString(t.no)==id);return why!=null;}}
     public sealed class AttributeLevels:KMonoBehaviour {public int GetLevel(Attribute a){return a.Name.Length;}}
