@@ -109,6 +109,33 @@ Test-Fact WorldInventory Update @('Pickupable::get_TotalAmount','GameTags::Store
 Test-Fact KleiFormatters.MassFormatter AppendValue @('ldc.r4 5E-06','ldc.r4 1E+09','Mathf::Floor','ldc.r4 0.005','ldc.r4 1000000','ldc.r4 5','ldc.r4 5000','ldc.r4 1000') @() 'units from micrograms to tonnes'
 Test-Fact KleiFormatters.UnitsFormatter AppendValue @('KleiFormatters.StandardFloatFormatter') @() 'counts'
 Confirm-That (@($game.GetType('AllResourcesScreen').Fields | Where-Object {$_.Name -eq 'resourceRows' -and !$_.IsPublic -and "$($_.FieldType)" -like 'System.Collections.Generic.Dictionary*'}).Count -eq 1) 'AllResourcesScreen.resourceRows is a dictionary'
+# What get_buildable reports is the construction menu, its info panel and the panel for rocket modules
+Test-Fact PlanScreen InitializeToggles @('TUNING.BUILDINGS::PLANORDER','Game::IsCorrectDlcActiveForCurrentSave','ldstr STRINGS.UI.BUILDCATEGORIES.','ldstr NAME') @() 'the categories and their names'
+Test-Fact PlanScreen BuildButtonList @('PlanInfo::buildingAndSubcategoryData','BuildingDef::IsAvailable','BuildingDef::ShouldShowInBuildMenu','Game::IsCorrectDlcActiveForCurrentSave','ldstr default','PlanScreen::LAST_SUBCATEGORIES','PlanScreen::stableSubcategoryOrder') @() 'the entries and their order'
+Test-Fact PlanBuildingToggle CheckResearch @('PlanScreen::TechRequirementsMet','stfld System.Boolean PlanBuildingToggle::researchComplete') @() 'what needs research'
+Test-Fact PlanBuildingToggle StandardDisplayFilter @('PlanBuildingToggle::researchComplete') @('MaterialsMet','GetBuildableState','WorldInventory') 'has no button, unlike what lacks materials'
+Test-Fact PlanScreen TechRequirementsMet @('DebugHandler::InstantBuildMode','Game::get_SandboxModeActive','TechItem::IsComplete') @() 'research or sandbox'
+Test-Fact TechItem IsComplete @('Tech::IsComplete','TechItem::IsPOIUnlocked') @() 'learned or found'
+Test-Fact MaterialSelector RefreshToggleContents @('DiscoveredResources::IsDiscovered','DebugHandler::InstantBuildMode','Game::get_SandboxModeActive','WorldInventory::GetAmount','MaterialSelector::SetWholeNumberText') @() 'the discovered materials and the stock of the shown world'
+Test-Fact MaterialSelector SetWholeNumberText @('ldstr 0') @() 'as a whole number'
+Test-Fact MaterialSelector ElementSorter @('Assets::TryGetPrefab','IHasSortOrder','ElementLoader::GetElement','Element::buildMenuSort','Element::idx','IHasSortOrder::get_sortOrder') @() 'their order'
+Test-Fact MaterialSelector GetValidMaterials @('MaterialSelectionPanel::GetSplitMaterialCategoryTags','GameTags::MaterialBuildingElements') @() 'all that fit'
+Test-Fact WorldInventory GetAmount @('ClusterUtil::GetAmountFromRelatedWorlds') @() 'on request with related worlds'
+Test-Fact ClusterUtil GetAmountFromRelatedWorlds @('WorldContainer::get_ParentWorldId') @('activeWorld') 'which share a planetoid, whatever is shown'
+Test-Fact ProductInfoScreen SetEffects @('BuildingDef::get_Effect','GameUtil::PartitionBuildingDescriptors','GameUtil::BuildPartitionedRequirements','GameUtil::BuildPartitionedEffects','ConstraintTags::AllTags','ProductInfoScreen::HiddenRoomConstrainTags') @() 'the description, requirements, effects and building types'
+Test-Fact GameUtil PartitionBuildingDescriptors @('GameUtil::CollectAllDescriptors','ElementConverter::CollectDescriptors','IConverterByproduct::GetByproductDescriptors','IConverterByproduct::get_ByproductRate') @() 'lines of the building without those of its processes'
+Test-Fact Building CollectRequirementDescriptors @('BuildingDef::RequiresPowerInput','IEnergyConsumer::get_WattsNeededWhenActive') @() 'the power it uses'
+Test-Fact Building CollectEffectDescriptors @('BuildingDef::GeneratorWattageRating','GetComponent<Battery>','BuildingDef::ExhaustKilowattsWhenActive','BuildingDef::SelfHeatKilowattsWhenActive') @() 'the power it makes and its heat'
+Test-Fact BuildingLoader CreateBuildingComplete @('BuildingDef::OverheatTemperature','stfld System.Single Overheatable::baseOverheatTemp') @() 'the prefab has the overheat temperature'
+Test-Fact GameUtil CollectMaterialDescriptors @('Element::attributeModifiers','PrefabAttributeModifiers::descriptors','GameUtil::CollectSignificantMaterialPropertyDescriptors') @() 'effects of a material'
+Test-Fact SelectModuleSideScreen SpawnButtons @('SelectModuleSideScreen::moduleButtonSortOrder','GetPrefabsWithComponent<RocketModuleCluster>') @() 'the rocket modules'
+Test-Fact ResearchCompleted EvaluateCondition @('Db::TechItems','TechItem::IsComplete','Game::get_SandboxModeActive') @() 'follow research too'
+$hidden=@($game.GetType('ProductInfoScreen').Methods | Where-Object {$_.Name -eq '.ctor'} | ForEach-Object {$_.Body.Instructions} | ForEach-Object {if("$($_.Operand)" -match 'ConstraintTags::(\w+)$'){$Matches[1]}} | Sort-Object)
+$mine=@($own.GetType('BenchRun.BuildReader').Methods | Where-Object {$_.Name -eq '.cctor'} | ForEach-Object {$_.Body.Instructions} | ForEach-Object {if("$($_.Operand)" -match 'ConstraintTags::(\w+)$'){$Matches[1]}} | Sort-Object)
+Confirm-That ($hidden.Count -eq 10 -and "$hidden" -eq "$mine") "building types that the panel leaves out: $mine"
+Confirm-That (@($game.GetType('PlanScreen').Fields | Where-Object {$_.Name -eq 'LAST_SUBCATEGORIES' -and $_.IsStatic -and "$($_.FieldType)" -eq 'System.String[]'}).Count -eq 1) 'PlanScreen.LAST_SUBCATEGORIES is a list of names'
+$turned=@($game.Types | Where-Object {$_.Name -like '*Config'} | Where-Object {@($_.Methods | Where-Object {$_.HasBody} | ForEach-Object {$_.Body.Instructions} | Where-Object {"$($_.OpCode) $($_.Operand)" -like 'stfld*BuildingDef::InitialOrientation'}).Count} | ForEach-Object {$_.Name} | Sort-Object)
+Confirm-That ("$turned" -eq 'HEPBridgeTileConfig LogicMemoryConfig LogicRibbonReaderConfig') "buildings that start turned: $turned"
 Confirm-That (@($game.GetType('SpeedControlScreen').Fields | Where-Object {$_.Name -eq 'pauseCount' -and "$($_.FieldType)" -eq 'System.Int32'}).Count -eq 1) 'SpeedControlScreen.pauseCount is a number'
 Confirm-That (@($game.GetType('WorldInventory').Fields | Where-Object {$_.Name -eq 'Inventory' -and "$($_.FieldType)" -like 'System.Collections.Generic.Dictionary*'}).Count -eq 1) 'WorldInventory.Inventory is a dictionary'
 Confirm-That (@($bridgeModule.GetType('Bench.Bridge').Fields | Where-Object {$_.Name -eq 'phase' -and $_.IsStatic -and "$($_.FieldType)" -eq 'System.String'}).Count -eq 1) 'the bridge has the static text field phase'
@@ -220,8 +247,8 @@ $setters=@($inside | Where-Object {$_ -match '^callv?i?r?t? ' -and $_ -notmatch 
 $foreign=@($setters | Where-Object {!$native.Contains($_)})
 Confirm-That ($setters.Count -gt 40 -and !$foreign) "the panels use the same $($setters.Count) setters $foreign"
 # Reading must stay reading
-$acts=@(Get-Code @($own.GetType('BenchRun.InspectReader')) | Where-Object {$_ -match '^callv?i?r?t? ' -and $_ -notmatch '(System\.|UnityEngine\.|BenchRun\.|Newtonsoft\.)\S*::' -and $_ -match '::(set_|Set|Apply|Request|Queue|Change|Assign|Unassign|Create(?!Tooltip)|Cancel|Toggle|Update|Select|Config|Clear|On|Trigger|Add|Remove|Drop|Consume|Extract)'})
-Confirm-That (!$acts) "inspection calls nothing that changes the game $acts"
+$acts=@(Get-Code @($own.GetType('BenchRun.InspectReader'),$own.GetType('BenchRun.BuildReader')) | Where-Object {$_ -match '^callv?i?r?t? ' -and $_ -notmatch '(System\.|UnityEngine\.|BenchRun\.|Newtonsoft\.)\S*::' -and $_ -match '::(set_|Set|Apply|Request|Queue|Change|Assign|Unassign|Create(?!Tooltip)|Cancel|Toggle|Update|Select|Config|Clear|On|Trigger|Add|Remove|Drop|Consume|Extract)'})
+Confirm-That (!$acts) "inspection and the build catalog call nothing that changes the game $acts"
 # Private members that Controls.cs and Actions.cs use by name
 $count=0
 $wrong=@(foreach($u in [regex]::Matches($source,'(Press|Peek)<([\w.]+)>\(\w[\w.]*,([^;]*?)\)')){

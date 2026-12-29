@@ -166,7 +166,7 @@ class ResourceTest(unittest.TestCase):
     # ---- worlds, fog and state
 
     def test_worlds(self):
-        there = 'have=7,Cuprite,40', 'have=0,Cuprite,1000'
+        there = 'have=7,Cuprite,40', 'have=0,Cuprite,1000', 'have=3,Cuprite,5'
         s = self.open(*KNOWN, *there, 'discover=7@2')
         self.assertEqual([s.ask(resources=['Copper Ore'], **w)[0][2] for w in ({}, dict(world=1), dict(world=2))], [1000, 1000, 40])
         self.assertEqual([s.no(dict(world=n)) for n in (3, 9999)], [GONE] * 2, 'another planetoid exists, but was not discovered')

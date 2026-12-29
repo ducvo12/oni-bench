@@ -144,8 +144,10 @@ namespace BenchRun {
         }
         static string Turned(GameObject go){
             var turn=go.GetComponent<Rotatable>();
-            if(!turn)return null;
-            switch(turn.GetOrientation()){
+            return turn?Way(turn.GetOrientation()):null;
+        }
+        internal static string Way(Orientation turn){
+            switch(turn){
                 case Orientation.R90:return "rotated_90";
                 case Orientation.R180:return "rotated_180";
                 case Orientation.R270:return "rotated_270";

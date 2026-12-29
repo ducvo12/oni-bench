@@ -47,6 +47,13 @@ try:
 except ToolError as error:
     return [*total, error.error]
 '''
+BUILD = """kinds = [r[1] for r in get_buildable(categories=['Oxygen'])['buildings']['rows']]
+short = {r[3]: r[5] for r in get_buildable(buildings=kinds, details=True)['materials']['rows'] if r[5] < r[4]}
+try:
+    get_buildable(buildings=['SteelDoor'])
+except ToolError as error:
+    return [kinds, short, error.error]
+"""
 MOVES = dict(
     trial=[[SEARCH, call('get_sandstone')], [call('dig', x=103, y=206), call('wait', seconds=30)], [call('build_cot', x=108, y=206)], [call('build_cot', x=108, y=206)],
            [call('wait', seconds=299)], [call('wait', seconds=60)], [call('get_cots')], [call('submit')], [call('dig', x=101, y=206)]],
@@ -63,6 +70,8 @@ MOVES = dict(
              [call('get_reports', metrics=['power'])], [call('get_reports', cycles=list(range(1, 41)), expand=['all'])], [call('get_reports', cycles=[99])], [call('submit')]],
     resources=[[call('get_resources')], [call('get_resources', categories=['agriculture'], resources=['Oxygen', 'Fertilizer'], world=2)], [call('get_resources', world=3)],
                [call('get_resources', resources=['Steel'])], [call('run_script', code=STOCK)], [call('submit')]],
+    buildable=[[call('get_buildable')], [call('get_buildable', categories=['oxygen'], buildings=['Tile3', 'größe'], world=2, material_details=True)], [call('get_buildable', world=3)],
+               [call('get_buildable', buildings=['SteelDoor'], details=True)], [call('get_buildable', include_locked=True)], [call('run_script', code=BUILD)], [call('submit')]],
     configure=[[call('get_map', overlays=['structures'])], [call('get_configure', id=1)], [call('configure', id=1, settings=dict(sweep_only=True, name='Größe "|" €'))],
                [call('configure', id=1, settings=dict(capacity_kg=20001))], [call('configure', id=9999, settings=dict(sweep_only=True))],
                [call('configure', id=1, action='empty_storage')], [call('configure', id=1, copy_from=1)], [call('configure', id=1, action='empty_storage', copy_from=1)], [call('submit')]],

@@ -20,6 +20,20 @@ STOCK = [['Agriculture', None, 20680.0, 'kg'], ['Agriculture', 'Fertilizer', 0.0
          ['Breathable Gas', 'Oxygen', .50004, 'kg'], ['Raw Mineral', None, 0.0, 'kg'], *(['Raw Mineral', f'Rock {n}', 0.0, 'kg'] for n in range(116))]
 
 
+def menu(depth):
+    """The construction menu as game/BuildReader.cs gives it: 90 plain entries and one with everything."""
+    names = [('Base', f'Tile{n}') for n in range(90)] + [('Oxygen', 'Größe')]
+    if not depth:
+        return dict(buildings=[dict(category=c, type=t) for c, t in names])
+    entry = dict(group=None, flavor='', w=1, h=2, orientations=['neutral'], placement=[], uses=None, makes=None, heat=None, overheat=None, decor=None, radius=None, ingredients=[['Metal', 200.0]], ports=[], details=[],
+                 module=None)
+    entries = [dict(entry, category=c, type=t, name=t, description='Holds "|" €') for c, t in names]
+    entries[-1].update(uses=120.0, ports=[['power', 'input', 0, 1, None, None]], details=[['requirement', 'Water', 'Water: 1 kg/s']])
+    known = dict(description=None, conductivity=4.5, heat=.386, overheat=None, decor=.1, effects=['Decor: +10%'])
+    return dict(buildings=entries, materials=dict(Metal=dict(name='Metal Ore', unit='kg', choices=[['Copper Ore', 20680.0, 'kg'], ['Iron Ore', 0.0, 'kg']])),
+                known={'Copper Ore': known, 'Iron Ore': known} if depth > 1 else None)
+
+
 def put(name, text):
     new = folder / (name + '.tmp')
     new.write_text(text, encoding='utf-8', newline='\n')
@@ -124,6 +138,8 @@ def game():
                     put('reports' + op.suffix, json.dumps(reports.answer(x, y, *more)))
                 elif verb == 'get_resources':
                     put('resources' + op.suffix, json.dumps(dict(rows=STOCK) if x in worlds else {}))
+                elif verb == 'get_buildable':
+                    put('buildable' + op.suffix, json.dumps(menu(int(y)) if x in worlds else {}))
                 elif verb in ('get_configure', 'configure'):
                     put('configure' + op.suffix, json.dumps(panel(verb, y)))
                 elif verb.startswith('inspect_'):

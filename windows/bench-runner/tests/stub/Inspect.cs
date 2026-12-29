@@ -26,14 +26,14 @@ namespace Klei.AI {
         public Amount(string n){Name=n;}
         public AmountInstance Lookup(GameObject go){var v=go.GetComponent<Vitals>();AmountInstance a;return !v?null:of!=null?of(v):v.more.TryGetValue(this,out a)?a:null;}
     }
-    public sealed class AttributeModifier {public string from,text;public string GetDescription(){return from;}public string GetFormattedString(){return text;}}
+    public sealed partial class AttributeModifier {public string from,text;public string GetDescription(){return from;}public string GetFormattedString(){return text;}}
     public sealed class AttributeInstance {
         public float total;public Attribute Attribute;public List<AttributeModifier> Modifiers=new List<AttributeModifier>();
         public float GetTotalDisplayValue(){return total;}public float GetTotalValue(){return total;}
     }
     public sealed class Attribute {
         public enum Display {Normal,Skill,Expectation,General,Details,Never}
-        public string Name;public Display ShowInUI;public Func<Vitals,float> of;
+        public string Id,Name;public Display ShowInUI;public Func<Vitals,float> of;
         public Attribute(string n,Display d=Display.Never){Name=n;ShowInUI=d;}
         public AttributeInstance Lookup(GameObject go){
             var v=go.GetComponent<Vitals>();AttributeInstance a=null;
@@ -109,6 +109,7 @@ public struct Descriptor {public enum DescriptorType {Requirement,Effect,Lifecyc
 public sealed class Described:KMonoBehaviour {public string[] lines;}
 public static partial class GameUtil {
     public static void CollectAllDescriptors(GameObject go,List<Descriptor> to,bool simple){
+        foreach(var s in go.GetComponents<Says>())to.AddRange(s.lines);
         foreach(var d in go.GetComponents<Described>())to.AddRange(d.lines.Select(l=>new Descriptor{text=l,type=Descriptor.DescriptorType.Effect}));
     }
     public static string GetHardnessString(Element e,bool color){return "Hard ("+e.hardness+")";}
@@ -169,7 +170,7 @@ public sealed class Wool:IShearable {public Tuple<Tag,float> GetItemDroppedOnShe
 public static class MilkProductionMonitor {public sealed class Def {public float Capacity=50;}public sealed class Instance {public Def def=new Def();public SimHashes GetMilkElement(){return SimHashes.Milk;}}}
 public static class MoltDropperMonitor {public sealed class Def {public string onGrowDropID="Cuprite";public float massToDrop=5;}public sealed class Instance {public Def def=new Def();}}
 public sealed class Butcherable:Ordered {void OnRefreshUserMenu(object o){Offer("Meatify","","Butcher this critter");}public Dictionary<string,float> drops=new Dictionary<string,float>{{"Meat",2}};}
-public sealed partial class Game {public static bool IsCorrectDlcActiveForCurrentSave(KPrefabID k){return true;}}
+public sealed partial class Game {public static bool IsCorrectDlcActiveForCurrentSave(object k){return !Program.Without(k);}}
 public static class MoreExtensions {
     public static T GetInterfaceComponentOrSMI<T>(this GameObject go) where T:class {return (go.GetComponent<T>() as T)??go.GetSMI<T>();}
 }

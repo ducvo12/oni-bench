@@ -18,8 +18,9 @@ public static partial class GameTags {
 public sealed partial class WorldContainer {
     public readonly Dictionary<string,float> reserved=new Dictionary<string,float>(),foods=new Dictionary<string,float>();
     public bool HasValidCount=true;
-    public float GetAmount(Tag t,bool related){                         // related: with the rocket interiors and so on, which the screen leaves out
-        if(related)return ClusterManager.Instance.WorldContainers.Sum(w=>w.GetAmount(t,false));
+    int Parent{get{return id==3?0:id;}}                                 // the rocket stands on the home planetoid
+    public float GetAmount(Tag t,bool related){                         // related: a planetoid together with its rockets, as in the construction menu but not in the screen
+        if(related)return ClusterManager.Instance.WorldContainers.Where(w=>w.Parent==Parent).Sum(w=>w.GetAmount(t,false));
         float all,kept;stock.TryGetValue(t.Name,out all);reserved.TryGetValue(t.Name,out kept);
         return Math.Max(0,all-kept);
     }

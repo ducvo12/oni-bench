@@ -85,14 +85,16 @@ public struct HashedString {
 public sealed class LocString {public string text;public static implicit operator LocString(string s){return new LocString{text=s};}public static implicit operator string(LocString s){return s.text;}}
 public sealed class StringEntry {public string String;}
 public static class Strings {
-    public static bool TryGet(string key,out StringEntry e){e=key.EndsWith(".HATCHSPECIES")?new StringEntry{String="<link=\"HATCH\">Hatches</link>"}:null;return e!=null;}
+    public static readonly Dictionary<string,string> Menu=new Dictionary<string,string>();
+    public static StringEntry Get(string key){return new StringEntry{String=Menu[key]};}
+    public static bool TryGet(string key,out StringEntry e){e=Menu.ContainsKey(key)?Get(key):key.EndsWith(".HATCHSPECIES")?new StringEntry{String="<link=\"HATCH\">Hatches</link>"}:null;return e!=null;}
 }
-namespace STRINGS {public static class UI {public static class OVERLAYS {public static class OXYGEN {
+namespace STRINGS {public static partial class UI {public static class OVERLAYS {public static class OXYGEN {
     public static readonly LocString LEGEND1="1",LEGEND2="2",LEGEND3="3",LEGEND4="4";}}}}
 namespace TUNING {
     public static class POWER {public const float FLOAT_FUDGE_FACTOR=0.5f;}
     public static class BUILDINGS {
-        public sealed class Plan {public HashedString category;public List<KeyValuePair<string,string>> buildingAndSubcategoryData=new List<KeyValuePair<string,string>>();}
+        public sealed class Plan {public bool dlc;public HashedString category;public List<KeyValuePair<string,string>> buildingAndSubcategoryData=new List<KeyValuePair<string,string>>();}
         public static readonly List<Plan> PLANORDER=new List<Plan>();
         public static void Menu(string category,params string[] ids){
             PLANORDER.Add(new Plan{category=new HashedString(category),buildingAndSubcategoryData=ids.Select(i=>new KeyValuePair<string,string>(i,"")).ToList()});
@@ -100,14 +102,14 @@ namespace TUNING {
     }
 }
 public enum SimHashes {Oxygen,Vacuum,SandStone,Cuprite,Water,Obsidian,Milk,Creature,Polypropylene,HardPolypropylene}
-public sealed class Element {
+public sealed partial class Element {
     public SimHashes id;public byte hardness;public string name;public bool IsSolid{get{return state=="Solid";}}public Tag tag,materialCategory;public string state;public string[] tags=new string[0];
     public bool IsVacuum{get{return state=="Vacuum";}}
     public bool IsGas{get{return state=="Gas";}}
     public bool IsLiquid{get{return state=="Liquid";}}
     public bool HasTag(Tag t){return tags.Contains(t.Name);}
 }
-public static class ElementLoader {
+public static partial class ElementLoader {
     public static readonly Dictionary<SimHashes,Element> All=new Dictionary<SimHashes,Element>();
     public static void Add(SimHashes id,string name,string state,string category){
         All[id]=new Element{id=id,name="<link=\"X\">"+name+"</link>",state=state,tag=new Tag(id.ToString()),materialCategory=new Tag(category)};
@@ -238,6 +240,7 @@ public sealed class BuildingUnderConstruction:Building {}
 public class Workable:KMonoBehaviour {public Worker worker;public float percent=-1;public virtual float GetPercentComplete(){return percent;}}
 public sealed class Worker:KMonoBehaviour {}
 public sealed class Recipe {
+    public readonly List<Ingredient> Ingredients=new List<Ingredient>();
     public sealed class Ingredient {public Tag tag;public float amount;}
     public Ingredient[] all=new Ingredient[0];public Ingredient[] GetAllIngredients(IList<Tag> t){return all;}
 }
@@ -255,7 +258,7 @@ public struct HandleVector<T> {public struct Handle {public int index;public boo
 public sealed class Clearable:KMonoBehaviour {HandleVector<int>.Handle clearHandle;public void Mark(int n){clearHandle=new HandleVector<int>.Handle{index=n};}public int Now(){return clearHandle.index;}}
 public class UtilityNetworkLink:KMonoBehaviour {public CellOffset link1,link2;public void GetCells(int cell,Orientation o,out int a,out int b){a=Grid.OffsetCell(cell,link1);b=Grid.OffsetCell(cell,link2);}}
 public sealed class WireUtilityNetworkLink:UtilityNetworkLink {}
-public sealed class LogicUtilityNetworkLink:UtilityNetworkLink {}
+public sealed class LogicUtilityNetworkLink:UtilityNetworkLink {public LogicWire.BitDepth bitDepth;}
 public sealed class ConduitBridge:KMonoBehaviour {public ConduitType type;}
 public sealed class SolidConduitBridge:KMonoBehaviour {}
 public sealed class KAnimGraphTileVisualizer:KMonoBehaviour {public int Connections;}
@@ -264,7 +267,7 @@ public sealed class PowerTransformer:KMonoBehaviour {}
 public sealed class LogicWire:KMonoBehaviour {public enum BitDepth {OneBit,FourBit}public BitDepth MaxBitDepth;}
 public enum LogicPortSpriteType {Input,Output,ResetUpdate,ControlInput,RibbonInput,RibbonOutput}
 public sealed class LogicPorts:KMonoBehaviour {
-    public struct Port {public CellOffset cellOffset;public HashedString id;public LogicPortSpriteType spriteType;}public Port[] inputPortInfo,outputPortInfo;
+    public struct Port {public CellOffset cellOffset;public HashedString id;public LogicPortSpriteType spriteType;public string description;}public Port[] inputPortInfo,outputPortInfo;
     public int GetInputValue(HashedString id){return 5;}public int GetOutputValue(HashedString id){return 0;}
 }
 public class LogicGateBase:KMonoBehaviour {public CellOffset[] inputPortOffsets,outputPortOffsets,controlPortOffsets;}
@@ -553,7 +556,7 @@ public static partial class Program {
         string start=reader.Start();
         Console.WriteLine(start);
         foreach(var q in a.Skip(1)){
-            if(Inspected(worlds,reader,q) || Configured(worlds,q) || Worked(worlds,q) || Stocked(worlds,q) || Happens(q))continue;
+            if(Inspected(worlds,reader,q) || Configured(worlds,q) || Worked(worlds,q) || Stocked(worlds,q) || Listed(worlds,q) || Happens(q))continue;
             // <world>,<left>,<bottom>,<width>,<height> is a map, <world>:<sections> a status, and reports|<cycles>|<metrics>|<expand> the Daily Reports
             Watch.On=true;
             string text=q.StartsWith("reports|")?BenchRun.ReportReader.Read(("s|get_"+q).Split('|')):q.Contains(':')?colony.Read(("s|get_status|"+q.Replace(':','|')).Split('|')):reader.Read(("s|get_map|"+q.Replace(',','|')).Split('|'));

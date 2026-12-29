@@ -150,8 +150,8 @@ public sealed class CraftModuleInterface:KMonoBehaviour {
     public bool HasLaunchWarnings(){return warned;}public bool IsLaunchRequested(){return asked;}
     public void TriggerLaunch(bool automated){asked=true;Did.It("launch "+automated);}public void CancelLaunch(){asked=false;Did.It("no launch");}
 }
-public sealed class RocketModuleCluster:KMonoBehaviour {public CraftModuleInterface CraftInterface;}
-public sealed class ReorderableBuilding:KMonoBehaviour {
+public sealed partial class RocketModuleCluster:KMonoBehaviour {public CraftModuleInterface CraftInterface;}
+public sealed partial class ReorderableBuilding:KMonoBehaviour {
     public bool up,down;public bool CanSwapUp(bool only){return up;}public bool CanSwapDown(bool only){return down;}
     public void SwapWithAbove(bool select){Did.It("swap up "+select);}public void SwapWithBelow(bool select){Did.It("swap down "+select);}
 }

@@ -35,22 +35,22 @@ The 50% usage-window guard, the subscription check and the approvals cannot be c
 
 ## The profile `map-v1`
 
-The six tools of `baseline-v1`, unchanged, and `get_map`, `get_status`, `get_reports`, `get_resources`, `get_configure`, `configure`, `inspect_cell`, `inspect_id`, `inspect_dupe`, `run_script` and five tools for files as designed in [`research/mcp-design.md`](../../research/mcp-design.md). Choose it with `--set profile=map-v1`. The default stays
+The six tools of `baseline-v1`, unchanged, and `get_map`, `get_status`, `get_reports`, `get_resources`, `get_buildable`, `get_configure`, `configure`, `inspect_cell`, `inspect_id`, `inspect_dupe`, `run_script` and five tools for files as designed in [`research/mcp-design.md`](../../research/mcp-design.md). Choose it with `--set profile=map-v1`. The default stays
 `baseline-v1`. **It has only been tested offline. Its first live run should be watched, and compared with the screen.**
 
 - `game/MapReader.cs` reads one rectangle inside ONI, only cells and objects the player can see. `game/StatusReader.cs` reads the sections of
   `get_status`. Both are partly adapted from an MIT project: `game/THIRD_PARTY_NOTICES.md`. `game/ReportReader.cs` reads the Daily Reports
-  and `game/ResourceReader.cs` the Resources panel.
+  and `game/ResourceReader.cs` the Resources panel. `game/BuildReader.cs` reads the construction menu.
   `game/Controls.cs` lists the settings of one object with the setters of its panels, `game/Actions.cs` its buttons that do something once, and `game/Configurator.cs` checks and
   applies a request. `game/NotifierWatch.cs` notes when an Automated Notifier triggers.
   `game/InspectReader.cs` reads the records of the three inspection tools. It finds objects with the code of the map, so both see the same things.
 - `agent/map_boards.py` validates requests, keeps the short IDs and draws the 41 boards. `agent/colony_status.py` does the same for `get_status`,
-  `agent/daily_reports.py` for `get_reports`, `agent/resources.py` for `get_resources`, `agent/configuration.py` for the two configuration tools and `agent/inspection.py` for the three inspection tools. `agent/map_server.py` is the server.
+  `agent/daily_reports.py` for `get_reports`, `agent/resources.py` for `get_resources`, `agent/buildable.py` for `get_buildable`, `agent/configuration.py` for the two configuration tools and `agent/inspection.py` for the three inspection tools. `agent/map_server.py` is the server.
   `agent/notifiers.py` is for `advance` and not connected yet, see below.
 - `world` picks a planetoid or a rocket interior by its number: 1 is home, others are numbered when they can first be viewed. `get_status` lists them. `Worlds` in
   `MapReader.cs` keeps the numbers for a run, for both tools.
 - The current world, a viewport per world, the IDs and the information alerts given so far are in `map.state` in the session folder. Every raw reading stays there as
-  `map.<n>`, `colony.<n>`, `reports.<n>`, `resources.<n>`, `configure.<n>` or `inspect.<n>`. `get_reports` and `get_resources` change none of the rest. Configuration and inspection only add IDs for the objects that they name.
+  `map.<n>`, `colony.<n>`, `reports.<n>`, `resources.<n>`, `buildable.<n>`, `configure.<n>` or `inspect.<n>`. `get_reports`, `get_resources` and `get_buildable` change none of the rest. Configuration and inspection only add IDs for the objects that they name.
   `alarms` has every trigger of an Automated Notifier.
 - `get_status` gives numbers with the digits the game shows. `contract.ps1` checks the formats in the installed game. Three things to know:
   - The game shows no overall research percentage, only the bar on the research button. `progress_pct` is that bar.
@@ -73,7 +73,16 @@ The six tools of `baseline-v1`, unchanged, and `get_map`, `get_status`, `get_rep
   - `available` is null where the panel shows "...": the game has not counted that world yet. That can last in a world where nothing has ever been lying around. The design does not mention it.
   - The unit is always `units` for counts, also for 1, and `kcal` for food. If the game is set to pounds, this still gives the digits of the metric display.
   - The game counts one kind of item per frame. The runner waits for a full count of the home world before each reading. A world with more kinds of items can be a moment behind, as on the panel.
-- `configure` is the only one of the nine readings and settings tools that changes the game. `get_configure` lists what it accepts for one object. To know:
+- `get_buildable` gives what can be built now: the entries of the construction menu that have a button, in their order, without opening it. `contract.ps1` checks how the installed game fills the menu. To know:
+  - An entry that still needs research is not in the reading at all. A name of one is refused with the same words as a name that does not exist. The sandbox and instant build unlock everything, as in the game.
+  - Rocket modules are not in the construction menu but in the panel of a Rocket Platform. They come last, in the category `Modules`, which is what that panel calls itself, and only once the platform is unlocked.
+  - `available` is the number of the construction menu. It has no reserved material and is rounded to whole kg. Unlike the Resources panel, this menu counts a planetoid together with the rockets that belong to it, so for these
+    the number can be higher than the one of `get_resources`.
+  - Only discovered materials are choices, as in the menu. An ingredient without any gives one row with `material` null.
+  - w, h and the ports are for the way a building is first placed. Three start turned: the memory toggle, the ribbon reader and the radbolt joint plate. Their first orientation says so.
+  - `details` has the texts of the info panel in the units that the player has set in the game. The columns of `buildings` and `material_details` always have the units in their names or in the description of the tool.
+  - Each call reads the whole menu, with details also the texts of every entry. How long that takes in a real colony has not been measured.
+- `configure` is the only one of the ten readings and settings tools that changes the game. `get_configure` lists what it accepts for one object. To know:
   - It covers the side screens of buildings and the menu buttons that switch something: storage, filters, sensors and other automation, doors and access, owners, recipes, planting,
     suits, rockets, looks. `contract.ps1` compares `Controls.cs` and `Actions.cs` with the installed game: every side screen and menu button is either covered or in its list of the others, every
     setter is one that those panels call, and the 20 fields without a setter are the ones that the panels write.
@@ -136,7 +145,7 @@ a run records the hash of every file it uses. Build again after a change there. 
 
 ## What needs game-side support first
 
-- **Any new game action.** The controller handles `get_sandstone`, `get_cots`, `dig`, `build_cot`, `wait`, `submit` (`run-calls/1`), and `get_map`, `get_status`, `get_reports`, `get_resources`, `get_configure`, `configure`, `inspect_cell`, `inspect_id` and `inspect_dupe` for profiles with `run-calls/1+map+status+reports+resources+configure+inspect`. A profile can rename, combine
+- **Any new game action.** The controller handles `get_sandstone`, `get_cots`, `dig`, `build_cot`, `wait`, `submit` (`run-calls/1`), and `get_map`, `get_status`, `get_reports`, `get_resources`, `get_buildable`, `get_configure`, `configure`, `inspect_cell`, `inspect_id` and `inspect_dupe` for profiles with `run-calls/1+map+status+reports+resources+buildable+configure+inspect`. A profile can rename, combine
   or leave out these. Anything else needs code in `Host.cs` and `Controller.cs`, a rebuild and a live check. Such a profile is refused until then.
 - Speeds above 3x, another warm-up, map area or build material. One wait is at most 300 game seconds in `baseline-v1` and 600 in the bridge.
 - A new save has only been tried with mock files. The map is drawn around the Printing Pod with one fixed window size. Rehearse a new save first.
@@ -154,5 +163,5 @@ a run records the hash of every file it uses. Build again after a change there. 
 - Afterwards the session folder holds `config.json`, `prompt.txt`, `calls.log` (every call, clock, reason), `final.state`, `codex/summary.json`,
   `codex/events.jsonl` and `Bench-<id>.sav`. Create `STOP` here to stop. `BenchRunner.exe cleanup <session>` removes the helper if ONI had to be closed by hand.
 
-Offline: `game\build.ps1`, then `python -B -m unittest test_run test_config test_map test_status test_reports test_resources test_reader test_configure test_actions test_inspect test_scripting` in `tests` (about 7 minutes). They use a stand-in
+Offline: `game\build.ps1`, then `python -B -m unittest test_run test_config test_map test_status test_reports test_resources test_buildable test_reader test_configure test_actions test_inspect test_scripting` in `tests` (about 7 minutes). They use a stand-in
 game, a stand-in Codex (`tests/fakecodex.py`) and a mock save. `..\SETUP.md` says how to repeat them with the real Codex program.

@@ -184,12 +184,12 @@ public sealed partial class Door {
     public void OrderUnseal(){Did.It("unseal");}
     public void QueueStateChange(ControlState s){RequestedState=RequestedState!=s?s:CurrentState;Did.It("door "+RequestedState);}
 }
-public sealed class Rotatable:KMonoBehaviour {public Orientation to;public Orientation GetOrientation(){return to;}public Orientation Rotate(){to=(Orientation)(((int)to+1)%4);Did.It("rotate "+to);return to;}}
+public sealed partial class Rotatable:KMonoBehaviour {public Orientation to;public Orientation GetOrientation(){return to;}public Orientation Rotate(){to=(Orientation)(((int)to+1)%4);Did.It("rotate "+to);return to;}}
 public interface IAssignableIdentity {string GetProperName();}
 public sealed class MinionAssignablesProxy:KMonoBehaviour,IAssignableIdentity {public GameObject target;public GameObject GetTargetGameObject(){return target;}}
 public sealed class AssignmentGroup:IAssignableIdentity {public string id;public string GetProperName(){return id;}}
 public sealed class AssignmentManager {public Dictionary<string,AssignmentGroup> assignment_groups=new Dictionary<string,AssignmentGroup>{{"public",new AssignmentGroup{id="public"}}};}
-public static class RoomConstraints {public sealed class Constraint {public string name;public Func<KPrefabID,bool> building_criteria;}}
+public static partial class RoomConstraints {public sealed class Constraint {public string name;public Func<KPrefabID,bool> building_criteria;}}
 public sealed partial class RoomProber {public Room GetRoomOfGameObject(GameObject go){return null;}}
 public sealed class AccessControl:KMonoBehaviour {
     public enum Permission {Both,GoLeft,GoRight,Neither}
@@ -256,9 +256,9 @@ public class SingleEntityReceptacle:KMonoBehaviour {
 public sealed class PlantablePlot:SingleEntityReceptacle {public bool room=true,ValidPlant;public void SetPreview(Tag t,bool solid){ValidPlant=room && t.IsValid;Did.It("preview "+t.Name);}}
 public sealed class EggIncubator:SingleEntityReceptacle {}
 public sealed class SpecialCargoBayClusterReceptacle:SingleEntityReceptacle {}
-public interface IHasSortOrder {}
+public interface IHasSortOrder {int sortOrder{get;}}
 public interface IReceptacleDirection {SingleEntityReceptacle.ReceptacleDirection Direction{get;}}
-public sealed class PlantableSeed:KMonoBehaviour,IHasSortOrder,IReceptacleDirection {public Tag PlantID;public SingleEntityReceptacle.ReceptacleDirection Direction{get{return SingleEntityReceptacle.ReceptacleDirection.Top;}}}
+public sealed class PlantableSeed:KMonoBehaviour,IHasSortOrder,IReceptacleDirection {public int sortOrder{get{return 0;}}public Tag PlantID;public SingleEntityReceptacle.ReceptacleDirection Direction{get{return SingleEntityReceptacle.ReceptacleDirection.Top;}}}
 public sealed class SeedProducer:KMonoBehaviour {public struct SeedInfo {public string seedId;}public SeedInfo seedInfo;}
 public sealed class PlantSubSpeciesCatalog {
     public struct SubSpeciesInfo {public Tag ID;public string more;public string GetNameWithMutations(string s,bool a,bool b){return s+(more==null?"":" ("+(a?more:"Unidentified")+")");}public string GetMutationsNames(){return more;}}
