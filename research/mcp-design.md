@@ -356,6 +356,18 @@ Discovery takes an object ID and describes only the settings available for that 
 
 **Verification.** Trace the native Available column before adapting the [upstream reader](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api/ApiQueries.cs#L90-L161). Its positive-only filter, 80-entry cap and private storage addition do not match this contract. Check a reservation where Total differs from Available, oxygen with and without canisters, zero versus undiscovered entries, kg conversion from displayed tonnes and grams, unchanged counts, over 80 entries and unchanged visible results under fog.
 
+## Review 5 — `get_buildable`
+
+**Approved for First Night.** Use one read-only construction catalog tool. Default to a compact listing. Optional `world` selects a viewable world for stock, defaulting to the active map world without moving the viewport. Combine optional `categories` and `buildings` arrays additively, preserving native order and returning each match once. Include visible rocket modules. Use consistent player-facing building type names without instance IDs.
+
+**Details.** With `details:true`, include visible category, subcategory, name, description, dimensions, permitted orientations and placement rules. Include every visible material choice for each ingredient, even at zero stock, with required and available kg. Use the same accounting as `get_resources` where the panels agree. With `material_details:true`, expand material choices with visible properties and modifiers such as thermal conductivity, specific heat, overheat and decor effects.
+
+Include native power use and generation, consumption and production rates, heat, overheat temperature, decor and radius, operating requirements, duplicant operation and effects when shown. Describe utility ports by type, direction and tile offsets from the default orientation’s bottom-left footprint cell. Cover power, liquid, gas, conveyors, automation and ribbons. Exclude site searches, specific placement validation, affordability calculations, predictions and strategic recommendations.
+
+**Open decision — locked buildings.** Proposed default is the current construction menu with only `category` and `type` in the compact table. Omit `unlocked` and `research`. Consider routing unlock discovery to `get_research` and keeping database-only specifications outside this tool. The pinned [catalog reader](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api/ApiCatalogReader.cs#L13-L259) includes locked buildings by default, caps positive material options at three and already associates technologies with unlocks.
+
+**Checks.** Compare the menu before and after research, verify unlocked buildings remain listed with insufficient stock, test overlapping filters, multiple ingredients, more than three material choices, default-orientation port offsets and world-specific inventory.
+
 ## Decision for tool 6 — `get_events`
 
 Include both the construction order ID and resulting building ID in each visible construction completion event. Settle the event fields and history rules during tool 6 review.
@@ -803,6 +815,6 @@ Reference [upstream schema](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/bl
 | 35–37 | get_lifecycle, load_save, save_checkpoint |
 | 38 | get_reports (reviewed alongside get_status) |
 
-The 38 review positions cover 41 planned tool names. First Night also adds `run_script` and five workspace operations outside that order. Review 3 splits inspection into three tools. Review 23 adds configuration discovery alongside editing. First Night includes positions 2–4, 23 and 38. Positions 1, 5–7, 14–16 and 31–32 are also in the provisional First Night set. Keep planned, deferred, excluded and runner-only tools separate. Verify actual dispatch restrictions as well as the published schema.
+The 38 review positions cover 41 planned tool names. First Night also adds `run_script` and five workspace operations outside that order. Review 3 splits inspection into three tools. Review 23 adds configuration discovery alongside editing. First Night includes positions 2–5, 23 and 38. Positions 1, 6–7, 14–16 and 31–32 are also in the provisional First Night set. Keep planned, deferred, excluded and runner-only tools separate. Verify actual dispatch restrictions as well as the published schema.
 
 First Night context — Windows headless, 3× simulation, build three cots before night and check the original duplicants sleeping at second 599. Pause while thinking. Bounded game-time advances with interrupts, no agent code while asleep. While awake the agent can script and explicitly invoke its own blueprints. Native placement, ordered partial batches, no strategic helpers. Runner owns lifecycle, speed, evaluation and budget. These constraints come from the original brief. The remaining tools have no final contracts yet.
