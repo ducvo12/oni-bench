@@ -248,14 +248,12 @@ namespace Database {
         public List<MonumentPartResource> GetParts(int part){return new[]{"Hatch","Pip"}.Select(n=>new MonumentPartResource{Id="part_"+n+part,State="state_"+n,Name="<link=\"X\">"+n+(part==1?" Base":" Top")+"</link>"}).ToList();}
     }
     public sealed class BuildingFacadeResource:PermitResource {}
-    public sealed class TechOf {public bool done;public bool ArePrerequisitesComplete(){return done;}}
-    public sealed class Techs {public readonly TechOf one=new TechOf{done=true};public TechOf Get(string id){return one;}}
     public sealed class GameplayEvent {public HashedString IdHash;}
     public sealed class GameplayEvents {public GameplayEvent LargeImpactor=new GameplayEvent();}
 }
 public sealed partial class Db {
     public ResourceSet<Klei.AI.Effect> effects=new ResourceSet<Klei.AI.Effect>();public ResourceSet<Database.PermitResource> Permits=new ResourceSet<Database.PermitResource>();
-    public Database.Techs Techs=new Database.Techs();public Database.GameplayEvents GameplayEvents=new Database.GameplayEvents();
+    public Database.GameplayEvents GameplayEvents=new Database.GameplayEvents();
     static readonly ResourceSet<Database.BuildingFacadeResource> skins=new ResourceSet<Database.BuildingFacadeResource>();
     public void Skin(string id,string name,bool closed){var s=new Database.BuildingFacadeResource{Id=id,Name="<b>"+name+"</b>",locked=closed};skins.all[id]=s;Permits.all[id]=s;}
     public static Database.ArtableStages GetArtableStages(){return new Database.ArtableStages();}

@@ -26,7 +26,7 @@ CPU, MEMORY = 5, 256 << 20          # seconds and bytes for one script
 IDLE, WHOLE = 20, 150               # real seconds: without a call and without an end, and in all. Codex waits at least 240 for an answer
 HEAD, ARGUMENTS = 1 << 16, 4 << 20  # bytes of the parts of a question. The MCP server has the same limit for a line
 OUTSIDE = ('wait', 'submit', 'run_script')       # time, the end of the run and more scripts are not for scripts
-CHANGING = ('dig', 'build_cot', 'configure', 'write_file', 'edit_file', 'delete_file')
+CHANGING = ('dig', 'build_cot', 'configure', 'set_research', 'write_file', 'edit_file', 'delete_file')
 HOST = Path(__file__).with_name('script_host.py')
 WHY = dict(
     script_error='The script failed.', result_not_json='The script returned something that is not JSON.', result_too_large=f'The result has more than {ANSWER} characters. Return less.',
@@ -279,7 +279,7 @@ class Script:
         calls[name] = calls.get(name, 0) + 1
         self.facts['call_seconds'] = round(self.facts['call_seconds'] + time.monotonic() - began, 3)
         self.facts['observed'] += len(text)
-        if ok and name in CHANGING:
+        if ok and name in CHANGING and text != b'{"accepted":false}':      # a technology that is completed already
             self.completed[name] = self.completed.get(name, 0) + 1
         return dict(ok=ok), text
 

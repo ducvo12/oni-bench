@@ -194,9 +194,6 @@ public sealed class NotificationScreen {
     List<Notification> notifications=new List<Notification>();
     public List<Notification> Shown(){return notifications;}
 }
-public sealed class Tech {public string Name;}
-public sealed class TechInstance {public Tech tech;public float part;public float GetTotalPercentageComplete(){return part;}}
-public sealed class Research {public static readonly Research Instance=new Research();public TechInstance active;public TechInstance GetActiveResearch(){return active;}}
 public sealed class ScheduleBlock {public string name;}
 public sealed class Schedule {public string name,now;public ScheduleBlock GetCurrentScheduleBlock(){return new ScheduleBlock{name=now};}}
 public sealed class ScheduleManager {
@@ -559,7 +556,7 @@ public static partial class Program {
         string start=reader.Start();
         Console.WriteLine(start);
         foreach(var q in a.Skip(1)){
-            if(Ordering(worlds,reader,q) || Inspected(worlds,reader,q) || Configured(worlds,reader,q) || Worked(worlds,q) || Stocked(worlds,q) || Listed(worlds,q) || Happens(q))continue;
+            if(Ordering(worlds,reader,q) || Inspected(worlds,reader,q) || Configured(worlds,reader,q) || Worked(worlds,q) || Stocked(worlds,q) || Listed(worlds,q) || Researched(q) || Happens(q))continue;
             // <world>,<left>,<bottom>,<width>,<height> is a map, <world>:<sections> a status, and reports|<cycles>|<metrics>|<expand> the Daily Reports
             Watch.On=true;
             string text=q.StartsWith("reports|")?BenchRun.ReportReader.Read(("s|get_"+q).Split('|')):q.Contains(':')?colony.Read(("s|get_status|"+q.Replace(':','|')).Split('|')):reader.Read(("s|get_map|"+q.Replace(',','|')).Split('|'));

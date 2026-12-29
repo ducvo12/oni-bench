@@ -9,8 +9,7 @@ using UnityEngine;
 public sealed class HashCache {static readonly HashCache it=new HashCache();public static HashCache Get(){return it;}public string Get(HashedString s){return s.ToString();}}
 public static class DebugHandler {public static bool InstantBuildMode;}
 public sealed partial class Game {public bool SandboxModeActive;}
-public sealed class TechItem {public bool done;public bool IsComplete(){return done;}}
-public sealed partial class Db {public ResourceSet<TechItem> TechItems=new ResourceSet<TechItem>();public BuildingAttributes BuildingAttributes=new BuildingAttributes();}
+public sealed partial class Db {public BuildingAttributes BuildingAttributes=new BuildingAttributes();}
 public sealed class BuildingAttributes {public Klei.AI.Attribute OverheatTemperature=new Klei.AI.Attribute("Overheat"){Id="OverheatTemperature"},Decor=new Klei.AI.Attribute("Decor"){Id="Decor"};}
 public static class PlanScreen {
     static readonly string[] LAST_SUBCATEGORIES={"ports"};
@@ -132,8 +131,8 @@ public static partial class Program {
     // menu=on makes the made-up menu. learn, forget=<building>. sandbox=on. dlc=off.  buildable|<world>|<depth> is a reading.
     static bool noDlc;
     public static bool Without(object k){
-        var plan=k as TUNING.BUILDINGS.Plan;var def=k as BuildingDef;
-        return noDlc && (plan!=null && plan.dlc || def!=null && def.dlc);
+        var plan=k as TUNING.BUILDINGS.Plan;var def=k as BuildingDef;var item=k as TechItem;
+        return item!=null && item.dlc || noDlc && (plan!=null && plan.dlc || def!=null && def.dlc);
     }
     static Descriptor D(string text,Descriptor.DescriptorType type=Descriptor.DescriptorType.Effect){return new Descriptor{text=text,type=type};}
     static BuildingDef Def(string id,string name,int w,int h,string materials,Action<BuildingDef> set=null){

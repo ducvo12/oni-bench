@@ -28,7 +28,7 @@ MODS = dict(version=1, mods=[dict(label=dict(distribution_platform=0, id='BenchH
                                   status=1, enabled=True, enabledForDlc=[''], crash_count=0, staticID='Duc.BenchHeadless')])
 
 
-def call(name, server='oni', **arguments):
+def call(name, server='oni', /, **arguments):
     return dict(type='function_call', name=name, namespace='mcp__' + server, arguments=json.dumps(arguments))
 
 
@@ -66,6 +66,13 @@ try:
 except ToolError as error:
     return [found['total'], found['results']['rows'][0], error.error]
 """
+PLAN = """before = get_research()
+set_research(name='Farming')
+try:
+    set_research(name='Alchemy')
+except ToolError as error:
+    return [before['queue'], get_research()['queue'], error.error]
+"""
 MOVES = dict(
     trial=[[SEARCH, call('get_sandstone')], [call('dig', x=103, y=206), call('wait', seconds=30)], [call('build_cot', x=108, y=206)], [call('build_cot', x=108, y=206)],
            [call('wait', seconds=299)], [call('wait', seconds=60)], [call('get_cots')], [call('submit')], [call('dig', x=101, y=206)]],
@@ -89,6 +96,8 @@ MOVES = dict(
     find=[*([call('find', kind=k, **(dict(query=['Oxygen']) if k == 'element' else {}))] for k in ('element', 'debris', 'building', 'utility', 'plant', 'critter', 'geyser', 'feature', 'duplicant', 'stored')),
           [call('find', kind='building', x=100, y=49, limit=1)], [call('find', kind='building', viewport_only=True)], [call('find', kind='critter', world=2)], [call('find', kind='critter', world=3)],
           [call('find', kind='debris', x=5)], [call('run_script', code=FIND)], [call('submit')]],
+    research=[[call('get_research')], [call('set_research', name='größe')], [call('set_research', name='Größe')], [call('get_research')], [call('get_research', scope='open')], [call('get_research', branches=['Magic'])],
+              [call('set_research')], [call('run_script', code=PLAN)], [call('submit')]],
     configure=[[call('get_map', overlays=['structures'])], [call('get_configure', id=1)], [call('configure', id=1, settings=dict(sweep_only=True, name='Größe "|" €'))],
                [call('configure', id=1, settings=dict(capacity_kg=20001))], [call('configure', id=9999, settings=dict(sweep_only=True))],
                [call('configure', id=1, action='empty_storage')], [call('configure', id=1, copy_from=1)], [call('configure', id=1, action='empty_storage', copy_from=1)], [call('submit')]],

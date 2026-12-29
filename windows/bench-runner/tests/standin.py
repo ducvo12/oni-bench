@@ -64,6 +64,21 @@ def panel(verb, more):
     return dict(error='out_of_range', setting='capacity_kg', min=0, max=20000) if 'capacity_kg' in wanted else dict(applied=wanted, pending={})
 
 
+class Research:
+    """Two technologies, enough for the way of a call through the runner. test_research.py has the real rules."""
+    queue = []
+
+    def answer(self, verb, asked):
+        need = dict(Farming=[], Größe=['Farming'])
+        if verb == 'get_research':
+            return dict(current=self.queue[0] if self.queue else None, queue=self.queue, missing='Research Station' if self.queue else None, technologies=[
+                dict(name=n, category='Food', tier=t, state='locked' if r else 'open', requires=r, unlocks=['Mealwood "|" €'], points=dict(basic=[20.0, 4.5])) for t, (n, r) in enumerate(need.items(), 1)])
+        name = base64.urlsafe_b64decode(asked + '=' * (-len(asked) % 4)).decode()
+        if name in need:
+            self.queue = [*need[name], name]
+        return dict(accepted=name in need or None)
+
+
 def inspection(verb, asked, *more):
     """One table, enough for the way of a call through the runner. test_inspect.py has the real rules."""
     if verb == 'inspect_cell' and asked != '1':
@@ -79,6 +94,7 @@ def inspection(verb, asked, *more):
 
 
 def game():
+    tree = Research()
     g = dict(phase='Ready', note='Ready', clock=76.1, goal=0, done=0, stock=820.0, digs=set(), plans=[], cots=[], dug=0)
 
     def report():
@@ -144,6 +160,8 @@ def game():
                     put('orders' + op.suffix, json.dumps(worlds[x].orders() if x in worlds else {}))
                 elif verb == 'find':
                     put('find' + op.suffix, json.dumps(worlds[x].find(y) if x in worlds else {}))
+                elif verb in ('get_research', 'set_research'):
+                    put('research' + op.suffix, json.dumps(tree.answer(verb, x)))
                 elif verb in ('get_configure', 'configure'):
                     put('configure' + op.suffix, json.dumps(panel(verb, y)))
                 elif verb.startswith('inspect_'):

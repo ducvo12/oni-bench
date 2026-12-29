@@ -26,8 +26,9 @@ using UnityEngine;
 //                  or <session>|inspect_cell|<world>|<cells>|<filters>, <session>|inspect_id|<objects> or <session>|inspect_dupe|<objects>, which write
 //                  inspect.<n>. See InspectReader.cs,
 //                  or <session>|get_orders|<world>, which writes orders.<n>,
-//                  or <session>|find|<world>|<kind>, which writes find.<n>.
-//                  All only after map with x=1, which writes map.start. configure is the only one of them that changes something
+//                  or <session>|find|<world>|<kind>, which writes find.<n>,
+//                  or <session>|get_research|all or <session>|set_research|<name>, which write research.<n>. See ResearchReader.cs.
+//                  All only after map with x=1, which writes map.start. configure and set_research are the only ones of them that change something
 //   op.<n>.done    its outcome
 //   alarms         the Automated Notifiers that have triggered. See NotifierWatch.cs. Also only after map with x=1
 //   map, scout     written by the verb map. scout is for the operator only
@@ -118,12 +119,12 @@ namespace BenchRun {
             string request=s.Read("op."+n);
             var q=request.Split('|');
             string file=maps==null || q[0]!=s.Id || q.Length<3?null:q[1]=="get_map"?"map":q[1]=="get_status"?"colony":q[1]=="get_reports"?"reports":q[1]=="get_resources"?"resources":q[1]=="get_buildable"?"buildable":q[1]=="get_configure" || q[1]=="configure"?"configure":
-                q[1]=="get_orders"?"orders":q[1]=="find"?"find":q[1]=="inspect_cell" || q[1]=="inspect_id" || q[1]=="inspect_dupe"?"inspect":null;
+                q[1]=="get_orders"?"orders":q[1]=="find"?"find":q[1]=="get_research" || q[1]=="set_research"?"research":q[1]=="inspect_cell" || q[1]=="inspect_id" || q[1]=="inspect_dupe"?"inspect":null;
             if(file!=null){
                 if(!s.Fresh("heartbeat",5))throw new FormatException("No controller");
                 using(new FileStream(s.At("op."+n+".taken"),FileMode.CreateNew,FileAccess.Write,FileShare.None)){}
                 startFrame=frame;startClock=Clock;
-                try{s.Publish(file+"."+n,file=="map"?maps.Read(q):file=="colony"?colony.Read(q):file=="reports"?ReportReader.Read(q):file=="resources"?resources.Read(q):file=="buildable"?buildable.Read(q):file=="inspect"?inspector.Read(q):file=="orders"?orders.Read(q):file=="find"?finder.Read(q):settings.Read(q));}
+                try{s.Publish(file+"."+n,file=="map"?maps.Read(q):file=="colony"?colony.Read(q):file=="reports"?ReportReader.Read(q):file=="resources"?resources.Read(q):file=="buildable"?buildable.Read(q):file=="inspect"?inspector.Read(q):file=="orders"?orders.Read(q):file=="find"?finder.Read(q):file=="research"?q[1]=="set_research"?ResearchOrder.Give(q):new ResearchReader().Read():settings.Read(q));}
                 catch(Exception error){Done(false,file+" unavailable",error.GetType().Name,false);return;}
                 Done(true,"written",null,false);
                 return;

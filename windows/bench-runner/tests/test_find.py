@@ -340,7 +340,7 @@ class FindTest(unittest.TestCase):
     def test_profiles(self):
         """Only map-v1 has it."""
         new, old = (config.resolve('five-cots', dict(profile=p))['profile'] for p in ('map-v1', 'baseline-v1'))
-        self.assertTrue('find' in new['tools'] and 'find' in new['calls'] and new['bridge'].endswith('+find'))
+        self.assertTrue('find' in new['tools'] and 'find' in new['calls'] and 'find' in new['bridge'].split('+'))
         self.assertNotIn('list_buildings', new['tools'])
         self.assertNotIn('find', json.dumps([old[k] for k in ('tools', 'calls', 'bridge', 'uses') if k in old]))
 

@@ -141,7 +141,7 @@ Confirm-That (@($game.GetType('WorldInventory').Fields | Where-Object {$_.Name -
 Confirm-That (@($bridgeModule.GetType('Bench.Bridge').Fields | Where-Object {$_.Name -eq 'phase' -and $_.IsStatic -and "$($_.FieldType)" -eq 'System.String'}).Count -eq 1) 'the bridge has the static text field phase'
 Confirm-That (@($own.Types | Where-Object {"$($_.BaseType)" -eq 'KMod.UserMod2'}).Count -eq 1) 'the helper has exactly one mod entry point'
 $used=@($own.GetMemberReferences() | ForEach-Object {"$_"})
-$forbidden=@($used | Where-Object {$_ -match 'BuildingDef::(TryPlace|TryReplaceTile|Build|Instantiate)\(|::KInstantiate|::Instantiate|SimMessages::|::PlaceDig|ObjectLayerIndexer::set_Item|SpeedControlScreen::(Pause|Unpause|SetSpeed|TogglePause)|SaveLoader::|LoadScreen::|::set_timeScale|::set_captureDeltaTime|MaterialNeeds::UpdateNeed|KPlayerPrefs::|DebugHandler::set_|::set_SandboxModeActive|::(SetActiveWorld|ActiveWorldStarWipe|TimelapseModeOverrideActiveWorld|SetDiscovered|LookAtSurface|RevealSurface|RevealHiddenY)\(|Grid::Reveal|Notifier::(Add|Remove)|Notification::(Clear|set_)|NotificationManager::|Messenger::|Research::(Set|Cancel)|Immigration::(End|set_)|ReportManager::(ReportValue|OnNightTime)|DailyReport::(GetEntry|AddData|\.ctor)|ReportEntry::(Add|\.ctor)|NoteStorage::|ReportScreen::'})
+$forbidden=@($used | Where-Object {$_ -match 'BuildingDef::(TryPlace|TryReplaceTile|Build|Instantiate)\(|::KInstantiate|::Instantiate|SimMessages::|::PlaceDig|ObjectLayerIndexer::set_Item|SpeedControlScreen::(Pause|Unpause|SetSpeed|TogglePause)|SaveLoader::|LoadScreen::|::set_timeScale|::set_captureDeltaTime|MaterialNeeds::UpdateNeed|KPlayerPrefs::|DebugHandler::set_|::set_SandboxModeActive|::(SetActiveWorld|ActiveWorldStarWipe|TimelapseModeOverrideActiveWorld|SetDiscovered|LookAtSurface|RevealSurface|RevealHiddenY)\(|Grid::Reveal|Notifier::(Add|Remove)|Notification::(Clear|set_)|NotificationManager::|Messenger::|Research::(Set(?!ActiveResearch\()|Cancel|Complete|GetOrAdd|Add)|ResearchScreen::(?!CancelResearch\()|Immigration::(End|set_)|ReportManager::(ReportValue|OnNightTime)|DailyReport::(GetEntry|AddData|\.ctor)|ReportEntry::(Add|\.ctor)|NoteStorage::|ReportScreen::'})
 Confirm-That ($used.Count -gt 0 -and !$forbidden) "no direct placement, spawning, digging, pausing, saving, loading, revealing, switching worlds, dismissing notifications or changing reports ($($used.Count) member references) $forbidden"
 $writes=@($own.Types | Where-Object {$_.Namespace -in 'BenchRun','CotPilot','DigPilot','NativePlacement'} | ForEach-Object {$_.Methods;$_.NestedTypes | ForEach-Object {$_.Methods}} | Where-Object {$_.HasBody} | ForEach-Object {$_.Body.Instructions} |
     Where-Object {"$($_.OpCode)" -match '^stfld|^stsfld' -and "$($_.Operand.DeclaringType.Scope)" -ne "$($own.Name)"} | ForEach-Object {"$($_.Operand)"} |
@@ -248,9 +248,31 @@ $foreign=@($setters | Where-Object {!$native.Contains($_)})
 Confirm-That ($setters.Count -gt 40 -and !$foreign) "the panels use the same $($setters.Count) setters $foreign"
 # What find tells apart
 Test-Fact GeyserGenericConfig CreateGeyser @('AddOrGet<Geyser>','OccupyArea::objectLayers') @() 'geysers, vents and volcanoes have a part of their own, on the building layer'
+# What get_research and set_research rely on: the numbers and names of the research screen, and what a click on a technology calls
+Test-Fact ResearchEntry SetTech @('ldfld System.String Resource::Name','Tech::unlockedItems','Game::IsCorrectDlcActiveForCurrentSave','Tech::costsByResearchTypeID') @() 'the name, the unlocks and the types that the screen shows'
+Test-Fact ResearchEntry UpdateProgressBars @('Tech::IsComplete','TechInstance::progressInventory','ResearchPointInventory::PointsByTypeID','Tech::costsByResearchTypeID') @() 'the points of a technology, by type'
+Test-Fact ResearchEntry OnResearchClicked @('ResearchScreen::CancelResearch','ldc.i4.1','Research::SetActiveResearch(Tech,System.Boolean)') @() 'a click selects a technology and replaces the queue'
+Test-Fact ResearchScreen CancelResearch @('Research::GetResearchQueue','ResearchEntry::QueueStateChanged') @('stfld','Research::Set','Research::Cancel') 'only takes the marks of the queue away'
+Test-Fact ResearchScreen OnSpawn @('ResearchScreen::OnActiveResearchChanged','stfld System.Collections.Generic.Dictionary`2<Tech,ResearchEntry> ResearchScreen::entryMap') @() 'marks the new queue by itself, and has no entries before it was opened'
+Test-Fact ManagementMenu OnPrefabInit @('stfld ResearchScreen ManagementMenu::researchScreen','stsfld ManagementMenu ManagementMenu::Instance') @() 'has the screen'
+Test-Fact Research SetActiveResearch @('Research::AddTechToQueue','::Clear()','::Sort(','stfld TechInstance Research::activeResearch') @() 'the game queues and sorts'
+Test-Fact Research AddTechToQueue @('TechInstance::IsComplete','Tech::requiredTech','::Contains(') @() 'with every unfinished prerequisite, each once'
+Test-Fact Research GetResearchQueue @('newobj System.Void System.Collections.Generic.List`1<TechInstance>::.ctor','Research::queuedTech') @() 'gives a copy'
+Test-Fact Research Get @('Research::techs') @('::Add(') 'looks for a record without making one'
+Test-Fact Tech IsComplete @('Research::Get(') @('GetOrAdd') 'neither does this'
+Test-Fact Research GetMissingResearchBuildingName @('Research::activeResearch','Components::ResearchCenters','GetProperName') @() 'the building that the active one lacks'
+Test-Fact BuildingDef PostProcess @('Def::get_Name','TechItems::AddTechItem') @() 'a building has the same name in the research tree and in the menu'
+Test-Fact ResearchTypes .ctor @('ldstr basic','TYPES/ALPHA::NAME','ldstr advanced','TYPES/BETA::NAME','ldstr space','TYPES/GAMMA::NAME','ldstr nuclear','TYPES/DELTA::NAME','ldstr orbital','TYPES/ORBITAL::NAME') @() 'the types of research'
+foreach($t in @(('ALPHA','Novice Research'),('BETA','Advanced Research'),('GAMMA','Interstellar Research'),('DELTA','Applied Sciences Research'),('ORBITAL','Data Analysis Research'))){Test-Fact "STRINGS.RESEARCH/TYPES/$($t[0])" .cctor @("ldstr $($t[1])") @() 'its name'}
+$kinds=@($game.GetType('ResearchTypes').Methods | Where-Object {$_.Name -eq '.ctor'} | ForEach-Object {$_.Body.Instructions} | Where-Object {"$($_.Operand)" -match 'ResearchType::\.ctor'})
+Confirm-That ($kinds.Count -eq 5) 'there are no other types, and none is called Materials Study'
+$techs=@($game.GetType('STRINGS.RESEARCH/TECHS').NestedTypes | ForEach-Object {$last='';foreach($i in ($_.Methods | Where-Object {$_.Name -eq '.cctor'}).Body.Instructions){if("$($i.OpCode)" -eq 'ldstr'){$last=$i.Operand};if("$($i.OpCode)" -eq 'stsfld' -and $i.Operand.Name -eq 'NAME'){($last -replace '<[^>]*>|\s','').ToUpperInvariant()}}})
+Confirm-That ($techs.Count -gt 100 -and @($techs | Sort-Object -Unique).Count -eq $techs.Count) "the $($techs.Count) names of technologies differ also without spaces"
+$select=@($own.Types | Where-Object {$_.Namespace -eq 'BenchRun'} | ForEach-Object {$t=$_;Get-Code @($t) | Where-Object {$_ -match 'Research::SetActiveResearch'} | ForEach-Object {$t.Name}})
+Confirm-That ("$select" -eq 'ResearchOrder') "only set_research selects a technology $select"
 # Reading must stay reading
-$acts=@(Get-Code @('Identity','MapReader','InspectReader','OrderReader','FindReader','BuildReader' | ForEach-Object {$own.GetType("BenchRun.$_")}) | Where-Object {$_ -match '^callv?i?r?t? ' -and $_ -notmatch '(System\.|UnityEngine\.|BenchRun\.|Newtonsoft\.)\S*::' -and $_ -match '::(set_|Set|Apply|Request|Queue|Change|Assign|Unassign|Create(?!Tooltip)|Cancel|Toggle|Update|Select|Config|Clear|On|Trigger|Add|Remove|Drop|Consume|Extract)'})
-Confirm-That (!$acts) "the map, inspection, orders, find and the build catalog call nothing that changes the game $acts"
+$acts=@(Get-Code @('Identity','MapReader','InspectReader','OrderReader','FindReader','ResearchReader','BuildReader' | ForEach-Object {$own.GetType("BenchRun.$_")}) | Where-Object {$_ -match '^callv?i?r?t? ' -and $_ -notmatch '(System\.|UnityEngine\.|BenchRun\.|Newtonsoft\.)\S*::' -and $_ -match '::(set_|Set|Apply|Request|Queue|Change|Assign|Unassign|Create(?!Tooltip)|Cancel|Toggle|Update|Select|Config|Clear|On|Trigger|Add|Remove|Drop|Consume|Extract)'})
+Confirm-That (!$acts) "the map, inspection, orders, find, the research and the build catalog call nothing that changes the game $acts"
 # Private members that Controls.cs, Actions.cs and Errands.cs use by name
 $count=0
 $wrong=@(foreach($u in [regex]::Matches($source,'(Press|Peek|Owed)<([\w.]+)>\(\w[\w.]*,([^;]*?)\)')){
