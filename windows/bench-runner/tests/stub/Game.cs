@@ -208,7 +208,7 @@ public sealed partial class Immigration {public static readonly Immigration Inst
 public sealed class GameFlowManager:UnityEngine.Object {public static readonly GameFlowManager Instance=new GameFlowManager();public bool over;public bool IsGameOver(){return over;}}
 public sealed class Operational:KMonoBehaviour {public bool IsOperational=true,IsActive;}
 public sealed class Telepad:KMonoBehaviour {}
-public enum ObjectLayer {Building=1,Backwall=2,DigPlacer=7,FoundationTile=9,ReplacementTile=11,GasConduit=12,LiquidConduit=16,LiquidConduitTile=17,ReplacementLiquidConduit=18,LiquidConduitConnection=19,SolidConduit=20,Wire=26,WireTile=27,ReplacementWire=28,WireConnectors=29,LogicGate=30,LogicWire=31,NumLayers=45}
+public enum ObjectLayer {Building=1,Backwall=2,DigPlacer=7,FoundationTile=9,ReplacementTile=11,GasConduit=12,LiquidConduit=16,LiquidConduitTile=17,ReplacementLiquidConduit=18,LiquidConduitConnection=19,SolidConduit=20,Wire=26,WireTile=27,ReplacementWire=28,WireConnectors=29,LogicGate=30,LogicWire=31,AttachableBuilding=38,NumLayers=45}
 public enum ConduitType {None,Gas,Liquid,Solid}
 public enum Orientation {Neutral,R90,R180,R270,NumRotations,FlipH,FlipV}
 public interface ISecondaryInput {bool HasSecondaryConduitType(ConduitType t);CellOffset GetSecondaryConduitOffset(ConduitType t);}
@@ -251,7 +251,7 @@ public sealed partial class Constructable:Workable {public Recipe Recipe=new Rec
 public sealed partial class Door:KMonoBehaviour {}
 public sealed class SimCellOccupier:KMonoBehaviour {}
 public class Chore {static int next=1000;public int id=++next;public ChoreTarget target;public bool isComplete;}
-public sealed class Deconstructable:Workable {public Tag[] constructionElements;public Chore chore;public bool IsMarkedForDeconstruction(){return chore!=null;}public void CancelDeconstruction(){Program.Jam();chore=null;}}
+public sealed partial class Deconstructable:Workable {public Tag[] constructionElements;public Chore chore;public bool IsMarkedForDeconstruction(){return chore!=null;}public void CancelDeconstruction(){Program.Jam();chore=null;}}
 public sealed class Uprootable:Workable {
     void OnRefreshUserMenu(object o){if(chore==null)Menued.Button("Uproot","Remove this plant",()=>Mark(1));else Menued.Button("Cancel Uproot","",()=>chore=null);}
     public void ForceCancelUproot(object o){chore=null;Did.It("cancel uproot");}
@@ -562,7 +562,7 @@ public static partial class Program {
         string start=reader.Start();
         Console.WriteLine(start);
         foreach(var q in a.Skip(1)){
-            if(Ordering(worlds,reader,q) || Inspected(worlds,reader,q) || Configured(worlds,reader,q) || Worked(worlds,q) || Stocked(worlds,q) || Listed(worlds,q) || Researched(q) || Learned(worlds,reader,q) || Printed(worlds,q) || Dug(worlds,q) || Placing(worlds,q) || Taking(worlds,reader,q) || Happens(q))continue;
+            if(Ordering(worlds,reader,q) || Inspected(worlds,reader,q) || Configured(worlds,reader,q) || Worked(worlds,q) || Stocked(worlds,q) || Listed(worlds,q) || Researched(q) || Learned(worlds,reader,q) || Printed(worlds,q) || Dug(worlds,q) || Placing(worlds,q) || Taking(worlds,reader,q) || Removing(worlds,reader,q) || Happens(q))continue;
             // <world>,<left>,<bottom>,<width>,<height> is a map, <world>:<sections> a status, and reports|<cycles>|<metrics>|<expand> the Daily Reports
             Watch.On=true;
             string text=q.StartsWith("reports|")?BenchRun.ReportReader.Read(("s|get_"+q).Split('|')):q.Contains(':')?colony.Read(("s|get_status|"+q.Replace(':','|')).Split('|')):reader.Read(("s|get_map|"+q.Replace(',','|')).Split('|'));

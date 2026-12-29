@@ -167,7 +167,7 @@ class ReportsTest(unittest.TestCase):
 
     def test_tool_description(self):
         s = self.open()
-        self.assertEqual([t['name'] for t in s.server.session.tools], [t['name'] for t in server.TOOLS] + ['build', 'cancel', 'get_map', 'get_status', 'get_reports', 'get_resources', 'get_buildable', 'get_orders', 'find', 'get_research', 'set_research', 'get_skills', 'learn_skill', 'get_printables', 'choose_printable', 'get_configure', 'configure', 'inspect_cell', 'inspect_id', 'inspect_dupe',
+        self.assertEqual([t['name'] for t in s.server.session.tools], [t['name'] for t in server.TOOLS] + ['build', 'cancel', 'deconstruct', 'get_map', 'get_status', 'get_reports', 'get_resources', 'get_buildable', 'get_orders', 'find', 'get_research', 'set_research', 'get_skills', 'learn_skill', 'get_printables', 'choose_printable', 'get_configure', 'configure', 'inspect_cell', 'inspect_id', 'inspect_dupe',
                                                                                                               'run_script', 'read_file', 'write_file', 'edit_file', 'list_files', 'delete_file'])
         tool, = [t for t in s.server.session.tools if t['name'] == 'get_reports']
         self.assertIs(tool, daily_reports.TOOL)

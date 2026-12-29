@@ -31,10 +31,11 @@ namespace BenchRun {
         // What this build can do for a profile. A new call needs code here and in Host.cs, and then a new name for the set.
         const string Bridge="run-calls/1";
         static readonly string[] Handled={"get_sandstone","get_cots","dig","build_cot","wait","submit"};
-        const string Reading=Bridge+"+map+status+reports+resources+buildable+configure+inspect+orders+find+research+skills+printables+dig+build+cancel";
+        const string Reading=Bridge+"+map+status+reports+resources+buildable+configure+inspect+orders+find+research+skills+printables+dig+build+cancel+deconstruct";
         const string Metric="(calorie_generation|stress_change|disease_status|attribute_increases|errands|domesticated_critters|wild_critters|rocket_missions_underway|work_time|travel_time|personal_time|idle_time|oxygen_generation|power_usage|power_wasted)";
         const string Point="(-1|[0-9]{1,7}),(-1|[0-9]{1,7})";
         const string Plan=@"[1-9][0-9]{0,3}\|[A-Za-z0-9_-]{1,2000}\|(-|[a-z0-9_]{1,30})\|[1-9!]\|(-|[A-Za-z0-9_-]{2,2000}(,[A-Za-z0-9_-]{2,2000}){0,9})\|";   // the choice in the construction menu
+        const string Layer="(buildings|power_wires|liquid_pipes|gas_pipes|conveyors|automation|background)";
         const string Order="(build|dig|deconstruct|sweep|mop|harvest|uproot|wrangle|attack|disinfect|empty_pipe|configure)";
         const string Cycle="[1-9][0-9]{0,8}";
         const string Thing="o-?[0-9]{1,10}(g[0-9]{1,9})?(:[a-z0-9:]{0,24})?";      // the key of an object, or of an order on it
@@ -58,6 +59,8 @@ namespace BenchRun {
             {"place",new[]{"place.",@"\Aplace\|"+Plan+Point+@"\z"}},
             {"drag",new[]{"place.",@"\Adrag\|"+Plan+Point+"(;"+Point+@")*\z"}},
             {"cancel_area",new[]{"cancel.",@"\Acancel_area\|[1-9][0-9]{0,3}(\|(-1|[0-9]{1,7})){4}\|(-|"+Order+"(,"+Order+@")*)\z"}},
+            {"deconstruct_area",new[]{"deconstruct.",@"\Adeconstruct_area\|[1-9][0-9]{0,3}(\|(-1|[0-9]{1,7})){4}\|(-|"+Layer+"(,"+Layer+@")*)\|[1-9!]\z"}},
+            {"deconstruct_ids",new[]{"deconstruct.",@"\Adeconstruct_ids\|"+Thing+"(;"+Thing+@")*\|[1-9!]\z"}},
             {"cancel_ids",new[]{"cancel.",@"\Acancel_ids\|"+Thing+"(;"+Thing+@")*\z"}},
             {"get_configure",new[]{"configure.",@"\Aget_configure\|"+Thing+@"\|[01]\z"}},
             {"configure",new[]{"configure.",@"\Aconfigure\|"+Thing+@"\|[A-Za-z0-9_-]{1,200000}\z"}},

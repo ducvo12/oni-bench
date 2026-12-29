@@ -1,6 +1,6 @@
 {
   "name": "map-v1",
-  "version": "1.16.0",
+  "version": "1.17.0",
   "server_name": "oni",
   "server": "agent/map_server.py",
   "uses": [
@@ -19,6 +19,7 @@
     "agent/dig.py",
     "agent/build.py",
     "agent/cancel.py",
+    "agent/deconstruct.py",
     "agent/configuration.py",
     "agent/inspection.py",
     "agent/scripting.py",
@@ -37,6 +38,7 @@
     "submit",
     "build",
     "cancel",
+    "deconstruct",
     "get_map",
     "get_status",
     "get_reports",
@@ -62,7 +64,7 @@
     "list_files",
     "delete_file"
   ],
-  "bridge": "run-calls/1+map+status+reports+resources+buildable+configure+inspect+orders+find+research+skills+printables+dig+build+cancel",
+  "bridge": "run-calls/1+map+status+reports+resources+buildable+configure+inspect+orders+find+research+skills+printables+dig+build+cancel+deconstruct",
   "calls": [
     "get_sandstone",
     "get_cots",
@@ -71,6 +73,8 @@
     "drag",
     "cancel_area",
     "cancel_ids",
+    "deconstruct_area",
+    "deconstruct_ids",
     "build_cot",
     "wait",
     "submit",
