@@ -384,11 +384,13 @@ Include native power use and generation, consumption and production rates, heat,
 
 ## Review 7 — `get_orders`
 
-**Approved scope.** Provide a quick read-only list of outstanding player-visible orders. Include build (including utilities), dig, deconstruct, sweep, mop, harvest, uproot, wrangle, attack, disinfect, empty pipe and explicitly ordered repairs. Include pending configuration work such as enabling or disabling a building and adjusting a valve. Count a requested change once. Exclude completed and cancelled orders, routine automatic work and internal delivery or work steps.
+**Approved scope.** Provide a quick read-only list of outstanding player-visible orders. Include build (including utilities), dig, deconstruct, sweep, mop, harvest, uproot, wrangle, attack, disinfect and empty pipe. Omit repairs because there is no one-time repair order. Include pending configuration work such as enabling or disabling a building and adjusting a valve. Count a requested change once. Exclude completed and cancelled orders, routine automatic work and internal delivery or work steps.
 
 **Approved First Night contract.** Default to all visible pending orders in the active map world, including blocked and unreachable orders outside the viewport. Optional `world` selects another viewable world without moving the map. Match any value within each of `actions`, `targets` and `priorities`, and require all supplied filters to match. Use the map’s compact `orders` columns (`id`, `action`, `target`, `x`, `y`, `w`, `h`, `priority`). Preserve overlapping orders and return each multi-cell order once. Use `null` for absent priority. No artificial row cap.
 
 **Configuration linkage.** Use `configure` for pending configuration orders, including enable and valve requests. Give each distinct pending order its own stable order ID. Inspecting it by ID should identify the owning building and the requested setting changes. Keep the existing building-level `pending_configuration` table keyed by `building_id`. Represent one native errand covering multiple changes once. A setting that takes effect immediately creates no pending row.
+
+**Approved follow-up to `f4478c9`.** Exclude automatic harvests from `get_orders`. Include player-visible pending work from one-time actions such as emptying storage. Return `object_unavailable` for stale order IDs in `get_configure`. Reserve `not_configurable` for existing visible targets without settings. Preserve a critter’s ID through maturation if its successor can be identified reliably. Never guess from proximity or species. Handle missing order symbols in the map follow-up.
 
 **Identity checks.** Share the run-wide sequential object and order allocator across worlds and tools. Verify that distinct orders on the same tile or building never share an ID, that the building retains its own ID and that inspection resolves each order correctly. Test cancellation and reissue even when the game recycles a handle, construction completion, repeated queries, server restart within the same run, and hidden or filtered orders. A stale ID must never resolve to a different object or order.
 
@@ -396,7 +398,13 @@ Include native power use and generation, consumption and production rates, heat,
 
 **Approved.** Only `get_map` renders a viewport. Keep its Materials overlay unchanged. For natural elements return one table row per matching revealed cell, with individual coordinates. Do not compress rows into ranges or generate another board. Leave detailed object information to inspection. Omit upstream growth predictions and calculated geyser averages. Exclude standalone `list_buildings` and support listing finished buildings through `find` with `kind` set to `building` and no query. Preserve object IDs for `inspect_id`.
 
-**Proposed ordering and scope.** Drop nearest-first ranking and its `x` and `y` input parameters. Keep both coordinates in results. Scan top to bottom, left to right (descending y, ascending x), with object IDs breaking ties. Search the selected viewable world by default and offer an optional restriction to its saved viewport. Neither mode changes the map. Settle search kinds, filters and result size before implementation.
+**Request.** Require one `kind` from `element`, `debris`, `building`, `utility`, `plant`, `critter`, `geyser`, `feature`, `duplicant` or `stored`. Match any exact player-facing name in the case-insensitive `query` array. Require a nonempty query for `element`. For other kinds omission selects all. Default `world` to the active map world. Search revealed matches across that viewable world unless `viewport_only:true` restricts the search to its saved viewport. Never change map state.
+
+**Ordering.** Without an origin use map reading order (descending y, ascending x). Accept integer `x` and `y` together or neither. With an origin sort by squared straight-line distance to the nearest visible occupied cell in scope, breaking ties by map reading order then object ID. Return each object once with its usual coordinates and footprint even when a different cell determines distance. Do not calculate paths or reachability.
+
+**Results.** Report `total` before applying the optional positive integer `limit` to the ordered matches. Omission returns all. Filter by visibility before counting and ranking. Only returned objects may consume public IDs. Use compact `fields` and `rows` tables with type and coordinates, kg for elements and applicable items, persistent IDs for objects, dimensions for buildings and `building_id` for stored contents. Never expose a hidden item’s location via inventory totals.
+
+**Checks.** Test a large building with its near edge closer than a competing object's origin, hidden and out-of-viewport footprint cells, tied distances, overlapping objects, duplicate queries, limits with and without an origin, and a missing coordinate. Verify that restricting results leaves the view unchanged and does not allocate IDs for omitted matches.
 
 ## Materials dictionary
 
@@ -444,7 +452,7 @@ Static audit of macOS Steam build 27244950, from `Data/StreamingAssets/elements/
 
 The Windows worker implemented all 20 First Night boards and the other 21 planned boards in `map-v1`. Radiation is conditional on game support. Implementation is verified offline only.
 
-**Open integration work.** Add references to `inspect_cell` when supported. Wrangle, attack, disinfect and empty-pipe orders lack symbols and are absent. Critters currently receive new IDs on maturation. Reconcile this with persistent identity.
+**Open integration work.** Add references to `inspect_cell` when supported. Add symbols for wrangle, attack, disinfect, empty-pipe and pending configuration orders during the map follow-up. See review 7 for critter identity on maturation.
 
 **Worker choices for review.** Utility lines appear on their own boards, Materials, Germs and Priorities, and are omitted from Structures. Bridges show only visible parts. Unassigned plants and room types use `@`. Critter variants use their family initial. Verify power states, plant growth, ports, room names and displayed precision against the game during a separately authorized live check.
 
