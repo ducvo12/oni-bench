@@ -2,7 +2,7 @@
 
 ## Session recap — December 28, 2026
 
-**Resume at review 18, `deconstruct`.** Review 16 approves `cancel` by rectangle or order IDs. Reviews 15 and 17 combine single placement and drag paths in `build`. Review 14 approves `dig` with signed rectangles and world-boundary clipping. Reviews 13, 29 and 30 approve `get_printables` and `choose_printable`, including rejection. Reviews 12 and 26 approve `get_skills` and `learn_skill` together for First Night, following research. Review 11 defers `get_progress`. Keep `get_events` on hold until the `advance` review (32).
+**Resume at review 19, `set_priority`.** Review 18 approves `deconstruct` by layer or building ID. Review 16 approves `cancel` by rectangle or order IDs. Reviews 15 and 17 combine single placement and drag paths in `build`. Review 14 approves `dig` with signed rectangles and world-boundary clipping. Reviews 13, 29 and 30 approve `get_printables` and `choose_printable`, including rejection. Reviews 12 and 26 approve `get_skills` and `learn_skill` together for First Night, following research. Review 11 defers `get_progress`. Keep `get_events` on hold until the `advance` review (32).
 
 - **Working offline.** `get_map` has 41 boards including conditional radiation. `get_status` has eight sections. The two tools share world and object IDs. Live verification is outstanding. Keep the six-tool baseline as the default.
 - **Offline tested on Windows.** `get_reports` covers current and historical Daily Reports, metric selection and optional expansions per metric.
@@ -500,6 +500,17 @@ Skip this tool for First Night. After First Night, revisit it solely for colony 
 **Example and response.** A call such as `{"type":"Wire","path":[[100,98],[110,98],[110,105]],"materials":["Copper Ore"],"priority":5}` requests an L-shaped run. For paths return a summary such as `{"placed":18,"joined_existing":0,"skipped":0,"materials":["Copper Ore"]}`. Count actual blueprints and preserve normal order IDs through `get_orders`. Respect player visibility in counts and failures.
 
 **Checks.** Compare a 17-cell tile drag with a farm tile drag. Verify multi-cell cot spacing, rotations, incomplete runs, utility turns and branches, adjacent independent lines, invalid paths, material choices, fog, scripts and unchanged single placements.
+
+## Review 18 — `deconstruct` (approved for First Night)
+
+**Selection.** Choose exactly one method. Both accept `priority` from 1–9 or `"!"` for Yellow Alert, default 5. Reject malformed or mixed requests before placing orders.
+
+- Rectangle, e.g. `{"x":100,"y":98,"w":10,"h":3,"filters":["liquid_pipes","power_wires"]}`. Reuse the signed rectangle rules from `dig`, including dimensions defaulting to 1, zero-sized no-ops, world clipping and no area cap. Default `world` to the active map world without changing the viewport. Match any selected native layer. Omit `filters` for all applicable layers. Verify these proposed filters and their membership against the installed deconstruction menu before publishing them — `buildings`, `tiles`, `power_wires`, `liquid_pipes`, `gas_pipes`, `automation`, `conveyors` and `background`. Reject empty or unknown filters. No building-name filter.
+- Exact completed building IDs, e.g. `{"ids":[42,57,83],"priority":7}`. Accept a nonempty array including utility segments. Process each distinct ID independently across viewable worlds. Rectangle fields, `world` and `filters` apply only to rectangle requests.
+
+**Native behavior.** Mark a whole building once if any selected cell intersects its footprint. Leave blueprints and partially built orders intact. Use `cancel` to remove unfinished construction. Never treat an order ID as a building ID. Preserve existing deconstruction orders and their priorities. Follow native eligibility for the Printing Pod, Mini-Pods and unreachable buildings. Let duplicants perform the work and ONI handle stored materials. Each new order has its own ID in `get_orders`. Preserve player visibility in selection, counts and errors.
+
+**Results and checks.** Count distinct visible buildings in `marked`, `already_marked` and `not_deconstructable`. Empty selections return zero counts. For ID requests preserve successes and append individual failures when present, e.g. `{"marked":2,"already_marked":0,"not_deconstructable":0,"errors":{"fields":["id","reason"],"rows":[[83,"object_unavailable"]]}}`. Test overlapping layers, additive filters, partial footprints, duplicate and stale IDs, mixed completed and unfinished construction, both pods, priority preservation, fog and order identity.
 
 ## Materials dictionary
 
