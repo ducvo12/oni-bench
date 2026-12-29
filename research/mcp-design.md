@@ -2,7 +2,7 @@
 
 ## Session recap — December 28, 2026
 
-**Resume at review 16, `cancel`.** Review 15 approves single-blueprint `build` with native material defaults. Review 14 approves `dig` with signed rectangles and world-boundary clipping. Reviews 13, 29 and 30 approve `get_printables` and `choose_printable`, including rejection. Reviews 12 and 26 approve `get_skills` and `learn_skill` together for First Night, following research. Review 11 defers `get_progress`. Keep `get_events` on hold until the `advance` review (32).
+**Resume at review 17, `build_path`.** Review 16 approves `cancel` by rectangle or order IDs. Review 15 approves single-blueprint `build` with native material defaults. Review 14 approves `dig` with signed rectangles and world-boundary clipping. Reviews 13, 29 and 30 approve `get_printables` and `choose_printable`, including rejection. Reviews 12 and 26 approve `get_skills` and `learn_skill` together for First Night, following research. Review 11 defers `get_progress`. Keep `get_events` on hold until the `advance` review (32).
 
 - **Working offline.** `get_map` has 41 boards including conditional radiation. `get_status` has eight sections. The two tools share world and object IDs. Live verification is outstanding. Keep the six-tool baseline as the default.
 - **Offline tested on Windows.** `get_reports` covers current and historical Daily Reports, metric selection and optional expansions per metric.
@@ -475,6 +475,19 @@ Skip this tool for First Night. After First Night, revisit it solely for colony 
 **Native rules.** Honor native placement checks for excavation, support, stock, reachability, visibility and replacement. Allow blocked orders where the game permits them and relay visible skill warnings where available. Preserve existing structures during allowed replacement. Reject duplicate blueprints. Use the same unavailable error as the catalog for locked or unknown types. Return only player-visible placement errors. Never infer hidden terrain, substitute a requested material, search for another site or add supports.
 
 **Offline checks.** Verify explicit and default selection against the native selector, multiple ingredients, missing stock, invalid materials, rotated footprints, world edges, duplicate and replacement orders, fog-safe failures, priority, order identity and scripted calls. Report any inability to reproduce native defaults before considering an alternative.
+
+## Review 16 — `cancel` (approved design)
+
+**Targeting.** Require exactly one of the following methods. Reject mixed or malformed requests before cancelling anything.
+
+- Rectangle, e.g. `{"x":100,"y":98,"w":-3,"h":-2,"actions":["dig","sweep"]}`. Use the signed rectangle rules from `dig`. Include the starting cell, default each dimension to 1, extend left or down for negative values and clip to world bounds. Zero dimensions or empty intersections succeed with zero cancellations. No area cap. Default `world` to the active map world without moving the viewport. Match any action in the optional nonempty `actions` array, otherwise all cancellable actions. No target or priority filters.
+- Exact order IDs, e.g. `{"ids":[42,57,83]}`. Require a nonempty array. Resolve each distinct ID independently across viewable worlds. Disallow rectangle fields, `world` and `actions`. Never interpret an object's ID as an order on that object.
+
+**Native cancellation.** Use the action vocabulary of `get_orders`. Include pending configuration and one-time actions where the player can cancel them. Never undo applied settings or initiate deconstruction. Cancel a whole order once when any selected cell intersects its footprint. Preserve unrelated orders sharing a cell or target. Follow native behavior for partial construction and material recovery. Respect fog in targeting, errors and totals. Retire cancelled IDs and issue fresh IDs for reissued orders.
+
+**Result.** Return the count of distinct orders actually cancelled and nonzero counts by action, e.g. `{"cancelled":2,"actions":{"dig":2}}`. Return `{"cancelled":0,"actions":{}}` for no matches. ID requests retain successful cancellations and report individual failures in an optional `errors` table, e.g. `{"fields":["id","reason"],"rows":[[83,"object_unavailable"]]}` for a stale ID.
+
+**Checks.** Cover clipping and signed dimensions, partial and repeated footprint hits, overlapping utility orders, action filters, mixed valid and stale IDs, duplicate IDs, completed building IDs, cancellation and reissue, fog and pending configuration affecting the same building.
 
 ## Materials dictionary
 
