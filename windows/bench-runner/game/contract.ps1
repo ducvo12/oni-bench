@@ -186,7 +186,7 @@ $buttons='Butcherable Capturable CargoBay CargoBayCluster Carvable Compostable D
 $errands='CancellableMove Clearable Constructable CopyBuildingSettings Deconstructable Demolishable Diggable HarvestDesignatable Moppable Movable MoveToLocationMonitor/Instance Navigator SubstanceChunk SuitEquipper' -split ' '
 $odd=@(Compare-Object @($menus | ForEach-Object {$_.FullName} | Sort-Object) @($switches+$buttons+$errands | Sort-Object) | ForEach-Object {"$($_.SideIndicator)$($_.InputObject)"})
 Confirm-That (!$odd) "every menu button is in Controls.cs, in Actions.cs or known to be an order ($($switches.Count), $($buttons.Count) and $($errands.Count)) $odd"
-$source=[IO.File]::ReadAllText("$PSScriptRoot\Controls.cs")+[IO.File]::ReadAllText("$PSScriptRoot\Actions.cs")
+$source=(@('Controls','Actions','Errands') | ForEach-Object {[IO.File]::ReadAllText("$PSScriptRoot\$_.cs")}) -join ''
 $asked=@([regex]::Matches($source,'Menu<(\w+)>\((true)?\);') | ForEach-Object {$_.Groups[1].Value})
 $odd=@(Compare-Object @($asked+'HiveHarvestMonitor/Instance' | Sort-Object) @($buttons | Sort-Object) | ForEach-Object {"$($_.SideIndicator)$($_.InputObject)"})
 Confirm-That (!$odd) "Actions.cs asks these parts for their buttons $odd"
@@ -249,9 +249,9 @@ Confirm-That ($setters.Count -gt 40 -and !$foreign) "the panels use the same $($
 # Reading must stay reading
 $acts=@(Get-Code @('Identity','MapReader','InspectReader','OrderReader','BuildReader' | ForEach-Object {$own.GetType("BenchRun.$_")}) | Where-Object {$_ -match '^callv?i?r?t? ' -and $_ -notmatch '(System\.|UnityEngine\.|BenchRun\.|Newtonsoft\.)\S*::' -and $_ -match '::(set_|Set|Apply|Request|Queue|Change|Assign|Unassign|Create(?!Tooltip)|Cancel|Toggle|Update|Select|Config|Clear|On|Trigger|Add|Remove|Drop|Consume|Extract)'})
 Confirm-That (!$acts) "the map, inspection, orders and the build catalog call nothing that changes the game $acts"
-# Private members that Controls.cs and Actions.cs use by name
+# Private members that Controls.cs, Actions.cs and Errands.cs use by name
 $count=0
-$wrong=@(foreach($u in [regex]::Matches($source,'(Press|Peek)<([\w.]+)>\(\w[\w.]*,([^;]*?)\)')){
+$wrong=@(foreach($u in [regex]::Matches($source,'(Press|Peek|Owed)<([\w.]+)>\(\w[\w.]*,([^;]*?)\)')){
     $t=$game.GetType($u.Groups[2].Value.Replace('.','/'))
     if(!$t){if($u.Groups[2].Value -ne 'T'){$u.Value};continue}
     foreach($n in [regex]::Matches($u.Groups[3].Value,'"(\w+)"')){
@@ -261,8 +261,8 @@ $wrong=@(foreach($u in [regex]::Matches($source,'(Press|Peek)<([\w.]+)>\(\w[\w.]
 })
 Confirm-That ($count -gt 25 -and !$wrong) "$count private members exist once $wrong"
 # Who marks, asks and numbers. Identity.cs, Errands.cs and Mod.cs tell a reissued order from the old one by this, whatever happens between two readings
-$watched='Chore::(nextId|set_id)|GlobalChoreProvider::RegisterClearable|FactionAlignment::targeted|SuitLocker::ConfigRequestSuit|StorageTile/Instance::SetTargetItem|GeoTuner/Instance::AssignFutureGeyser|Artable::SetUserChosenTargetState'
-$uses=@(foreach($t in $types){foreach($f in $t.Methods){if($f.HasBody){foreach($i in $f.Body.Instructions){if($i.Operand -and "$($i.Operand)" -match $watched){[pscustomobject]@{By="$($t.FullName).$($f.Name)";What="$($i.OpCode) $($i.Operand)"}}}}}})
+$watched='Chore::(nextId|set_id)|GlobalChoreProvider::RegisterClearable|FactionAlignment::targeted|SuitLocker::ConfigRequestSuit|StorageTile/Instance::SetTargetItem|GeoTuner/Instance::AssignFutureGeyser|Artable::SetUserChosenTargetState|HarvestDesignatable::SetHarvestWhenReady|^stfld Chore Harvestable::chore|^663420073$|BabyMonitor/Instance::SpawnAdult|States::early|GeneShuffler::RequestRecharge|Door::OrderUnseal|CraftModuleInterface::TriggerLaunch'
+$uses=@(foreach($t in $types){foreach($f in $t.Methods){if($f.HasBody){foreach($i in $f.Body.Instructions){if($i.Operand -and ("$($i.Operand)" -match $watched -or "$($i.OpCode) $($i.Operand)" -match $watched)){[pscustomobject]@{By="$($t.FullName).$($f.Name)";What="$($i.OpCode) $($i.Operand)"}}}}}})
 function Test-Users-Of($pattern,$expected,$why){
     $have=@($uses | Where-Object {$_.What -match $pattern} | ForEach-Object {$_.By} | Sort-Object -Unique)
     Confirm-That ("$have" -eq "$(@($expected -split ' ' | Sort-Object))") "$why`: $have"
@@ -277,6 +277,29 @@ Test-Users-Of 'StorageTile/Instance::SetTargetItem' 'SingleItemSelectionSideScre
 Test-Users-Of 'GeoTuner/Instance::AssignFutureGeyser' 'GeoTuner/Instance.OnCopySettings GeoTuner/Instance.StartSM GeoTunerSideScreen/<>c__DisplayClass13_0.<SetRow>b__3' 'who asks for a geyser'
 Test-Users-Of 'Artable::SetUserChosenTargetState' 'ArtableSelectionSideScreen.<OnSpawn>b__12_0' 'who asks for a work of art'
 Confirm-That (@('GlobalChoreProvider.RegisterClearable','FactionAlignment.SetPlayerTargeted','SuitLocker.ConfigRequestSuit' | Where-Object {$t,$n=$_ -split '\.';@($game.GetType($t).Methods | Where-Object {$_.Name -eq $n}).Count -ne 1}).Count -eq 0) 'the methods that Mod.cs watches for marks exist once'
+# Which harvests the player orders. All other callers are plants and planters that follow the setting
+Test-Users-Of 'HarvestDesignatable::SetHarvestWhenReady\(' 'Growing/States/<>c.<InitializeStates>b__5_17 Harvestable.OnCancel HarvestDesignatable.OnClickCancelHarvestWhenReady HarvestDesignatable.OnClickHarvestWhenReady HarvestDesignatable.SetInPlanterBox HarvestTool.OnDragTool PlantBranchGrower/Instance.UpdateAutoHarvestValue SeaTreeBranch/Instance.SetAutoHarvestInChainReaction SeaTreeBranch/Instance.SetupFromPreviousBranchInformation SeaTreeBranch/Instance.SetupRootInformation TransformingPlant.DoPlantTransform VineBranch/Instance.SetAutoHarvestInChainReaction VineBranch/Instance.SetupRootInformation' 'who sets the harvest of a plant'
+Test-Fact HarvestDesignatable SetHarvestWhenReady @('HarvestDesignatable::harvestWhenReady','HarvestDesignatable::MarkForHarvest') @() 'marks a ripe plant at once'
+Test-Fact Harvestable SetCanBeHarvested @('HarvestDesignatable::get_HarvestWhenReady','HarvestDesignatable::MarkForHarvest') @() 'and the game marks one that gets ripe'
+Test-Fact Harvestable OnMarkedForHarvest @('ldfld Chore Harvestable::chore','stfld Chore Harvestable::chore') @() 'with one errand for both'
+# How a baby critter hands over to the adult
+Test-Users-Of 'ldc.i4 663420073$' 'BabyMonitor/Instance.SpawnAdult SpecialCargoBayClusterReceptacle.SubscribeToOccupant SpecialCargoBayClusterReceptacle.UnsubscribeFromOccupant' 'the event of growing up'
+Test-Fact 'BabyMonitor/Instance' SpawnAdult @('BabyMonitor/Def::adultPrefab','Util::KInstantiate','ldc.i4 663420073','EventExtensions::Trigger','TracesExtesions::DeleteObject') @() 'names the adult to the baby and removes the baby'
+Test-Users-Of 'BabyMonitor/Instance::SpawnAdult' 'GrowUpStates.SpawnAdult' 'only this makes an adult of a baby'
+Test-Fact SpecialCargoBayClusterReceptacle SubscribeToOccupant @('ldc.i4 663420073','SpecialCargoBayClusterReceptacle::OnBabyInStorageGrows') @() 'the game itself relies on it for a critter in a rocket'
+Confirm-That (@('HarvestTool.OnDragTool','HarvestDesignatable.OnClickHarvestWhenReady','HarvestDesignatable.SetHarvestWhenReady','BabyMonitor/Instance.SpawnAdult' | Where-Object {$t,$n=$_ -split '\.';@($game.GetType($t).Methods | Where-Object {$_.Name -eq $n}).Count -ne 1}).Count -eq 0) 'the methods that Mod.cs watches for harvests and growth exist once'
+$first=Read-Module "$m\Assembly-CSharp-firstpass.dll"
+$invoke=@($first.GetType('EventSystem/Entry').Methods | Where-Object {$_.Name -eq 'Invoke'} | ForEach-Object {$_.Body.Instructions} | ForEach-Object {"$($_.OpCode) $($_.Operand)"}) -join ';'
+Confirm-That ($invoke -match 'Entry::context;ldarg\.1 ;callvirt System\.Void System\.Action`2<System\.Object,System\.Object>::Invoke') 'a listener of an event gets its own context first and then the data'
+# Buttons whose errand Errands.cs reads as an order: the states that only the button leads to, and who asks
+Test-Users-Of 'Desalinator/States::earlyEmpty' 'Desalinator.<OnRefreshUserMenu>b__16_0 Desalinator/States.InitializeStates' 'emptying a desalinator before it is full'
+Test-Users-Of 'Toilet/States::earlyclean' 'Toilet.<OnRefreshUserMenu>b__28_0 Toilet/States.InitializeStates' 'cleaning a toilet before it is full'
+Test-Users-Of 'GeneShuffler::RequestRecharge' 'GeneShuffler.Recharge GeneShufflerSideScreen.OnButtonClick' 'who asks for a recharge'
+Test-Fact GeneShuffler Recharge @('ldc.i4.0','GeneShuffler::RequestRecharge') @('ldc.i4.1') 'the game only takes the request back'
+Test-Users-Of 'Door::OrderUnseal' 'SealedDoorSideScreen.<OnSpawn>b__3_0' 'who asks to unseal a door'
+Test-Fact Door OrderUnseal @('SealedStates::awaiting_unlock','StateMachine/Instance::GoTo') @() 'the state in which it waits'
+Test-Users-Of 'CraftModuleInterface::TriggerLaunch' 'LaunchButtonSideScreen.TriggerLaunch LaunchPad.Sim1000ms' 'who asks for a launch: the button, or a signal'
+Test-Fact LaunchPad Sim1000ms @('LaunchPad::IsLogicInputConnected') @() 'and a signal only with a wire'
 Test-Fact Toggleable QueueToggle @('WorkChore`1<Toggleable>','Toggleable::targets','set_Item') @() 'every switch of a building has an errand of its own'
 Test-Fact AttackTool MarkForAttack @('FactionAlignment::SetPlayerTargeted') @() 'the attack tool'
 Test-Fact Capturable UpdateChore @('Capturable::markedForCapture','stfld Chore Capturable::chore','Chore::Cancel') @() 'one errand for every wrangle mark'

@@ -11,18 +11,29 @@ using UnityEngine;
 //   o123:s7        an order on it. The letter is the kind. The number is that of the game's errand, which is unique, or one from here
 //
 // The numbers from here are one sequence, so an order never gets one that was used before. Everything is of one game process, like the run. Mod.cs calls
-// Swept, Targeted and Awaited from the only methods of the game that mark something, also between two readings. contract.ps1 checks that they are.
+// Swept, Targeted, Awaited, Harvested and Grew from the only methods of the game that do these things, also between two readings. contract.ps1 checks that
+// they are.
 namespace BenchRun {
     internal static class Identity {
-        sealed class Holder {public GameObject Go;public int Turn=1;}
+        sealed class Holder {public GameObject Go;public int Turn=1;public string Was;}         // Was: the key that it has from before it grew up
         static readonly Dictionary<int,Holder> holders=new Dictionary<int,Holder>();
         // The reference stays after the object is destroyed, so a second one with the same number is noticed.
         public static string Of(GameObject go){
             int id=go.GetInstanceID();
             Holder h;
             if(!holders.TryGetValue(id,out h))holders.Add(id,h=new Holder{Go=go});
-            else if(!System.Object.ReferenceEquals(h.Go,go) && !h.Go){h.Go=go;h.Turn++;}
-            return "o"+id+(h.Turn==1?"":"g"+h.Turn);
+            else if(!System.Object.ReferenceEquals(h.Go,go) && !h.Go){h.Go=go;h.Turn++;h.Was=null;}
+            return h.Was??"o"+id+(h.Turn==1?"":"g"+h.Turn);
+        }
+        // A baby critter that grows up is replaced by another object, and the game hands that one over itself. So the adult is known for certain and keeps
+        // the baby's key. What is left of the baby until the frame ends gets another one.
+        public static void Grew(GameObject baby,GameObject adult){
+            if(!baby || !adult || baby==adult)return;
+            string key=Of(baby);
+            Of(adult);
+            holders[adult.GetInstanceID()].Was=key;
+            var left=holders[baby.GetInstanceID()];
+            left.Turn++;left.Was=null;
         }
 
         // ---- marks that the game keeps only as a flag
@@ -39,6 +50,23 @@ namespace BenchRun {
         public static void Targeted(FactionAlignment target,bool before){if(!before && target.IsPlayerTargeted())Renew(target);}
         public static bool Awaits(SuitLocker dock){return dock.smi!=null && dock.smi.sm.isWaitingForSuit.Get(dock.smi);}
         public static void Awaited(SuitLocker dock,bool before){if(!before)Renew(dock);}
+
+        // ---- harvests
+        // The game gives a ripe plant an errand by itself, and the same one if the player asks. Only the player's own calls set Harvesting while they run.
+        public static bool Harvesting;
+        static readonly ConditionalWeakTable<Chore,object> asked=new ConditionalWeakTable<Chore,object>();
+        public static void Harvested(HarvestDesignatable plant,bool on){
+            var ripe=Harvesting && on && plant?plant.GetComponent<Harvestable>():null;
+            var chore=ripe?(Chore)MapReader.harvestChore.GetValue(ripe):null;
+            if(chore!=null)asked.GetValue(chore,k=>k);
+        }
+        // Did the player order this errand, or does it come from the setting to harvest whatever is ripe? One from before the run counts as that.
+        public static bool Automatic(Harvestable ripe){
+            object it;
+            var set=ripe.GetComponent<HarvestDesignatable>();
+            var chore=(Chore)MapReader.harvestChore.GetValue(ripe);
+            return set && set.HarvestWhenReady && chore!=null && !asked.TryGetValue(chore,out it);
+        }
 
         // ---- changes that wait at one control of an object
         sealed class Wait {public object Token;public int Number;}

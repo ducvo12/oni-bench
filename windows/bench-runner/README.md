@@ -44,7 +44,7 @@ The six tools of `baseline-v1`, unchanged, and `get_map`, `get_status`, `get_rep
   `game/Controls.cs` lists the settings of one object with the setters of its panels, `game/Actions.cs` its buttons that do something once, and `game/Configurator.cs` checks and
   applies a request. `game/NotifierWatch.cs` notes when an Automated Notifier triggers.
   `game/InspectReader.cs` reads the records of the three inspection tools and `game/OrderReader.cs` the orders of a world. Both find objects with the code of the map, so all see the same things.
-  `game/Errands.cs` tells which settings still wait as an order, and `game/Identity.cs` gives every object and order the key behind its ID.
+  `game/Errands.cs` tells which settings and buttons still wait as an order, and `game/Identity.cs` gives every object and order the key behind its ID.
 - `agent/map_boards.py` validates requests, keeps the short IDs and draws the 41 boards. `agent/colony_status.py` does the same for `get_status`,
   `agent/daily_reports.py` for `get_reports`, `agent/resources.py` for `get_resources`, `agent/buildable.py` for `get_buildable`, `agent/orders.py` for `get_orders`, `agent/configuration.py` for the two configuration tools and `agent/inspection.py` for the three inspection tools. `agent/map_server.py` is the server.
   `agent/notifiers.py` is for `advance` and not connected yet, see below.
@@ -85,13 +85,16 @@ The six tools of `baseline-v1`, unchanged, and `get_map`, `get_status`, `get_rep
   - Each call reads the whole menu, with details also the texts of every entry. How long that takes in a real colony has not been measured.
 - `get_orders` lists every visible order of a world, wherever the view of the map is. To know:
   - What a filter leaves out, and what is behind the fog, takes no ID.
-  - An order in the table can be automatic: a plant that is set to be harvested when ripe has one as soon as it is ripe, as on the map.
-  - `configure` is a setting that waits. Settings that share one errand of the game share one order. Two need no duplicant and have `priority` null: a switch that changes by itself as soon as time runs, and the call for a rocket
-    crew. A door that automation is switching is in `pending_configuration` but is no order, because nobody asked for it.
-  - `inspect_id` of such an order has the ID of the building in `building_id`, and what was asked for in the table `requested_changes`.
-  - Not on the boards of `get_map`, because the design has no symbols for them: wrangle, attack, disinfect, empty_pipe and configure. `inspect_cell` has them.
-  - Not listed: a single repair, for which the game has no order. Moving an item to another place, dismantling a ruin that is not a building, and errands of one-time actions such as `empty_storage`, which are not in the
-    design. Work without an order, such as deliveries.
+  - Automatic harvests are left out. The game starts one for every ripe plant that is set to be harvested when ripe, which is so from the start, and it is the same errand that the player gets who orders the harvest of a ripe
+    plant. So `Mod.cs` notes which errands the harvest tool and the button of the plant ask for. An order from before the run counts as automatic, because the save does not tell. The map and the inspection tools still show
+    every harvest that is going on.
+  - `configure` is a setting that waits, or a one-time action that somebody still has to carry out, such as `empty_storage`. It counts once, also if several objects show the button: a launch belongs to the platform. Settings that share one errand of the game share one order. Three need no duplicant and have `priority` null: a switch that changes by itself as soon as time runs, the call for a rocket
+    crew, and a launch. A door that automation is switching is in `pending_configuration` but is no order, because nobody asked for it.
+  - `inspect_id` of such an order has the ID of the building in `building_id`, and what was asked for in the table `requested_changes`. An action has the setting `action` there, with the name that it has in `configure`.
+  - On the boards of `get_map` these orders are W wrangle, A attack, I disinfect, E empty pipe and C configure. The design leaves the letters open. One on a pipe, wire or rail is on the board of its orders and not on the
+    default one.
+  - Not listed: a single repair, for which the game has no order. Moving an item to another place and dismantling a ruin that is not a building, which are not in the design. A landing, which is a choice of the destination.
+    Buttons that switch something on until further notice, such as `enable_autoharvest`. Emptying that a full toilet or desalinator starts by itself. Work without an order, such as deliveries.
   - `"incomplete":true` when a control could not be read, so that a `configure` order may be missing.
 - **IDs** are one sequence of whole numbers for a run: objects and orders, every world and every tool. A number is given once and never again, also after the server starts anew. The agent side keeps them in `map.state` by a key from
   `game/Identity.cs`. To know:
@@ -100,8 +103,9 @@ The six tools of `baseline-v1`, unchanged, and `get_map`, `get_status`, `get_rep
   - An order has its own ID, apart from its target and from other orders on it. A blueprint is the order: the finished building is a new object. An order that is given again after a cancel is a new one. A valve that is asked for another
     flow keeps its errand, so also its ID. A door gets a new errand and a new ID.
     The same holds if the game itself ever replaces an errand: a new ID, never a shared one.
-  - An ID that stands for nothing any more is `object_unavailable` in `inspect_id`, also if something new is in the same place.
-  - A critter that grows up is a new object for the game, so it gets a new ID. The design still has to say whether it should keep the old one.
+  - An ID that stands for nothing any more is `object_unavailable` in every tool, also if something new is in the same place. `not_configurable` is only for what is there: an order that still waits, or an object without settings.
+  - A critter that grows up is a new object for the game, but keeps its ID. The game names the adult to the baby just before it removes the baby, and `Mod.cs` listens to that. Where the game does not say so, for example for an egg
+    and what hatches from it, the new object has a new ID.
   - A run is one process of the game. Nothing here carries over to a second one.
 - `configure` is the only one of the eleven readings and settings tools that changes the game. `get_configure` lists what it accepts for one object. To know:
   - It covers the side screens of buildings and the menu buttons that switch something: storage, filters, sensors and other automation, doors and access, owners, recipes, planting,
@@ -184,5 +188,5 @@ a run records the hash of every file it uses. Build again after a change there. 
 - Afterwards the session folder holds `config.json`, `prompt.txt`, `calls.log` (every call, clock, reason), `final.state`, `codex/summary.json`,
   `codex/events.jsonl` and `Bench-<id>.sav`. Create `STOP` here to stop. `BenchRunner.exe cleanup <session>` removes the helper if ONI had to be closed by hand.
 
-Offline: `game\build.ps1`, then `python -B -m unittest test_run test_config test_map test_status test_reports test_resources test_buildable test_reader test_configure test_actions test_inspect test_scripting test_orders` in `tests` (about 12 minutes). They use a stand-in
+Offline: `game\build.ps1`, then `python -B -m unittest test_run test_config test_map test_status test_reports test_resources test_buildable test_reader test_configure test_actions test_inspect test_scripting test_orders` in `tests` (about 15 minutes). They use a stand-in
 game, a stand-in Codex (`tests/fakecodex.py`) and a mock save. `..\SETUP.md` says how to repeat them with the real Codex program.

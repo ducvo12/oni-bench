@@ -188,7 +188,13 @@ public sealed partial class Door {
     public enum ControlState {Auto,Opened,Locked}
     public bool isSealed,allowAutoControl=true;public ControlState CurrentState,RequestedState;Chore changeStateChore;
     public void Finish(){CurrentState=RequestedState;changeStateChore=null;}public void Automate(ControlState s){RequestedState=s;changeStateChore=null;}
-    public void OrderUnseal(){Did.It("unseal");}
+    public void OrderUnseal(){controller.now=controller.sm.Sealed.awaiting_unlock;Did.It("unseal");}
+    public static class Controller {
+        public sealed class SealedStates {public object awaiting_unlock=new object();}
+        public sealed class Machine {public SealedStates Sealed=new SealedStates();}
+        public sealed class Instance {public Machine sm=new Machine();public object now;public bool IsInsideState(object s){return now==s;}}
+    }
+    Controller.Instance controller=new Controller.Instance();public void Unseal(){isSealed=false;controller.now=null;}
     public void QueueStateChange(ControlState s){RequestedState=RequestedState!=s?s:CurrentState;changeStateChore=RequestedState==CurrentState?null:new Chore();Did.It("door "+RequestedState);}
 }
 public sealed partial class Rotatable:KMonoBehaviour {public Orientation to;public Orientation GetOrientation(){return to;}public Orientation Rotate(){to=(Orientation)(((int)to+1)%4);Did.It("rotate "+to);return to;}}
@@ -285,7 +291,7 @@ public static class MissileLauncherConfig {public static List<Tag> CosmicBlastSh
 public sealed class GameplayEventInstance {}
 public sealed class GameplayEventManager {public static GameplayEventManager Instance=new GameplayEventManager();public GameplayEventInstance GetGameplayEventInstance(HashedString id,int world=-1){return null;}}
 public sealed class Studyable:KMonoBehaviour,ISidescreenButtonControl {
-    public bool Studied,Asked;
+    public bool Studied;Chore chore;public bool Asked{get{return chore!=null;}set{chore=value?new Chore():null;}}
     public string SidescreenButtonText{get{return Studied?"Geyser Analyzed":Asked?"CANCEL ANALYSIS":"ANALYZE";}}public string SidescreenButtonTooltip{get{return "Send a <b>scientist</b>";}}
     public bool SidescreenEnabled(){return true;}public bool SidescreenButtonInteractable(){return !Studied;}public void OnSidescreenButtonPressed(){Asked=!Asked;Did.It("study "+Asked);}
 }
@@ -419,11 +425,11 @@ public static partial class Program {
         }
     }
     static GameObject Planted(){var g=new GameObject{prefab=true};g.Add(new KSelectable{shown="Mealwood"});g.Add(new Uprootable());return g;}
-    static void Destroy(GameObject g){UnityEngine.Object.World.Remove(g);g.destroyed=true;foreach(var c in g.parts)c.destroyed=true;}
+    static void Destroy(GameObject g){UnityEngine.Object.World.Remove(g);Components.Brains.Items.RemoveAll(b=>b.gameObject==g);g.destroyed=true;foreach(var c in g.parts)c.destroyed=true;}
     static BenchRun.Configurator settings;
     // panels builds them, keys gives their keys by name, did what was called since the last time. get_configure|... and configure|... are calls
-    static bool Configured(BenchRun.Worlds worlds,string q){
-        if(q=="panels"){Panels();settings=new BenchRun.Configurator(worlds);return true;}
+    static bool Configured(BenchRun.Worlds worlds,BenchRun.MapReader reader,string q){
+        if(q=="panels"){Panels();settings=new BenchRun.Configurator(worlds,reader);return true;}
         if(q=="keys")Console.WriteLine(JsonConvert.SerializeObject(UnityEngine.Object.World.GroupBy(g=>g.GetComponent<KSelectable>().shown).Where(g=>g.Key!="").ToDictionary(g=>g.Key,g=>BenchRun.MapReader.Key(g.First()))));
         else if(q=="did"){Console.WriteLine(JsonConvert.SerializeObject(Did.All));Did.All.Clear();}
         else if(q.StartsWith("gone=")){foreach(var g in UnityEngine.Object.World.Where(g=>g.GetComponent<KSelectable>().shown==q.Substring(5)).ToArray())Destroy(g);return true;}

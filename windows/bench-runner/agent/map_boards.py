@@ -176,7 +176,8 @@ FLUIDS = dict(o='oxygen', p='polluted oxygen', c='carbon dioxide', h='hydrogen',
               E='petroleum', N='naphtha', A='ethanol', M='magma', G='molten glass', T='liquid sulfur', R='molten metal', H='liquid hydrogen',
               L='liquid oxygen', C='liquid carbon dioxide', K='liquid chlorine', Y='liquid methane', U='nuclear waste', V='visco-gel', Q='super coolant',
               X='other liquid')
-ORDERS = dict(dig='X', deconstruct='D', sweep='S', mop='M', harvest='H', uproot='U')
+ORDERS = dict(dig='X', deconstruct='D', sweep='S', mop='M', harvest='H', uproot='U', wrangle='W', attack='A', disinfect='I', empty_pipe='E', configure='C')
+ACTIONS = {s: action.replace('_', ' ') for action, s in ORDERS.items()}
 DEBRIS = dict(F='food', S='seeds', E='eggs', M='manufactured item', C='clothing or equipment', B='bottled liquid or gas', X='other item')
 CARGO = dict(r='metal ore', R='refined metal', m='mineral', f='filtration medium', c='consumable ore', o='organic', s='soil', F='food', S='seeds',
              E='eggs', P='plastic', I='industrial ingredient', X='other item')
@@ -369,7 +370,7 @@ class Map:
     def orders(self, name):
         orders = [o for o in self.of['order'] if not o['utility']]
         draw = {i: '*' if len(here) > 1 else ORDERS.get(here[0]['action']) or here[0]['symbol'].lower() for i, here in self.by_cell(orders).items()}
-        labels = {**{s.lower(): 'planned ' + text for s, text in BUILDINGS.items()}, **{s: action for action, s in ORDERS.items()}, '*': 'multiple orders'}
+        labels = {**{s.lower(): 'planned ' + text for s, text in BUILDINGS.items()}, **ACTIONS, '*': 'multiple orders'}
         return self.board(name, draw, labels, 'no order', [('orders', ORDER, self.order_rows(orders))])
 
     def piles(self):
@@ -521,10 +522,10 @@ class Map:
         segments, ends, ports = ([dict(o, at=[o['cell']]) for o in self.of[kind] if o['net'] == net and o['planned'] == planned]
                                  for kind in ('segment', 'bridge', 'port'))
         orders = [o for o in self.of['order'] if o['net'] == net] if planned else []
-        ending = [o for o in orders if o['action'] == 'deconstruct']
+        others = [o for o in orders if o['action'] != 'build']           # on a line that exists already
         # A new line keeps the ID of its order. A port names the line at its cell: the planned one, else the existing one.
         at_cell = {o['cell']: o for o in sorted((o for o in self.of['segment'] if o['net'] == net and o['planned'] <= planned), key=lambda o: o['planned'])}
-        draw, labels = {}, {'*': 'multiple, see the tables', 'D': 'deconstruct', **PORTS}
+        draw, labels = {}, {'*': 'multiple, see the tables', **ACTIONS, **PORTS}
         for s in segments:
             table = LINES[net].get(s['prefab'], (LIGHT_LINE,))[0]
             draw[s['cell']] = table[s['links']]
@@ -537,9 +538,9 @@ class Map:
             marks.setdefault(o['cell'], []).append(MARKS[o['role']])
         for i, here in marks.items():
             draw[i] = here[0] if len(here) == 1 else '*'
-        # A marker replaces the line under it. An order to remove something shares its cell with any other order.
-        for i, here in self.by_cell(ending).items():
-            draw[i] = '*' if i in draw or len(here) > 1 else 'D'
+        # A marker replaces the line under it. An order on an existing line shares its cell with any other order.
+        for i, here in self.by_cell(others).items():
+            draw[i] = '*' if i in draw or len(here) > 1 else ORDERS[here[0]['action']]
         found = [('orders', ORDER, self.order_rows(orders))] if planned else []
         found.append(('segments', SEGMENT, self.rows(segments, lambda s: [self.ids[s], s['type'], *self.xy(s['cell']), self.links(s)])))
         found.append(('bridges', ['id', 'type', 'x', 'y', 'role', 'other_x', 'other_y'], self.rows(

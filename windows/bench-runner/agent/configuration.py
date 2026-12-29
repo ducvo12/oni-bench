@@ -24,7 +24,7 @@ DISCOVER = '\n\n'.join([
     '`cancel_empty`.',
     'A setting or action with `unavailable` exists but is blocked, for the given reason. `incomplete` true means that some controls of this object could not be read. The current values are '
     'not included: `inspect_id` returns them. This call changes nothing.',
-    'Errors: `object_unavailable` for an ID that is unknown, gone or cannot be seen, and `not_configurable` for an object without settings and actions.'])
+    'Errors: `object_unavailable` for an ID that is unknown, gone or cannot be seen, and `not_configurable` for something that is there but has no settings and actions, such as an order.'])
 
 CHANGE = '\n\n'.join([
     'Changes one object. Give exactly one of `settings`, `action` and `copy_from`.',
@@ -38,7 +38,7 @@ CHANGE = '\n\n'.join([
     'the game decides what is copied. That can include the priority.',
     'Returns `id`, `applied` with the settings that have changed at once, and `pending` with those that still wait, in most cases for a duplicant to carry out an errand. Either is absent if it is empty. '
     'Asking for a value that is already set is fine. An action is there as {"action":"empty_storage"}. After copying, `applied` has `copy_from`, and both have only the settings that are different now.',
-    'Errors name the affected `setting` and the limits: `invalid_request` unless there is exactly one of the three, `object_unavailable` (with `copy_from` if it is about the source), `not_configurable`, `empty_settings`, `invalid_setting` for an unknown name, `invalid_value`, `out_of_range`, '
+    'Errors name the affected `setting` and the limits: `invalid_request` unless there is exactly one of the three, `object_unavailable` for an ID that is unknown, gone or cannot be seen (with `copy_from` if it is about the source), `not_configurable`, `empty_settings`, `invalid_setting` for an unknown name, `invalid_value`, `out_of_range`, '
     '`conflicting_settings`, `setting_unavailable` for a control or an option that cannot be used now, `invalid_action`, `action_unavailable`, and `copy_unavailable` if the game cannot copy between '
     'these two. After `not_fully_applied` the game failed in the middle. Only what is listed under `applied` and `pending` has certainly changed.'])
 

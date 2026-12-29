@@ -129,7 +129,18 @@ public sealed class MutantPlant:KMonoBehaviour {
     public bool IsIdentified=true;public string more;public bool IsOriginal{get{return more==null;}}
     public PlantSubSpeciesCatalog.SubSpeciesInfo GetSubSpeciesInfo(){return new PlantSubSpeciesCatalog.SubSpeciesInfo{more=more};}
 }
-public sealed class HarvestDesignatable:KMonoBehaviour {public bool HarvestWhenReady=true;}
+// Mod.cs calls Harvested after every SetHarvestWhenReady, and sets Harvesting during a click and the tool of the player
+public sealed class HarvestDesignatable:KMonoBehaviour {
+    public bool HarvestWhenReady=true;
+    public void SetHarvestWhenReady(bool on){
+        var h=GetComponent<Harvestable>();
+        HarvestWhenReady=on;
+        if(on && h.CanBeHarvested)h.OnMarkedForHarvest();else if(!on)h.Drop();
+        BenchRun.Identity.Harvested(this,on);
+    }
+    public void OnClickHarvestWhenReady(){BenchRun.Identity.Harvesting=true;try{SetHarvestWhenReady(true);}finally{BenchRun.Identity.Harvesting=false;}}
+    public void Ripen(){var h=GetComponent<Harvestable>();h.CanBeHarvested=true;if(HarvestWhenReady)h.OnMarkedForHarvest();}
+}
 public sealed class Crop:KMonoBehaviour {public List<Descriptor> InformationDescriptors(GameObject go){return new List<Descriptor>{new Descriptor{text="<b>Mealwood Seed</b>: 600 kcal"}};}}
 public sealed class TemperatureVulnerable:KMonoBehaviour {public bool IsNormal=true;public float InternalTemperature=300,TemperatureWarningLow=283.15f,TemperatureWarningHigh=303.15f;}
 public sealed class PressureVulnerable:KMonoBehaviour {
@@ -169,7 +180,7 @@ public interface IShearable {Tuple<Tag,float> GetItemDroppedOnShear();}
 public sealed class Wool:IShearable {public Tuple<Tag,float> GetItemDroppedOnShear(){return new Tuple<Tag,float>{first="Cuprite",second=2};}}
 public static class MilkProductionMonitor {public sealed class Def {public float Capacity=50;}public sealed class Instance {public Def def=new Def();public SimHashes GetMilkElement(){return SimHashes.Milk;}}}
 public static class MoltDropperMonitor {public sealed class Def {public string onGrowDropID="Cuprite";public float massToDrop=5;}public sealed class Instance {public Def def=new Def();}}
-public sealed class Butcherable:Ordered {void OnRefreshUserMenu(object o){Offer("Meatify","","Butcher this critter");}public Dictionary<string,float> drops=new Dictionary<string,float>{{"Meat",2}};}
+public sealed class Butcherable:Ordered {Chore chore;protected override void Changed(bool before){chore=asked?chore??new Chore():null;}void OnRefreshUserMenu(object o){Offer("Meatify","Cancel Meatify","Butcher this critter");}public Dictionary<string,float> drops=new Dictionary<string,float>{{"Meat",2}};}
 public sealed partial class Game {public static bool IsCorrectDlcActiveForCurrentSave(object k){return !Program.Without(k);}}
 public static class MoreExtensions {
     public static T GetInterfaceComponentOrSMI<T>(this GameObject go) where T:class {return (go.GetComponent<T>() as T)??go.GetSMI<T>();}

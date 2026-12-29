@@ -644,6 +644,24 @@ class MapTest(unittest.TestCase):
         self.assertEqual(rows(got['power.wires'])[3], '.•....')
         self.assertNotIn('Wire', json.dumps(s('orders')))
 
+    def test_orders_on_what_is_there(self):
+        world, s = self.small()
+        for x, action in enumerate(('wrangle', 'attack', 'disinfect', 'empty_pipe', 'configure'), 10):
+            world.order(action, 'Thing', [(x, 20)])
+        world.order('configure', 'Wide', area(13, 21, 2, 1), None)
+        world.order('configure', 'Wide', area(14, 21, 2, 1), None)
+        board = s('orders')['orders']
+        self.assertEqual((rows(board)[2:4]), ['...C*C', 'WAIEC.'])
+        self.assertEqual(board['legend'], {'.': 'no order', 'W': 'wrangle', 'A': 'attack', 'I': 'disinfect', 'E': 'empty pipe', 'C': 'configure', '*': 'multiple orders'})
+        self.assertEqual([r['action'] for r in table(board, 'orders')], ['configure'] * 2 + ['wrangle', 'attack', 'disinfect', 'empty_pipe', 'configure'])
+        # On a line they are on the board of its orders
+        for x, action in (10, 'empty_pipe'), (11, 'disinfect'), (12, 'configure'), (13, 'empty_pipe'), (13, 'disinfect'):
+            world.order(action, 'GasPipe', [(x, 22)], utility=True, net='gas')
+        got = s('gas.orders', 'orders', 'priorities.orders')
+        self.assertEqual((rows(got['gas.orders'])[1], rows(got['orders'])[1]), ('EIC*..', '......'))
+        self.assertEqual(got['gas.orders']['legend'], {'.': 'none', 'E': 'empty pipe', 'I': 'disinfect', 'C': 'configure', '*': 'multiple, see the tables'})
+        self.assertEqual(rows(got['priorities.orders'])[1], '555*..')
+
     def test_power_load(self):
         world, s = self.small()
         reading = dict(state='A', used=1200.4, needed=2400, safe=1000, generated=1200, potential=1600, joules=12345.0)

@@ -277,7 +277,7 @@ class ReaderTest(unittest.TestCase):
             self.assertEqual(got['middle'], middle, shown)
             same, = self.read('discover=7', 'reveal=' + shown, f'2,{middle[0] - 1},{middle[1] - 1},3,3')
             self.assertEqual((same['cells'], same['middle']), (got['cells'], None))
-        self.assertEqual(self.read('discover=7', first, '2,64,0,2,1'), [dict(unrevealed=True), dict(middle=None, cells=['?', '?'], elements={}, objects=[])])
+        self.assertEqual(self.read('discover=7', first, '2,64,0,2,1'), [dict(unrevealed=True), dict(middle=None, cells=['?', '?'], elements={}, objects=[], faults=[])])
         self.assertEqual(self.read('reveal=64,0,40,20', first), [{}], 'not discovered: nothing about its revealed cells')
 
 

@@ -376,14 +376,16 @@ namespace BenchRun {
         // Parts of the names of the statuses that an order shows at its target, and what every errand can show there.
         static readonly Dictionary<string,string> showing=new Dictionary<string,string>{{"sweep","Clear"},{"harvest","Harvest"},{"uproot","Uproot"},{"deconstruct","Deconstruct"},
             {"wrangle","OrderCapture"},{"attack","OrderAttack"},{"disinfect","MarkedForDisinfection"},{"empty_pipe","EmptyLiquidConduit EmptyGasConduit EmptySolidConduit"},
-            {"configure","PendingSwitchToggle PendingWork ValveRequest ChangeDoorControlState ChangeStorageTileTarget AwaitingSeedDelivery AwaitingEggDelivery NoAvailableSeed NoAvailableEgg"}};
+            {"configure","PendingSwitchToggle PendingWork ValveRequest ChangeDoorControlState ChangeStorageTileTarget AwaitingSeedDelivery AwaitingEggDelivery NoAvailableSeed NoAvailableEgg"},
+            {Errand.Action,"AwaitingEmptyBuilding PendingCarve AwaitingStudy DispenseRequested DesalinatorNeedsEmptying ToiletNeedsEmptying PendingWork"}};
         static readonly string[] blocking={"Unreachable","RequiredSkill","RequiresSkill"};
         void Order(Found f){
             var go=f.Go;
             bool own=f.Action=="build" || f.Action=="dig" || f.Action=="mop";
             var row=new Row("id",Id(f),"action",f.Action,"target",f.Type,"world",numbers[f.World.id],"x",f.Rect[0],"y",f.Rect[1],"w",f.Rect[2],"h",f.Rect[3],"priority",f.Priority);
             // An order on a thing shares its panel, so only what concerns the errand is taken.
-            var words=own?null:showing[f.Action].Split(' ').Concat(blocking).ToArray();
+            bool button=f.Errand!=null && f.Errand.Settings.All(s=>s.Name==Errand.Action);
+            var words=own?null:showing[button?Errand.Action:f.Action].Split(' ').Concat(blocking).ToArray();
             row["status"]=StatusReader.Status(go,own?(Func<StatusItemGroup.Entry,bool>)null:e=>words.Any(w=>e.item.Id.IndexOf(w,StringComparison.OrdinalIgnoreCase)>=0));
             if(f.Action=="build")row["orientation"]=Turned(go);
             Try("progress",()=>{

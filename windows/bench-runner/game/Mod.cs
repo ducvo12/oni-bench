@@ -27,6 +27,7 @@ namespace BenchRun {
         static void AfterFrame(){if(host!=null)host.Frame();}
 
         // Only for runs with the readings of map-v1. The first two are for the options of an Automated Notifier, the others for Identity.cs.
+        const int GrownUp=663420073;                                // the event of a baby critter that names its adult
         static NotifierWatch notifiers;
         static void Watch(Harmony harmony,NotifierWatch watch){
             notifiers=watch;
@@ -35,6 +36,10 @@ namespace BenchRun {
             harmony.Patch(AccessTools.Method(typeof(GlobalChoreProvider),"RegisterClearable"),null,new HarmonyMethod(typeof(RunMod),"AfterSweep"));
             harmony.Patch(AccessTools.Method(typeof(FactionAlignment),"SetPlayerTargeted"),new HarmonyMethod(typeof(RunMod),"BeforeTarget"),new HarmonyMethod(typeof(RunMod),"AfterTarget"));
             harmony.Patch(AccessTools.Method(typeof(SuitLocker),"ConfigRequestSuit"),new HarmonyMethod(typeof(RunMod),"BeforeSuit"),new HarmonyMethod(typeof(RunMod),"AfterSuit"));
+            foreach(var ask in new[]{AccessTools.Method(typeof(HarvestTool),"OnDragTool"),AccessTools.Method(typeof(HarvestDesignatable),"OnClickHarvestWhenReady")})
+                harmony.Patch(ask,new HarmonyMethod(typeof(RunMod),"BeforeHarvest"),null,null,new HarmonyMethod(typeof(RunMod),"EndHarvest"));
+            harmony.Patch(AccessTools.Method(typeof(HarvestDesignatable),"SetHarvestWhenReady"),null,new HarmonyMethod(typeof(RunMod),"AfterHarvest"));
+            harmony.Patch(AccessTools.Method(typeof(BabyMonitor.Instance),"SpawnAdult"),new HarmonyMethod(typeof(RunMod),"BeforeAdult"));
         }
         static void BeforeSignal(LogicAlarm __instance,out bool __state){__state=notifiers.Before(__instance);}
         static void AfterSignal(LogicAlarm __instance,bool __state){notifiers.After(__instance,__state);}      // also after an exception
@@ -44,5 +49,12 @@ namespace BenchRun {
         static void AfterTarget(FactionAlignment __instance,bool __state){Identity.Targeted(__instance,__state);}
         static void BeforeSuit(SuitLocker __instance,out bool __state){__state=Identity.Awaits(__instance);}
         static void AfterSuit(SuitLocker __instance,bool __state){Identity.Awaited(__instance,__state);}
+        static void BeforeHarvest(){Identity.Harvesting=true;}
+        static void EndHarvest(){Identity.Harvesting=false;}        // also after an exception
+        static void AfterHarvest(HarvestDesignatable __instance,bool __0){Identity.Harvested(__instance,__0);}
+        static void BeforeAdult(BabyMonitor.Instance __instance){
+            var baby=__instance.gameObject;
+            baby.Subscribe(GrownUp,(context,adult)=>Identity.Grew(baby,adult as GameObject),null);
+        }
     }
 }

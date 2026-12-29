@@ -71,6 +71,8 @@ def describe(available):
         'selectors and overlapping groups are allowed. Each board appears once, in order of first occurrence after expanding groups. Invalid requests return an '
         'error without any boards or changes to your saved view.',
         'Use `inspect_cell` for detailed measurements at one tile or an explicit list of tiles.',
+        'The orders board shows a planned building by the lowercase letter of its category. The other orders are X dig, D deconstruct, S sweep, M mop, H harvest, U uproot, W wrangle, A attack, '
+        'I disinfect, E empty pipe, C configure (a setting or an action of `configure` that still waits) and * for several.',
         'Use a group name such as "priorities" for all its boards or a dotted name such as "priorities.orders" for one board. You can mix individual boards and '
         'groups in the same request. Only materials requires a dotted category, such as "materials.metal".',
         'Groups: ' + '. '.join(f'{g} = {", ".join(map_boards.GROUPS[g])}' for g in groups) + '.']
@@ -98,7 +100,7 @@ def tool(available):
 class MapServer(server.Server):
     def __init__(self, folder):
         super().__init__(folder)
-        self._info = dict(name='oni', version='1.10.0')
+        self._info = dict(name='oni', version='1.10.1')
         try:
             self.start = json.loads(self.read('map.start'))
         except (OSError, ValueError):       # No run yet, only a question which tools there are.
@@ -172,6 +174,7 @@ class MapServer(server.Server):
         state = self.state()
         world, view, boards = map_boards.settle(state['world'], state['views'], given, self.available)
         seen, view = self.snapshot(world, view)
+        self.faults = seen.get('faults')
         body, ids = map_boards.render(view, boards, seen, state['ids'], state['last'])
         return body, dict(state, world=world, views={**state['views'], str(world): view}, ids=ids.known, last=ids.last)
 

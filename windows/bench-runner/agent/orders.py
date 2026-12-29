@@ -16,8 +16,9 @@ DESCRIPTION = '\n\n'.join([
     'The answer is one table with the columns of the orders in get_map: `id`, `action`, `target`, the bottom-left tile `x`, `y`, the size `w`, `h` and `priority`. Rows go from top to bottom and left to right. Several orders on one '
     'thing have a row and an ID each, and an order over several tiles has one row. {} means that no order matches.',
     'An order has an ID of its own, never that of its target. A finished building gets a new one, and so does an order that you give again after it was cancelled. Use `inspect_id` for the status, progress, materials and reachability.',
-    'configure is a setting that you asked for and that still waits, in most cases for a duplicant, such as a door or a valve. `inspect_id` tells the building and what was asked for. A setting that applies at once is no order.',
-    'Not listed: work that goes on without an order, such as deliveries, automatic repairs and automatic disinfecting. The game has no order for a single repair. `incomplete` true means that some controls could not be read, so an order may '
+    'configure is something that was asked for with a control of the object and that still waits, in most cases for a duplicant: a setting, such as that of a door or a valve, or an action done once, such as empty_storage. '
+    '`inspect_id` tells the object and what was asked for. In requested_changes an action has the setting "action". What applies at once is no order.',
+    'Not listed: work that goes on without an order, such as deliveries, repairs, automatic disinfecting and the harvests that the game starts by itself when a plant is ripe. The game has no order for a single repair. `incomplete` true means that some controls could not be read, so an order may '
     'be missing. An invalid request or an unavailable world returns an error. Reading the orders changes nothing.'])
 
 

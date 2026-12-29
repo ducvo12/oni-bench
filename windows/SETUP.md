@@ -29,7 +29,7 @@ Nothing is installed and ONI is not started. Every build of the mod is a new fil
 ## 3. Offline tests
 
 ```powershell
-cd bench-runner\tests; python -B -m unittest test_run test_config test_map test_status test_reports test_resources test_buildable test_reader test_configure test_actions test_inspect test_scripting test_orders; cd ..\..       # about 12 minutes
+cd bench-runner\tests; python -B -m unittest test_run test_config test_map test_status test_reports test_resources test_buildable test_reader test_configure test_actions test_inspect test_scripting test_orders; cd ..\..       # about 15 minutes
 cd interface; python -B -m unittest discover -s tests; cd ..
 ```
 

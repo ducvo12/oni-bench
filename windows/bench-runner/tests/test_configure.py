@@ -141,9 +141,12 @@ class ConfigureTest(unittest.TestCase):
         s.steps.append('gone=Storage Bin')
         self.assertEqual(s.no('Storage Bin', sweep_only=False), GONE, 'gone since the last call')
         state = s.saved()
-        state['ids'][s.keys['Cot'] + ':d70'] = 900
+        state['ids'].update({s.keys['Cot'] + ':d70': 900, s.keys['Cot'] + ':d69': 901, 'o999:d70': 902})
         (s.folder / 'map.state').write_text(json.dumps(state))
         self.assertEqual(s.call('get_configure', dict(id=900)), (True, dict(error='not_configurable')), 'an order')
+        for number in 901, 902:
+            for tool, more in ('get_configure', {}), ('configure', dict(settings=dict(enabled=True))), ('configure', dict(action='x')):
+                self.assertEqual(s.call(tool, dict(id=number, **more)), (True, GONE), 'an order that is gone, whether its target is there or not')
 
     def test_invalid_arguments(self):
         s = self.open()

@@ -23,6 +23,12 @@ MARKS = ('sweep', 'Ore Four'), ('uproot', 'Buried Muckroot'), ('wrangle', 'Stone
 WAITING = [('Machine', 'enabled', False, None, True), ('Machine', 'switched_on', True, None, True), ('Valve', 'flow_rate', 5000, 3000, True), ('Door', 'door_state', 'open', 'locked', True),
            ('Suit Dock', 'request_suit', True, None, True), ('Farm Tile', 'plant', 'BasicPlant', None, True), ('Geotuner', 'geyser', None, None, True), ('Storage Tile', 'stored_item', 'Iron Ore', None, True),
            ('Switch', 'switched_on', True, None, False), ('Geothermal Vent', 'connected', True, None, False)]
+# Buttons that somebody still has to carry out, and what takes them back
+BUTTONS = [('Gas Tank', 'empty_storage', 'cancel_empty'), ('Desalinator', 'empty_desalinator', None), ('Outhouse', 'clean_toilet', None), ('Vat', 'empty', 'cancel_empty'), ('Statue', 'carve', 'cancel_carve'),
+           ('Hatchling', 'meatify', 'cancel_meatify'), ('Locker', 'rummage', 'cancel_rummage'), ('Cryotank', 'defrost_friend', None), ('New Vent', 'analyze', 'cancel_analysis'), ('Beacon', 'activate', 'cancel_activation'),
+           ('Portal', 'open_portal', 'cancel_activation'), ('Fossil', 'excavate_fossil', 'cancel_excavation'), ('Dig Site', 'excavate_site', 'cancel_excavation'), ('Heat Plant', 'start', None),
+           ('Tech Portal', 'unlock', 'cancel'), ('Rover Maker', 'restore_building', 'cancel'), ('Gravitas Locker', 'open', 'open'), ('Vacillator', 'recharge', 'cancel_recharge'), ('Dispenser', 'dispense_item', 'cancel_order'),
+           ('Sealed Door', 'submit_bioscan', None)]
 
 
 class Orders(Things):
@@ -55,6 +61,11 @@ class Orders(Things):
         row, = [r for r in self.list(**given) if r['x'] not in (28, 29)]
         return row
 
+    def act(self, name, action):
+        bad, body = self.call('configure', dict(id=self.id[name], action=action))
+        assert not bad and body.pop('id') == self.id[name], body
+        return body
+
     def now(self, name, setting):
         return self.ids(self.id[name])['configuration'][0][setting]
 
@@ -66,7 +77,7 @@ class Orders(Things):
     def gone(self, *ids):
         """Do these stand for nothing any more, for every tool?"""
         return self.ids(*ids) == dict(errors=[dict(id=n, error=GONE) for n in ids]) \
-            and all(self.call('get_configure', dict(id=n)) in [(True, dict(error=e)) for e in (GONE, 'not_configurable')] for n in ids)     # an order never had settings
+            and all(self.call('get_configure', dict(id=n)) == self.call('configure', dict(id=n, settings=dict(enabled=True))) == (True, dict(error=GONE)) for n in ids)
 
 
 class OrdersTest(unittest.TestCase):
@@ -107,6 +118,7 @@ class OrdersTest(unittest.TestCase):
             got, = s.ids(r['id'])['orders']
             self.assertEqual({k: got[k] for k in FIELDS}, r)
             self.assertEqual(got['building_id'], 1 if r['action'] == 'configure' else None)
+            self.assertEqual(s.call('get_configure', dict(id=r['id'])), (True, dict(error='not_configurable')), 'there, but without settings')
         there = s.cells((22, 22), (3, 42), filters=['orders'])['orders']
         self.assertEqual([{k: r[k] for k in FIELDS} for r in there], sorted((r for r in rows if (r['x'], r['y']) in ((22, 22), (3, 42))), key=lambda r: r['id']))
         self.assertEqual(s.cells((22, 22), filters=['critters'])['critters'][0]['type'], 'Stone Hatch')
@@ -253,7 +265,184 @@ class OrdersTest(unittest.TestCase):
         body, _ = orders.render({}, dict(orders=[], faults=['Doors: Exception']), {}, 0)
         self.assertEqual(body, dict(incomplete=True))
 
+    # ---- buttons
+
+    def button(self, *known):
+        s = self.open(*known)
+        if 'Vacillator' in known:
+            s.act('Vacillator', 'complete_neural_process')
+        return s
+
+    def test_button_orders(self):
+        """A button that a duplicant still has to carry out is one order until it is done, whatever the game keeps about it."""
+        for name, action, _ in BUTTONS:
+            with self.subTest(f'{name} {action}'):
+                s = self.button(name)
+                self.assertEqual(s.list(actions=['configure']), [])
+                self.assertEqual(s.act(name, action), dict(pending=dict(action=action)))
+                row, = s.list(actions=['configure'])
+                self.assertEqual((s.list(actions=['configure']), s.saved()['last']), ([row], row['id']), 'the same one')
+                self.assertNotIn('incomplete', s.body)
+                self.assertIsNotNone(row['priority']) if name != 'New Vent' else None
+                got = s.ids(row['id'])
+                self.assertEqual(set(got), {'orders', 'requested_changes'})
+                self.assertEqual(({k: got['orders'][0][k] for k in FIELDS}, got['orders'][0]['building_id']), (row, 1))
+                self.assertEqual(got['requested_changes'], [dict(order_id=row['id'], setting='action', requested=action, current=None, unit=None)])
+                self.assertNotIn('action', json.dumps(s.ids(1).get('pending_configuration', [])), 'the settings of an object are only those that it has')
+                self.assertEqual(s.call('get_configure', dict(id=row['id'])), (True, dict(error='not_configurable')))
+                s.then(f'carried={name}')
+                self.assertEqual((s.list(actions=['configure']), s.gone(row['id'])), ([], True))
+
+    def test_buttons_pressed_again(self):
+        """Taken back and pressed again, with and without a look between"""
+        for look in True, False:
+            for name, action, back in BUTTONS:
+                if not back:
+                    continue
+                with self.subTest(f'{name} {action}', look=look):
+                    s = self.button(name)
+                    s.act(name, action)
+                    first, = s.list(actions=['configure'])
+                    self.assertEqual(s.act(name, back), dict(applied=dict(action=back)))
+                    if look:
+                        self.assertEqual(s.list(actions=['configure']), [])
+                    s.act(name, action)
+                    self.assertTrue(s.gone(first['id']), 'the old ID does not stand for the new request')
+                    second, = s.list(actions=['configure'])
+                    self.assertGreater(second['id'], first['id'])
+
+    def test_buttons_carried_out_and_pressed_again(self):
+        for name, action, _ in BUTTONS:
+            if action in ('empty_storage', 'clean_toilet', 'empty_desalinator', 'recharge', 'dispense_item', 'open'):
+                with self.subTest(action):
+                    s = self.button(name)
+                    s.act(name, action)
+                    first, = s.list(actions=['configure'])
+                    s.then(f'carried={name}')
+                    s.act(name, 'open' if action == 'open' else action)
+                    self.assertTrue(s.gone(first['id']))
+                    again, = s.list(actions=['configure'])
+                    self.assertGreater(again['id'], first['id'])
+                    self.assertEqual(s.ids(again['id'])['requested_changes'][0]['requested'], 'close' if action == 'open' else action)
+
+    def test_what_empties_itself_is_no_order(self):
+        s = self.open(steps=['full=Desalinator', 'full=Outhouse'])
+        self.assertEqual(s.list(actions=['configure']), [])
+
+    def test_buttons_at_once_are_no_order(self):
+        s = self.open('Beeta Hive', 'Counter')
+        s.act('Beeta Hive', 'cancel_autoharvest')
+        s.act('Beeta Hive', 'enable_autoharvest')
+        s.act('Counter', 'reset_counter')
+        self.assertEqual(s.list(actions=['configure']), [])
+
+    def test_a_launch_is_ordered_once(self):
+        """Every module and the platform have the button. The platform has the order, and a signal is none."""
+        s = self.open('Command Capsule', 'Platform', steps=['that=ready'])
+        s.act('Command Capsule', 'launch')
+        row, = s.list(actions=['configure'])
+        self.assertEqual((row['target'], row['priority'], s.ids(row['id'])['orders'][0]['building_id']), ('Platform', None, 2))
+        s.act('Platform', 'cancel_launch')
+        s.act('Command Capsule', 'launch')
+        self.assertTrue(s.gone(row['id']))
+        again, = s.list(actions=['configure'])
+        self.assertGreater(again['id'], row['id'])
+        s.then('that=wired')
+        self.assertEqual((s.list(actions=['configure']), s.gone(again['id'])), ([], True))
+
+    # ---- harvests
+
+    def crop(self, s):
+        return [r for r in s.list(actions=['harvest']) if r['target'] == 'Crop']
+
+    def test_automatic_harvests(self):
+        s = self.open(steps=['ripe=Crop', 'ripe=Other Crop'])
+        self.assertEqual(self.crop(s), [], 'nobody ordered it')
+        there, = s.cells((9, 58), filters=['orders'])['orders']
+        self.assertEqual((there['action'], there['target']), ('harvest', 'Crop'), 'inspection and the map still show what is going on')
+        s.then('harvest=Crop')
+        row, = self.crop(s)
+        self.assertEqual((row['id'], row['priority']), (there['id'], 5), 'the player has ordered the same errand')
+        self.assertEqual({r['target'] for r in s.list(actions=['harvest'])} & {'Other Crop'}, set())
+        s.then('spare=Crop')
+        self.assertTrue(s.gone(row['id']))
+        s.then('harvest=Crop')
+        again, = self.crop(s)
+        self.assertGreater(again['id'], row['id'])
+
+    def test_a_harvest_before_it_is_ripe(self):
+        """Only the setting changes then, and the game starts the harvest later."""
+        s = self.open(steps=['spare=Crop', 'harvest=Crop'])
+        self.assertEqual(self.crop(s), [])
+        s.then('ripe=Crop')
+        self.assertEqual(self.crop(s), [])
+
+    def test_no_repair_orders(self):
+        self.assertNotIn('repair', orders.ACTIONS)
+        self.assertIn('no order for a single repair', orders.DESCRIPTION)
+
+    # ---- the map
+
+    def test_symbols_on_the_map(self):
+        """The orders that any object can have, on the default board, and on those of the lines if they are on a line. Never from the fog."""
+        s = self.open('Vat', steps=['mark=wrangle,Stone Hatch', 'mark=disinfect,Door', 'mark=attack,Hatchling', 'mark=empty_pipe,Liquid Pipe', 'mark=empty_pipe,Long Rail'])
+        s.act('Vat', 'empty')
+
+        def board(name, **view):
+            bad, body = s.call('get_map', dict(anchor='bottom_left', overlays=[name], **view))
+            self.assertFalse(bad, body)
+            return body['boards'][0]
+
+        def at(b, x, y, left):
+            line, = [r for r in b['grid'] if r.split(' ')[0] == str(y)]
+            return line.split(' ', 1)[1][x - left]
+        seen = board('orders', x=0, y=10, w=50, h=50)
+        for x, y, symbol, label in (22, 22, 'W', 'wrangle'), (3, 42, 'I', 'disinfect'), (11, 58, 'A', 'attack'), (1, 58, 'C', 'configure'):
+            self.assertEqual((at(seen, x, y, 0), seen['legend'][symbol]), (symbol, label))
+        rows = [dict(zip(FIELDS, r)) for r in seen['orders']['rows']]
+        self.assertNotIn('empty_pipe', {r['action'] for r in rows}, 'lines have boards of their own')
+        self.assertNotIn('Hidden', json.dumps(seen))
+        self.assertEqual({r['x'] for r in rows if r['x'] >= 30}, set(), 'not the wrangle, attack and empty orders in the fog')
+        for net, x, y in ('liquid', 21, 13), ('conveyor', 2, 50):
+            lines = board(net + '.orders', x=0, y=10, w=50, h=50)
+            self.assertEqual((at(lines, x, y, 0), lines['legend']['E']), ('E', 'empty pipe'))
+            self.assertIn('empty_pipe', {r[1] for r in lines['orders']['rows']})
+        s.then('mark=attack,Stone Hatch')
+        both = board('orders', x=22, y=22, w=1, h=1)
+        self.assertEqual((at(both, 22, 22, 22), sorted(r[1] for r in both['orders']['rows'])), ('*', ['attack', 'wrangle']))
+        self.assertLessEqual({r['id'] for r in rows} | {r[0] for r in both['orders']['rows']}, {r['id'] for r in s.list()}, 'the IDs of get_orders')
+
     # ---- identity
+
+    def test_a_critter_that_grows_up(self):
+        """It keeps its ID, for every tool. Orders on the baby are over."""
+        s = self.open('Hatchling', steps=['mark=wrangle,Hatchling', 'mark=attack,Hatchling'])
+        young = [r for r in s.list() if (r['x'], r['y']) == (11, 58)]
+        self.assertEqual(len(young), 2)
+        s.then('grow=Hatchling,Big Hatch')
+        critter, = s.ids(1)['critters']
+        self.assertIn('Big Hatch', critter.values())
+        self.assertEqual([c['id'] for c in s.cells((11, 58), filters=['critters'])['critters']], [1])
+        self.assertTrue(s.gone(*(r['id'] for r in young)))
+        self.assertEqual([r for r in s.list() if (r['x'], r['y']) == (11, 58)], [])
+        s.then('mark=wrangle,Big Hatch')
+        order, = [r for r in s.list() if (r['x'], r['y']) == (11, 58)]
+        self.assertGreater(order['id'], max(r['id'] for r in young))
+        bad, body = s.call('get_map', dict(x=11, y=58, w=1, h=1, overlays=['entities']))
+        self.assertEqual([r[0] for r in body['boards'][0]['entities']['rows']], [1])
+        s.restart()
+        self.assertEqual(s.ids(1)['critters'], [critter])
+
+    def test_growing_up_and_reused_numbers(self):
+        """Neither the number of the baby nor that of the adult leads back to the critter once it is something else's."""
+        s = self.open('Hatchling', 'Stone Hatch')
+        s.then('grow=Hatchling,Big Hatch', 'grow=Stone Hatch,Bigger Hatch,reuse')
+        self.assertEqual([c['id'] for c in s.ids(1, 2)['critters']], [1, 2], 'the second adult has the number that the first baby had')
+        s.then('swap=Big Hatch,New Ore', 'swap=Bigger Hatch,Newer Ore')
+        self.assertTrue(s.gone(1, 2))
+        new = {d['type']: d['id'] for d in s.cells((2, 48), filters=['debris'])['debris']}
+        self.assertGreater(min(new['New Ore'], new['Newer Ore']), 2)
+        self.assertNotEqual(new['New Ore'], new['Newer Ore'])
 
     def test_reissued_orders(self):
         """Cancelled and given again, with and without a look between, and for a sweep with the same handle of the game."""

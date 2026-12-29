@@ -30,14 +30,18 @@ public abstract class Ordered:Workable {
         else if(back!=null)Menued.Button(back,"Take <b>back</b>\n the order",()=>asked=false);
     }
 }
-public sealed class DropAllWorkable:Ordered {void OnRefreshUserMenu(object o){Offer("Empty Storage","Cancel Empty","Drop <link=\"X\">everything</link>\n that is stored");}}
+public sealed class DropAllWorkable:Ordered {Chore _chore;protected override void Changed(bool before){_chore=asked?_chore??new Chore():null;}void OnRefreshUserMenu(object o){Offer("Empty Storage","Cancel Empty","Drop <link=\"X\">everything</link>\n that is stored");}}
 public sealed class CargoBay:Ordered {void OnRefreshUserMenu(object o){Offer("Empty Storage","","Drop it");}}
 public sealed class CargoBayCluster:Ordered {void OnRefreshUserMenu(object o){Offer("Empty Storage","","Drop it");}}
-public sealed class Desalinator:Ordered {void OnRefreshUserMenu(object o){Offer("Empty Desalinator",null,"Remove the salt");}}
-public sealed class Toilet:Ordered {void OnRefreshUserMenu(object o){Offer("Clean Toilet",null,"Clean it now");}}
-public sealed class Dumpable:Ordered {void OnRefreshUserMenu(object o){Offer("Empty","Cancel Empty","Pour it out");}}
+public class Emptying {
+    public sealed class Machine {public object earlyEmpty=1,earlyWaitingForEmpty=2,fullWaitingForEmpty=3,earlyclean=4,earlyWaitingForClean=5,fullWaitingForClean=6;}
+    public Machine sm=new Machine();public object now;public bool IsInsideState(object s){return now==s;}
+}
+public sealed class Desalinator:Ordered {public Emptying smi=new Emptying();protected override void Changed(bool before){smi.now=asked?smi.sm.earlyWaitingForEmpty:null;}void OnRefreshUserMenu(object o){Offer("Empty Desalinator",null,"Remove the salt");}}
+public sealed class Toilet:Ordered {public Emptying smi=new Emptying();protected override void Changed(bool before){smi.now=asked?smi.sm.earlyWaitingForClean:null;}void OnRefreshUserMenu(object o){Offer("Clean Toilet",null,"Clean it now");}}
+public sealed class Dumpable:Ordered {Chore chore;protected override void Changed(bool before){chore=asked?chore??new Chore():null;}void OnRefreshUserMenu(object o){Offer("Empty","Cancel Empty","Pour it out");}}
 public sealed class Compostable:Ordered {void OnRefreshUserMenu(object o){Offer("Compost","","Mark for compost");}}
-public sealed class Carvable:Ordered {void OnRefreshUserMenu(object o){Offer("Carve","Cancel Carve","Carve it");}}
+public sealed class Carvable:Ordered {Chore chore;protected override void Changed(bool before){chore=asked?chore??new Chore():null;}string buttonLabel="Carve";void OnRefreshUserMenu(object o){Offer("Carve","Cancel Carve","Carve it");}}
 public sealed class Capturable:Ordered {Chore chore;protected override void Changed(bool before){chore=asked?chore??new Chore():null;}void OnRefreshUserMenu(object o){Offer("Wrangle","Cancel Wrangle","Capture it");}}
 // Mod.cs calls Targeted after every change
 public sealed class FactionAlignment:Ordered {public bool IsPlayerTargeted(){return asked;}protected override void Changed(bool before){BenchRun.Identity.Targeted(this,before);}void OnRefreshUserMenu(object o){Offer("Attack","Cancel Attack","Attack it");}}
@@ -52,16 +56,17 @@ public abstract class SideButton:KMonoBehaviour,ISidescreenButtonControl {
     public virtual void OnSidescreenButtonPressed(){Did.It("press "+text);}
 }
 public sealed class SidescreenViewObjectButton:SideButton {}
-public sealed class SetLocker:SideButton {public override void OnSidescreenButtonPressed(){base.OnSidescreenButtonPressed();text=text=="Rummage"?"Cancel Rummage":"Rummage";}}
-public sealed class CryoTank:SideButton {public override void OnSidescreenButtonPressed(){base.OnSidescreenButtonPressed();there=false;}}
+public sealed class SetLocker:SideButton {public override void OnSidescreenButtonPressed(){base.OnSidescreenButtonPressed();chore=chore==null?new Chore():null;text=chore==null?"Rummage":"Cancel Rummage";}Chore chore;public void Done(){chore.isComplete=true;}}
+public sealed class CryoTank:SideButton {public override void OnSidescreenButtonPressed(){base.OnSidescreenButtonPressed();there=false;chore=new Chore();}Chore chore;public void Done(){chore=null;}}
 public sealed class FailingButton:SideButton {public override void OnSidescreenButtonPressed(){base.OnSidescreenButtonPressed();throw new InvalidOperationException();}}
 public static class ClusterMapMeteorShower {public sealed class Instance:SideButton {}}
-public static class GravitasLocker {public sealed class Instance:SideButton {public bool WorkOrderGiven;public override void OnSidescreenButtonPressed(){base.OnSidescreenButtonPressed();WorkOrderGiven=!WorkOrderGiven;}}}
+public static class GravitasLocker {public sealed class Def {public string SideScreen_OpenButtonText="Open",SideScreen_CloseButtonText="Close";}
+    public sealed class Instance:SideButton {public Def def=new Def();public bool IsOpen,WorkOrderGiven;public override void OnSidescreenButtonPressed(){base.OnSidescreenButtonPressed();WorkOrderGiven=!WorkOrderGiven;}}}
 public static class TemporalTearOpener {public sealed class Instance:SideButton {void FireTemporalTearOpener(Instance smi){Did.It("fire "+ReferenceEquals(smi,this));}}}
 public sealed class GeothermalController:KMonoBehaviour {
-    public enum ProgressState {NOT_STARTED,FETCHING_STEEL,AT_CAPACITY,COMPLETE}
+    public enum ProgressState {NOT_STARTED,FETCHING_STEEL,RECONNECTING_PIPES,NOTIFY_REPAIRED,REPAIRED,AT_CAPACITY,COMPLETE}
     public ProgressState State;
-    public sealed class StatesInstance:SideButton {public GeothermalController master;}
+    public sealed class StatesInstance:SideButton {public GeothermalController master;public bool starts;public override void OnSidescreenButtonPressed(){base.OnSidescreenButtonPressed();if(starts){master.State=ProgressState.FETCHING_STEEL;text="Cancel Start";}}}
 }
 
 // ---- side screens with buttons of their own

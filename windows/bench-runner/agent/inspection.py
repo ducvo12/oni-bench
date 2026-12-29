@@ -61,9 +61,9 @@ COMMON = [
     'Every distinct object has one row, however many of the targets it occupies. `incomplete` true means that some details could not be read.',
     'buildings also has geysers and ruins, utilities has wires, pipes, rails and their bridges. Tables with `building_id` belong to these two: ports, signals (ribbon `channel` 1–4), circuits '
     '(the numbers of the whole circuit), contents (what a pipe or rail carries here), power, details (the game’s own effects, requirements and sensor readings), storage (every stored stack), configuration (the '
-    'values of the settings of `configure` that hold now), pending_configuration (the requested values of those that still wait, in most cases for a duplicant) and recipes (those in the queue). materials and requested_changes belong to an order by `order_id`. An order configure names its building in `building_id`, and requested_changes has what was asked for and what holds until then. All other tables use `id`: '
+    'values of the settings of `configure` that hold now), pending_configuration (the requested values of those that still wait, in most cases for a duplicant) and recipes (those in the queue). materials and requested_changes belong to an order by `order_id`. An order configure names its object in `building_id`, and requested_changes has what was asked for and what holds until then, or for an action done once the setting "action" with its name. All other tables use `id`: '
     'plant_conditions for plants, and egg_chances, diet, products, effects and vitals for critters.',
-    'Stored stacks have no ID. A loose stack keeps its ID as long as the same stack exists, also when it moves, shrinks or takes in another one. The ID of anything that is gone is never used again. '
+    'Stored stacks have no ID. A loose stack keeps its ID as long as the same stack exists, also when it moves, shrinks or takes in another one. The ID of anything that is gone is never used again. A critter that grows up keeps its ID. '
     '`reachable` is null if the game does not tell. duplicants has only the columns of `get_status`. Use `inspect_dupe` for more.']
 FAILED = 'An unknown, destroyed or inaccessible ID is a row in errors with `object_unavailable`. The others are still returned.'
 CELL = '\n\n'.join([

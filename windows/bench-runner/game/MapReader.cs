@@ -43,6 +43,7 @@ namespace BenchRun {
         public object Priority,Reading;                             // Reading: what a wire, pipe or rail carries
         public int[] At;                                            // the revealed cells that it is on
         public Errand Errand;                                       // of the order configure
+        public bool Automatic;                                      // an errand that the game gave by itself, which nobody ordered
         public bool Utility;
         public int? Links;
         public readonly List<Port> Ports=new List<Port>();
@@ -54,9 +55,10 @@ namespace BenchRun {
         public MapReader(Worlds shared){worlds=shared;}
         WorldContainer world;                                       // the one being read. The game's active world is never changed
         readonly bool radiation=DlcManager.IsExpansion1Active() && DlcManager.FeatureRadiationEnabled();
-        static readonly FieldInfo uprootChore=Field(typeof(Uprootable),"chore"),harvestChore=Field(typeof(Harvestable),"chore"),
+        static readonly FieldInfo uprootChore=Field(typeof(Uprootable),"chore"),
             captureChore=Field(typeof(Capturable),"chore"),disinfectChore=Field(typeof(Disinfectable),"chore"),
             pipeChore=Field(typeof(EmptyConduitWorkable),"chore"),railChore=Field(typeof(EmptySolidConduitWorkable),"chore");
+        internal static readonly FieldInfo harvestChore=Field(typeof(Harvestable),"chore");
         internal static FieldInfo Field(Type type,string name){
             var f=type.GetField(name,BindingFlags.Instance|BindingFlags.NonPublic);
             if(f==null)throw new MissingFieldException(type.Name,name);
@@ -129,7 +131,7 @@ namespace BenchRun {
         readonly List<object> objects=new List<object>();
         List<Found> found;                                          // only during Look
         Func<int[],bool> near;
-        public readonly List<string> Faults=new List<string>();     // of the last Look: controls that could not be read, so an order may be missing
+        public readonly List<string> Faults=new List<string>();     // of the last reading: controls that could not be read, so an order may be missing
         // The revealed cells of the view, or during Look of the whole world. index is the place in the view, or the cell itself.
         bool See(int cell,out int index){
             index=cell;
@@ -170,7 +172,7 @@ namespace BenchRun {
                 if(middle==null)return "{\"unrevealed\":true}";
                 left+=middle[0];bottom+=middle[1];
             }
-            visible.Clear();objects.Clear();elements.Clear();
+            visible.Clear();objects.Clear();elements.Clear();Faults.Clear();
             var cells=new object[w*h];
             for(int i=0;i<cells.Length;i++){
                 int x=left+i%w,y=bottom+h-1-i/w;
@@ -187,7 +189,7 @@ namespace BenchRun {
                     germ=Germ(Grid.DiseaseIdx[c],Grid.DiseaseCount[c])};
             }
             if(visible.Count!=0)Scan(new Things());
-            return JsonConvert.SerializeObject(new{middle,cells,elements,objects});
+            return JsonConvert.SerializeObject(new{middle,cells,elements,objects,faults=Faults});
         }
 
         // ---- buildings
@@ -396,11 +398,16 @@ namespace BenchRun {
             var chore=(Chore)field.GetValue(owner);
             return chore==null?null:key+chore.id;
         }
-        // The orders that the boards of the map have no symbol for, so only what looks for objects gets them. The rest of an answer is like that of the others.
-        void Others(GameObject go,string key,string type,int[] rect,int[] at){
-            if(found==null)return;
-            object priority=Priority(go);
-            Action<string,string> order=(action,token)=>{if(token!=null)Note(go,"order",token,type,rect,at,priority).Action=action;};
+        // The orders that any finished object can have, whatever it is.
+        void Others(GameObject go,string key,string type,int[] rect,int[] at,bool utility=false,string net=null){
+            object own=Priority(go);
+            Func<string,string,object,Found> add=(action,token,priority)=>{
+                objects.Add(new{kind="order",key=token,action,type,rect,at,priority,utility,net,symbol=(string)null});
+                var f=Note(go,"order",token,type,rect,at,priority);
+                f.Action=action;
+                return f;
+            };
+            Action<string,string> order=(action,token)=>{if(token!=null)add(action,token,own);};
             var wild=go.GetComponent<Capturable>();
             var enemy=go.GetComponent<FactionAlignment>();
             var dirty=go.GetComponent<Disinfectable>();
@@ -411,10 +418,7 @@ namespace BenchRun {
             if(dirty)order("disinfect",Chosen(key+":i",disinfectChore,dirty));
             if(pipe)order("empty_pipe",Chosen(key+":e",pipeChore,pipe));
             if(rail)order("empty_pipe",Chosen(key+":e",railChore,rail));
-            foreach(var e in Controls.Pending(go,Faults)){
-                var f=Note(go,"order",e.Key,type,rect,at,e.Unaided?null:priority);
-                f.Action="configure";f.Errand=e;
-            }
+            foreach(var e in Controls.Pending(go,Faults))add("configure",e.Key,e.Unaided?null:own).Errand=e;
         }
         static IEnumerable<T> All<T>() where T:Component {
             return UnityEngine.Object.FindObjectsByType<T>(FindObjectsSortMode.None);
@@ -525,10 +529,12 @@ namespace BenchRun {
             string type=k?k.PrefabID().Name:"",symbol=null;
             var shown=go.GetComponent<KSelectable>();
             if(shown)type=Clean(shown.GetName());
-            Action<string,string> order=(action,token)=>{
-                if(token==null)return;
+            Func<string,string,Found> order=(action,token)=>{
+                if(token==null)return null;
                 objects.Add(new{kind="order",key=token,action,type,rect,at,priority,utility,net,symbol});
-                Note(go,"order",token,type,rect,at,priority).Action=action;
+                var f=Note(go,"order",token,type,rect,at,priority);
+                f.Action=action;
+                return f;
             };
 
             if(built){
@@ -565,7 +571,8 @@ namespace BenchRun {
                 Note(go,"plant",key,type,rect,at,priority);
                 var h=go.GetComponent<Harvestable>();
                 if(uproot && uproot.IsMarkedForUproot)order("uproot",Chosen(key+":u:",uprootChore,uproot));
-                if(h && h.HasChore())order("harvest",Chosen(key+":h:",harvestChore,h));
+                var harvest=h && h.HasChore()?order("harvest",Chosen(key+":h:",harvestChore,h)):null;
+                if(harvest!=null)harvest.Automatic=Identity.Automatic(h);
             }else if(dig || mop){
                 type=Clean(Grid.Element[cell].name);
                 order(dig?"dig":"mop",key);
@@ -591,7 +598,7 @@ namespace BenchRun {
                 objects.Add(new{kind="building",key,type,symbol="Z",rect,at,priority,utility,net,germ,element=(string)null,
                     backwall=false,layer=(int)ObjectLayer.Building,solid=false,battery=(object)null});
             }
-            Others(go,key,type,rect,at);
+            Others(go,key,type,rect,at,utility,net);
         }
         static object Stored(GameObject go){
             var battery=go.GetComponent<Battery>();

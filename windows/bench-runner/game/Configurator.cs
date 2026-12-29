@@ -160,7 +160,8 @@ namespace BenchRun {
 
     internal sealed class Configurator {
         readonly Worlds worlds;
-        public Configurator(Worlds shared){worlds=shared;}
+        readonly MapReader maps;
+        public Configurator(Worlds shared,MapReader reader){worlds=shared;maps=reader;}
 
         public string Read(string[] q){
             try{return Text(q[1]=="configure"?Configure(q[2],q[3]):Discover(q[2],q[3]=="1"));}
@@ -168,12 +169,13 @@ namespace BenchRun {
         }
         static string Text(object body){return JsonConvert.SerializeObject(body);}
 
-        // The object that has this key if the player can see and select it now. Gone, hidden and never there are the same answer.
+        // The object that has this key if the player can see and select it now. Gone, hidden and never there are the same answer, for an order as for an object.
         GameObject Find(string key){
             string own=key.Split(':')[0];
             var part=UnityEngine.Object.FindObjectsByType<KPrefabID>(FindObjectsSortMode.None).FirstOrDefault(k=>MapReader.Key(k.gameObject)==own);
             if(!part || !MapReader.Shown(part.gameObject,worlds.All().Values))throw new Refusal("object_unavailable");
-            if(own!=key || part.GetComponent<MinionIdentity>())throw new Refusal("not_configurable");     // an order, or a duplicant
+            if(own!=key)throw new Refusal(maps.Look(worlds.All().Values,go=>MapReader.Key(go)==own,null).Any(f=>f.Key==key)?"not_configurable":"object_unavailable");
+            if(part.GetComponent<MinionIdentity>())throw new Refusal("not_configurable");
             return part.gameObject;
         }
         static string TypeOf(GameObject go){
