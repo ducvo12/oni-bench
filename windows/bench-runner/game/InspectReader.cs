@@ -336,23 +336,26 @@ namespace BenchRun {
             var bolts=go.GetComponent<HighEnergyParticleStorage>();
             if(bolts && bolts.Particles>0)Put("storage",new Row("building_id",id,"type","Radbolts","count",Mathf.FloorToInt(bolts.Particles)));
         }
-        // The present values of the settings of get_configure, in the terms of configure.
+        // What holds now for the settings of get_configure, in the terms of configure, and in a second table what was asked for and still waits.
         void Settings(GameObject go,string id){
             var c=new Controls(go,new JObject());
             var row=new Row();
-            var pending=new List<string>();
+            var pending=new Row();
             foreach(var s in c.All)
                 try{
                     if(s.Name=="recipes"){Recipes(go.GetComponent<ComplexFabricator>(),s,id);continue;}
-                    row[s.Name]=(s.Now??s.Get)();
+                    var value=(s.Now??s.Get)();
+                    if(s.Waits!=null && s.Waits()){pending[s.Name]=value;value=s.Current();}
+                    row[s.Name]=value;
                     if(s.Unit!=null && !s.Name.EndsWith("_"+s.Unit) && !s.Name.EndsWith("_percent"))row[s.Name+"_unit"]=s.Unit;
-                    if(s.Waits!=null && s.Now==null && s.Waits())pending.Add(s.Name);
-                }catch(Exception e){row.Remove(s.Name);c.Fault(s.Name,e);}
+                }catch(Exception e){row.Remove(s.Name);pending.Remove(s.Name);c.Fault(s.Name,e);}
             faults.AddRange(c.Faults);
             if(row.Count==0)return;
             row["building_id"]=id;
-            if(pending.Count>0)row["pending"]=pending;
             Put("configuration",row);
+            if(pending.Count==0)return;
+            pending["building_id"]=id;
+            Put("pending_configuration",pending);
         }
         void Recipes(ComplexFabricator fab,Setting recipes,string id){
             var now=fab.CurrentWorkingOrder;

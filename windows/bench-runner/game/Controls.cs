@@ -7,13 +7,13 @@ using UnityEngine;
 
 // The settings of one object: what its side screens and its menu buttons let the player set now. Every entry has the condition, the bounds and the
 // options of the native control, and uses the same setter. contract.ps1 checks those in the installed game, and also that every side screen of the
-// game is either here or in its list of screens that only show something or start an action.
+// game is here, in Actions.cs, which has the buttons that do something once, or in the lists of the others.
 //
 // The setter of accepted follows configure in oni-ai-colony-agent (mod/Source/Api/ApiPlayTools.cs at 783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0):
 // the given set replaces the accepted one through UpdateFilters. Copyright (c) 2026 ONI AI Colony Agent contributors, MIT License. The full notice is
 // in THIRD_PARTY_NOTICES.md beside this file.
 namespace BenchRun {
-    internal sealed class Controls {
+    internal sealed partial class Controls {
         public readonly List<Setting> All=new List<Setting>();
         public readonly List<string> Faults=new List<string>();     // for the operator: groups that could not be read
         public readonly List<Action<Dictionary<string,object>>> Checks=new List<Action<Dictionary<string,object>>>();       // of all given values together
@@ -34,7 +34,9 @@ namespace BenchRun {
                 }
             }
         }
-        public void Fault(string where,Exception e){Faults.Add(where+": "+e.GetType().Name);}
+        public void Fault(string where,Exception e){Faults.Add(where+": "+Cause(e));}
+        // Press wraps what a button throws.
+        public static string Cause(Exception e){return (e is TargetInvocationException?e.InnerException??e:e).GetType().Name;}
 
         // ---- tools
         T Part<T>() where T:class {
@@ -110,6 +112,8 @@ namespace BenchRun {
                 return o;
             })).OrderBy(o=>o.Name,StringComparer.OrdinalIgnoreCase).ToList();
         }
+        // The name under which one of them can be chosen.
+        static string NameOf<T>(IEnumerable<Option> all,Func<T,bool> right){return all.Where(o=>right((T)o.Value)).Select(o=>o.Name).FirstOrDefault();}
         static List<Option> Tags(IEnumerable<Tag> all){return Named(all.Distinct(),Called,t=>t.Name);}
         static string[] Told(IEnumerable<Tag> chosen){return chosen.Select(t=>Called(t)).OrderBy(n=>n,StringComparer.OrdinalIgnoreCase).ToArray();}
         static object Told(Tag chosen){return chosen.IsValid && chosen!=GameTags.Void?Called(chosen):null;}
@@ -162,7 +166,7 @@ namespace BenchRun {
                 },"The list replaces everything that was accepted.");
             if(tile!=null)
                 Pick("stored_item",()=>Tags(Discovered(go.GetComponent<Storage>().storageFilters)),()=>Told(tile.TargetTag),o=>tile.SetTargetItem(o==null?StorageTile.INVALID_TAG:(Tag)o.Value),true,
-                    "The one item to store. null for none. A duplicant changes it.").Waits=()=>tile.IsPendingChange;
+                    "The one item to store. null for none. A duplicant changes it.").Later(()=>tile.IsPendingChange,()=>Told((Tag)Press<StorageTile.Instance>(tile,"GetTreeFilterableCurrentTag")));
             var limit=Either<IUserControlledCapacity>();
             if(limit!=null && limit.ControlEnabled()){
                 string unit=Clean((string)limit.CapacityUnits);
@@ -283,13 +287,15 @@ namespace BenchRun {
                 o.More=new Dictionary<string,object>{{"in_range",LogicBroadcastReceiver.CheckRange(go,b.gameObject)}};
                 return o;
             }).ToList(),()=>Told(receiver.GetChannel()),o=>receiver.SetChannel((LogicBroadcaster)o.Value),false,"The broadcaster to listen to.");
-            // Not its options to pause the game and to move the camera. The runner owns the clock and the view.
             var alarm=Part<LogicAlarm>();
             if(alarm){
                 Words("notification_name",64,()=>alarm.notificationName,v=>{alarm.notificationName=v;alarm.UpdateNotification(true);});
                 Words("notification_text",256,()=>alarm.notificationTooltip,v=>{alarm.notificationTooltip=v;alarm.UpdateNotification(true);});
                 Lever("notification_type",new[]{"bad","neutral","threatening"},new[]{NotificationType.Bad,NotificationType.Neutral,NotificationType.DuplicantThreatening},
                     ()=>alarm.notificationType,v=>{alarm.notificationType=v;alarm.UpdateNotification(true);});
+                // NotifierWatch.cs sees when it triggers and keeps the game's own camera out of it.
+                Flag("pause",()=>alarm.pauseOnNotify,v=>{alarm.pauseOnNotify=v;alarm.UpdateNotification(true);},"Stop the game when it triggers. `wait` cannot go on after such a stop: the run ends.");
+                Flag("zoom",()=>alarm.zoomOnNotify,v=>{alarm.zoomOnNotify=v;alarm.UpdateNotification(true);},"Move the map view to this building when it triggers. `wait` does not do that yet.");
             }
         }
         void Switches(){
@@ -298,11 +304,11 @@ namespace BenchRun {
             var wired=Part<OperationalControlledSwitch>();
             if(hand!=null){
                 var s=Flag("switched_on",()=>hand.ToggledOn()!=hand.ToggleRequested,v=>hand.ToggleRequested=hand.ToggledOn()!=v,"It switches as soon as time runs. No duplicant is needed.");
-                s.Waits=()=>hand.ToggleRequested;
+                s.Later(()=>hand.ToggleRequested,()=>hand.ToggledOn());
                 if(wired && wired.IsLogicWired())s.Blocked="Automation controls this switch.";
             }else if(any && any.manuallyControlled){
                 Func<bool> queued=()=>((Toggleable)Peek<Switch>(any,"openSwitch")).IsToggleQueued((int)Peek<Switch>(any,"openToggleIndex"));
-                Flag("switched_on",()=>any.IsSwitchedOn!=queued(),v=>{if(v!=(any.IsSwitchedOn!=queued()))Press<Switch>(any,"OnMinionToggle");},"A duplicant switches it.").Waits=queued;
+                Flag("switched_on",()=>any.IsSwitchedOn!=queued(),v=>{if(v!=(any.IsSwitchedOn!=queued()))Press<Switch>(any,"OnMinionToggle");},"A duplicant switches it.").Later(queued,()=>any.IsSwitchedOn);
             }
         }
 
@@ -331,7 +337,7 @@ namespace BenchRun {
         void Flows(){
             var valve=Part<Valve>();
             if(valve)Number("flow_rate","g/s",0,D(valve.MaxFlow)*1000,true,()=>D(valve.QueuedMaxFlow>=0?valve.QueuedMaxFlow:valve.DesiredFlow)*1000,v=>valve.ChangeFlow((float)(v/1000)),"A duplicant turns the valve.")
-                .Waits=()=>valve.QueuedMaxFlow>=0;
+                .Later(()=>valve.QueuedMaxFlow>=0,()=>Setting.Tidy(Math.Round(D(valve.GetComponent<ValveBase>().CurrentFlow)*1000,3)));
             var limit=Part<LimitValve>();
             if(limit)Number("limit",limit.displayUnitsInsteadOfMass?"units":"kg",0,D(limit.maxLimitKg),limit.displayUnitsInsteadOfMass,()=>D(limit.Limit),v=>limit.Limit=(float)v,"The valve closes after this amount.");
         }
@@ -355,7 +361,7 @@ namespace BenchRun {
             if(!door.allowAutoControl){names.RemoveAt(1);states.RemoveAt(1);}
             // Asking for the state that is already asked for would take the request back.
             Lever("door_state",names.ToArray(),states.ToArray(),()=>door.RequestedState,v=>{if(door.RequestedState!=v)door.QueueStateChange(v);},"A duplicant changes the door.")
-                .Waits=()=>door.RequestedState!=door.CurrentState;
+                .Later(()=>door.RequestedState!=door.CurrentState,()=>{int i=states.IndexOf(door.CurrentState);return i<0?null:names[i];});
         }
         void Access(){
             var access=Part<AccessControl>();
@@ -424,7 +430,7 @@ namespace BenchRun {
             if(locker){
                 Func<bool> waiting=()=>locker.smi.sm.isWaitingForSuit.Get(locker.smi);
                 var s=Flag("request_suit",waiting,v=>{if(v)locker.ConfigRequestSuit();else locker.ConfigNoSuit();},"true asks duplicants for a suit. false keeps the dock empty.");
-                s.Waits=waiting;
+                s.Later(waiting,()=>false);
                 if(locker.GetStoredOutfit())s.Blocked="A suit is stored here.";
             }
             var marker=Part<SuitMarker>();
@@ -457,7 +463,10 @@ namespace BenchRun {
                     if(r.producedHEP>0)o.More["radbolts_made"]=r.producedHEP;
                 }),new Setting{Kind="integer",Min=0,Max=ComplexFabricator.MAX_QUEUE_SIZE,Word="forever"},
                     (o,v)=>fab.SetRecipeQueueCount((ComplexRecipe)o.Value,v is string?ComplexFabricator.QUEUE_INFINITE:(int)(double)v),
-                    "Orders in the queue, by recipe. 0 removes a recipe. Those that are not given stay as they are.");
+                    "Orders in the queue, by recipe. 0 removes a recipe. Those that are not given stay as they are.").Now=()=>All.First(s=>s.Name=="recipes").Options().ToDictionary(o=>o.Name,o=>{
+                        int n=fab.GetRecipeQueueCount((ComplexRecipe)o.Value);
+                        return n==ComplexFabricator.QUEUE_INFINITE?(object)"forever":n;
+                    });
             }
             bool spaced=Game.IsDlcActiveForCurrentSave("EXPANSION1_ID");
             var mill=go.GetSMI<SpiceGrinder.StatesInstance>();
@@ -511,7 +520,7 @@ namespace BenchRun {
                 pot.CreateOrder(((Sort)o.Value).Tag,((Sort)o.Value).Kind);
                 if(pot.GetActiveRequest==null)throw new InvalidOperationException("no order");
             },true,"What duplicants should bring. null cancels the request.");
-            item.Waits=()=>pot.GetActiveRequest!=null;
+            item.Later(()=>pot.GetActiveRequest!=null,()=>null);
             if(pot.Occupant)item.Blocked="It is occupied.";
             if(plot)Checks.Add(given=>{
                 // The preview of the panel tells whether a plant has room here.
@@ -561,7 +570,7 @@ namespace BenchRun {
                 }).ToList(),()=>Told(tuner.GetFutureGeyser()),o=>{
                     var g=o==null?null:(Geyser)o.Value;
                     if(tuner.GetFutureGeyser()!=g)tuner.AssignFutureGeyser(g);
-                },true,"An analyzed geyser with fewer than 5 tuners. null for none. A duplicant switches it.").Waits=()=>tuner.GetFutureGeyser()!=tuner.GetAssignedGeyser();
+                },true,"An analyzed geyser with fewer than 5 tuners. null for none. A duplicant switches it.").Later(()=>tuner.GetFutureGeyser()!=tuner.GetAssignedGeyser(),()=>Told(tuner.GetAssignedGeyser()));
             }
             var terminal=Part<RemoteWorkTerminal>();
             if(terminal)Pick("dock",()=>Components.RemoteWorkerDocks.GetItems(World.id).Where(d=>d).Select(d=>Thing(d)).ToList(),()=>Told(terminal.FutureDock),
@@ -688,7 +697,7 @@ namespace BenchRun {
             },"Duplicant IDs. The list replaces the crew.");
             const PassengerRocketModule.RequestCrewState aboard=PassengerRocketModule.RequestCrewState.Request;
             var call=Flag("summon_crew",()=>cabin.PassengersRequested==aboard,v=>cabin.RequestCrewBoard(v?aboard:PassengerRocketModule.RequestCrewState.Release),"true calls the crew on board. false lets everybody pass.");
-            call.Waits=()=>{var in_=cabin.GetCrewBoardedFraction();return cabin.PassengersRequested==aboard && in_.first<in_.second;};
+            call.Later(()=>{var in_=cabin.GetCrewBoardedFraction();return cabin.PassengersRequested==aboard && in_.first<in_.second;},()=>false);
             if(cabin.GetCrewCount()==0)call.Blocked="The rocket has no crew.";
         }
         void Restrictions(){
@@ -706,11 +715,11 @@ namespace BenchRun {
             var power=Part<BuildingEnabledButton>();
             if(power){
                 Func<bool> queued=()=>go.GetComponent<Toggleable>().IsToggleQueued((int)Peek<BuildingEnabledButton>(power,"ToggleIdx"));
-                Flag("enabled",()=>power.IsEnabled!=queued(),v=>{if(v!=(power.IsEnabled!=queued()))Press<BuildingEnabledButton>(power,"OnMenuToggle");},"A duplicant switches the building.").Waits=queued;
+                Flag("enabled",()=>power.IsEnabled!=queued(),v=>{if(v!=(power.IsEnabled!=queued()))Press<BuildingEnabledButton>(power,"OnMenuToggle");},"A duplicant switches the building.").Later(queued,()=>power.IsEnabled);
             }
             var link=Part<ConnectionManager>();
             if(link && link.showButton)Flag("connected",()=>link.IsConnected!=link.WaitingForToggle,v=>{if(v!=(link.IsConnected!=link.WaitingForToggle))Press<ConnectionManager>(link,"OnMenuToggle");},
-                "A duplicant switches it.").Waits=()=>link.WaitingForToggle;
+                "A duplicant switches it.").Later(()=>link.WaitingForToggle,()=>link.IsConnected);
             var clean=Part<AutoDisinfectable>();
             if(clean)Flag("auto_disinfect",()=>(bool)Peek<AutoDisinfectable>(clean,"enableAutoDisinfect"),v=>{
                 if(v)Press<AutoDisinfectable>(clean,"EnableAutoDisinfect");else Press<AutoDisinfectable>(clean,"DisableAutoDisinfect");
@@ -737,14 +746,22 @@ namespace BenchRun {
         // ---- looks
         void Looks(){
             var art=Part<Artable>();
-            if(art && art.allowUserSelection && art.CurrentStage!="Default"){
+            // A chosen work clears the present one at once. The panel then has nothing to choose until a duplicant has made it.
+            string chosen=art?(string)Peek<Artable>(art,"userChosenTargetStage"):null;
+            if(art && art.allowUserSelection && (art.CurrentStage!="Default" || !String.IsNullOrEmpty(chosen))){
                 Func<List<Database.ArtableStage>> stages=()=>Db.GetArtableStages().GetPrefabStages(go.PrefabID());
-                var now=stages().FirstOrDefault(s=>s.id==art.CurrentStage);
-                var work=Pick("artwork",()=>Named(stages().Where(s=>s.id!="Default" && (now==null || s.statusItem.StatusType==now.statusItem.StatusType) && s.IsUnlocked()),s=>Clean(s.Name),s=>s.id),null,o=>{
+                var now=stages().FirstOrDefault(s=>s.id==(art.CurrentStage=="Default"?chosen:art.CurrentStage));
+                Func<string> asked=()=>(string)Peek<Artable>(art,"userChosenTargetStage");
+                Func<bool> open=()=>art.CurrentStage=="Default" && !String.IsNullOrEmpty(asked());
+                Func<List<Option>> works=()=>Named(stages().Where(s=>s.id!="Default" && (now==null || s.statusItem.StatusType==now.statusItem.StatusType) && s.IsUnlocked()),s=>Clean(s.Name),s=>s.id);
+                var work=Pick("artwork",works,()=>{
+                    string id=open()?asked():art.CurrentStage;
+                    return NameOf<Database.ArtableStage>(works(),s=>s.id==id)??stages().Where(s=>s.id==id && id!="Default").Select(s=>Clean(s.Name)).FirstOrDefault();
+                },o=>{
                     if(o==null)art.SetDefault();else art.SetUserChosenTargetState(((Database.ArtableStage)o.Value).id);
-                },true,"Another work of the same quality. A duplicant makes it. null clears it for a new work.");
-                work.Waits=()=>true;
-                work.Now=()=>now==null?null:Clean(now.Name);
+                },true,"Another work of the same quality. The present one is gone at once, and a duplicant makes the new one. null clears it for a new work.");
+                work.Later(open,()=>null);
+                if(open())work.Blocked="A duplicant still has to make the chosen work.";
             }
             var monument=Part<MonumentPart>();
             if(monument){
@@ -756,7 +773,8 @@ namespace BenchRun {
             var built=Part<Building>();
             if(facade && built && built.Def.AvailableFacades!=null && built.Def.AvailableFacades.Count>0){
                 Func<string,string> title=id=>Clean(Db.GetBuildingFacades().Get(id).Name);
-                Pick("skin",()=>Named(built.Def.AvailableFacades.Where(id=>{var p=Db.Get().Permits.TryGet(id);return p!=null && p.IsUnlocked();}),title,id=>id),()=>facade.IsOriginal?null:title(facade.CurrentFacade),o=>{
+                Func<List<Option>> skins=()=>Named(built.Def.AvailableFacades.Where(id=>{var p=Db.Get().Permits.TryGet(id);return p!=null && p.IsUnlocked();}),title,id=>id);
+                Pick("skin",skins,()=>facade.IsOriginal?null:NameOf<string>(skins(),id=>id==facade.CurrentFacade)??title(facade.CurrentFacade),o=>{
                     if(o==null)facade.ApplyDefaultFacade(true);else facade.ApplyBuildingFacade(Db.GetBuildingFacades().Get((string)o.Value),true);
                 },true,"null for the normal look.");
             }

@@ -8,11 +8,12 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
 
-// get_configure and configure: one object by its key, its settings as Controls.cs lists them, and the rules for a request. Every call looks the object
-// up again and reads its controls again, so nothing from an earlier answer permits a change. All values are checked before the first one is set.
+// get_configure and configure: one object by its key, its settings as Controls.cs lists them, its actions as Actions.cs lists them, and the rules for a
+// request. Every call looks the object up again and reads its controls again, so nothing from an earlier answer permits a change. All values are
+// checked before the first one is set.
 //
 //   <session>|get_configure|<key>|<0 or 1, with the long lists of options>
-//   <session>|configure|<key>|<the settings and the keys of the IDs in them, as JSON in base64url>
+//   <session>|configure|<key>|<JSON in base64url: {settings, ids} with the keys of the IDs in the settings, or {action}, or {copy_from} with a key>
 //
 // An object in an answer is Mark and its key. The agent side turns that into a short ID, as it does for the other tools.
 namespace BenchRun {
@@ -59,7 +60,9 @@ namespace BenchRun {
         public Func<object> Now;                                    // the same for InspectReader.cs, where Get cannot tell: all entries of a map, a work of art
         public Action<object> Set;
         public Func<object,object> Tells;                           // a location as it is written in an answer
-        public Func<bool> Waits;                                    // after Set: does a duplicant still have to do it?
+        public Func<bool> Waits;                                    // does a duplicant still have to do it? Get is what was asked for
+        public Func<object> Current;                                // while it waits: what holds until then
+        public void Later(Func<bool> waits,Func<object> current){Waits=waits;Current=current;}
         List<Option> options;
         List<Option> Choices{get{return options??(options=Options());}}
 
@@ -180,13 +183,15 @@ namespace BenchRun {
         object Discover(string key,bool all){
             var go=Find(key);
             var c=new Controls(go,new JObject());
-            if(c.All.Count==0 && c.Faults.Count==0)throw new Refusal("not_configurable");
+            var actions=c.Acts.ToDictionary(a=>a.Name,a=>a.Describe());
+            if(c.All.Count==0 && actions.Count==0 && c.Faults.Count==0)throw new Refusal("not_configurable");
             var body=new Dictionary<string,object>{{"type",TypeOf(go)}};
             var settings=new Dictionary<string,object>();
             foreach(var s in c.All)
                 try{settings.Add(s.Name,s.Describe(all));}
                 catch(Exception e){c.Fault(s.Name,e);}
             body["settings"]=settings;
+            if(actions.Count>0)body["actions"]=actions;
             if(c.Faults.Count>0)body["faults"]=c.Faults;
             return body;
         }
@@ -195,6 +200,9 @@ namespace BenchRun {
             JObject request;
             using(var text=new JsonTextReader(new StringReader(Encoding.UTF8.GetString(Convert.FromBase64String(coded.Replace('-','+').Replace('_','/')+new string('=',(4-coded.Length%4)%4)))))
                 {DateParseHandling=DateParseHandling.None})request=JObject.Load(text);
+            if(new[]{"settings","action","copy_from"}.Count(k=>request[k]!=null)!=1)throw new Refusal("invalid_request");
+            if(request["action"]!=null)return Act(Find(key),(string)request["action"]);
+            if(request["copy_from"]!=null)return Copy(Find(key),key,(string)request["copy_from"]);
             var wanted=(JObject)request["settings"];
             var ids=((JObject)request["ids"]).Properties().ToDictionary(p=>p.Name,p=>(string)p.Value);
             var c=new Controls(Find(key),wanted);
@@ -208,7 +216,7 @@ namespace BenchRun {
                 if(s.Blocked!=null)throw new Refusal("setting_unavailable",s.Name,s.Blocked);
                 try{values.Add(s,s.Parse(p.Value,ids));}
                 catch(Refusal){throw;}
-                catch(Exception e){throw new Refusal("setting_unavailable",s.Name,"This control could not be read.").With("faults",new List<string>{s.Name+": "+e.GetType().Name});}
+                catch(Exception e){throw new Refusal("setting_unavailable",s.Name,"This control could not be read.").With("faults",new List<string>{s.Name+": "+Controls.Cause(e)});}
             }
             var named=values.ToDictionary(v=>v.Key.Name,v=>v.Value);
             foreach(var check in c.Checks)check(named);
@@ -221,9 +229,79 @@ namespace BenchRun {
                     else applied[s.Name]=s.Get==null?s.Tell(values[s]):s.Get();
                 }catch(Exception e){
                     throw new Refusal("not_fully_applied",s.Name,"The game did not accept this setting. Settings under applied and pending were changed.")
-                        .With("applied",applied).With("pending",pending).With("faults",new List<string>{s.Name+": "+e.GetType().Name});
+                        .With("applied",applied).With("pending",pending).With("faults",new List<string>{s.Name+": "+Controls.Cause(e)});
                 }
             return new{applied,pending};
+        }
+        object Act(GameObject go,string name){
+            var c=new Controls(go,new JObject());
+            var act=c.Acts.FirstOrDefault(a=>a.Name==name);
+            if(act==null){
+                if(c.Faults.Count>0)throw new Refusal("action_unavailable",null,"Some controls of this object could not be read.").With("action",Limit(name)).With("faults",c.Faults);
+                if(c.All.Count==0 && c.Acts.Count==0)throw new Refusal("not_configurable");
+                throw new Refusal("invalid_action").With("action",Limit(name)).With("available",c.Acts.Select(a=>a.Name).ToArray());
+            }
+            if(act.Blocked!=null)throw new Refusal("action_unavailable",null,act.Blocked).With("action",act.Name);
+            var done=new Dictionary<string,object>{{"action",act.Name}};var none=new Dictionary<string,object>();
+            bool waits;
+            try{act.Do();}
+            catch(Exception e){
+                throw new Refusal("not_fully_applied",null,"The game failed during this action. It is unknown how much of it happened.").With("action",act.Name)
+                    .With("applied",none).With("pending",none).With("faults",new List<string>{act.Name+": "+Controls.Cause(e)});
+            }
+            // It has happened. If the errand cannot be read any more, for example because the object is gone, nothing waits here.
+            try{waits=act.Waits!=null && act.Waits();}
+            catch(Exception e){return new{applied=done,pending=none,faults=new List<string>{act.Name+": "+Controls.Cause(e)}};}
+            return new{applied=waits?none:done,pending=waits?done:none};
+        }
+
+        // What the player's tool for copying does with one source and one target. The game decides what is copied.
+        object Copy(GameObject go,string key,string from){
+            GameObject source;
+            try{source=Find(from);}
+            catch(Refusal no){throw new Refusal((string)no.Body["error"]=="object_unavailable"?"object_unavailable":"copy_unavailable").With("copy_from",Option.Mark+from);}
+            Func<string,Refusal> not=why=>new Refusal("copy_unavailable",null,why).With("copy_from",Option.Mark+from);
+            if(source==go)throw not("Source and target are the same object.");
+            var mine=go.GetComponent<KPrefabID>();var copying=source.GetComponent<CopyBuildingSettings>();
+            if(!copying || !go.GetComponent<CopyBuildingSettings>())throw not("The game cannot copy settings between these objects.");
+            var before=Values(go,new List<string>());
+            if(CopyBuildingSettings.ResolveTarget(CopyBuildingSettings.ResolveLayer(source),Grid.PosToCell(go))!=mine)throw not("The game cannot copy settings between these objects.");
+            var applied=new Dictionary<string,object>();var pending=new Dictionary<string,object>();var faults=new List<string>();
+            Exception failed=null;bool copied=false;
+            try{copied=CopyBuildingSettings.ApplyCopy(mine,source,source.GetComponent<KPrefabID>(),copying);}
+            catch(Exception e){failed=e;}
+            if(failed==null && !copied)throw not("The game cannot copy settings between these objects.");
+            foreach(var now in Values(go,faults)){
+                KeyValuePair<object,bool> was;
+                object value=now.Value.Key;
+                if(before.TryGetValue(now.Key,out was)){
+                    if(was.Value==now.Value.Value && Text(was.Key)==Text(value))continue;
+                    value=Changed(was.Key,value);
+                }
+                (now.Value.Value?pending:applied)[now.Key]=value;
+            }
+            if(failed!=null)throw new Refusal("not_fully_applied",null,"The game failed while copying. Settings under applied and pending were changed, others may have been.").With("copy_from",Option.Mark+from)
+                .With("applied",applied).With("pending",pending).With("faults",new List<string>{"copy: "+Controls.Cause(failed)}.Concat(faults).ToList());
+            applied["copy_from"]=Option.Mark+from;
+            return faults.Count==0?(object)new{applied,pending}:new{applied,pending,faults};
+        }
+        // Every setting as it was asked for, and whether it still waits.
+        static Dictionary<string,KeyValuePair<object,bool>> Values(GameObject go,List<string> faults){
+            var c=new Controls(go,new JObject());
+            var all=new Dictionary<string,KeyValuePair<object,bool>>();
+            foreach(var s in c.All)
+                try{all.Add(s.Name,new KeyValuePair<object,bool>((s.Get??s.Now)(),s.Waits!=null && s.Waits()));}
+                catch(Exception e){c.Fault(s.Name,e);}
+            faults.AddRange(c.Faults);
+            return all;
+        }
+        // Of a map only the entries that differ. An exception that is gone is "default" again.
+        static object Changed(object was,object now){
+            var old=was as Dictionary<string,object>;var all=now as Dictionary<string,object>;
+            if(old==null || all==null)return now;
+            var some=all.Where(e=>!old.ContainsKey(e.Key) || Text(old[e.Key])!=Text(e.Value)).ToDictionary(e=>e.Key,e=>e.Value);
+            foreach(string gone in old.Keys.Where(k=>!all.ContainsKey(k)))some[gone]="default";
+            return some;
         }
         static string Limit(string s){return s.Length>60?s.Substring(0,60):s;}
     }

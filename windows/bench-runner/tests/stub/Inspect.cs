@@ -168,7 +168,7 @@ public interface IShearable {Tuple<Tag,float> GetItemDroppedOnShear();}
 public sealed class Wool:IShearable {public Tuple<Tag,float> GetItemDroppedOnShear(){return new Tuple<Tag,float>{first="Cuprite",second=2};}}
 public static class MilkProductionMonitor {public sealed class Def {public float Capacity=50;}public sealed class Instance {public Def def=new Def();public SimHashes GetMilkElement(){return SimHashes.Milk;}}}
 public static class MoltDropperMonitor {public sealed class Def {public string onGrowDropID="Cuprite";public float massToDrop=5;}public sealed class Instance {public Def def=new Def();}}
-public sealed class Butcherable:KMonoBehaviour {public Dictionary<string,float> drops=new Dictionary<string,float>{{"Meat",2}};}
+public sealed class Butcherable:Ordered {void OnRefreshUserMenu(object o){Offer("Meatify","","Butcher this critter");}public Dictionary<string,float> drops=new Dictionary<string,float>{{"Meat",2}};}
 public sealed partial class Game {public static bool IsCorrectDlcActiveForCurrentSave(KPrefabID k){return true;}}
 public static class MoreExtensions {
     public static T GetInterfaceComponentOrSMI<T>(this GameObject go) where T:class {return (go.GetComponent<T>() as T)??go.GetSMI<T>();}

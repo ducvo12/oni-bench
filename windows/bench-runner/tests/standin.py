@@ -40,7 +40,10 @@ def panel(verb, more):
     """A storage bin, enough for the way of a call through the runner. test_configure.py has the real rules."""
     if verb == 'get_configure':
         return dict(type='StorageBin', settings=dict(sweep_only=dict(type='boolean')))
-    wanted = json.loads(base64.urlsafe_b64decode(more + '=' * (-len(more) % 4)))['settings']
+    request = json.loads(base64.urlsafe_b64decode(more + '=' * (-len(more) % 4)))
+    if 'settings' not in request:
+        return dict(applied={}, pending=request) if 'action' in request else dict(applied=dict(copy_from='\x01' + request['copy_from']), pending={})
+    wanted = request['settings']
     return dict(error='out_of_range', setting='capacity_kg', min=0, max=20000) if 'capacity_kg' in wanted else dict(applied=wanted, pending={})
 
 

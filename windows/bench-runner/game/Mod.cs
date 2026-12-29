@@ -18,12 +18,23 @@ namespace BenchRun {
                 s.Validate();
                 phase=AccessTools.Field(typeof(Bridge),"phase");
                 if(phase==null)throw new MissingFieldException("Bridge.phase");
-                host=new Host(s,()=>(string)phase.GetValue(null));
+                host=new Host(s,()=>(string)phase.GetValue(null),w=>Watch(harmony,w));
                 harmony.Patch(AccessTools.Method(typeof(Global),"Update"),null,
                     new HarmonyMethod(typeof(RunMod),"AfterFrame"){priority=Priority.Last});
                 s.Publish("host.id",typeof(RunMod).Module.ModuleVersionId+"|"+typeof(Bridge).Module.ModuleVersionId);
             }catch(Exception e){host=null;s.Publish("host.error",e.ToString());}
         }
         static void AfterFrame(){if(host!=null)host.Frame();}
+
+        // Only for runs whose agent can set the options of an Automated Notifier.
+        static NotifierWatch notifiers;
+        static void Watch(Harmony harmony,NotifierWatch watch){
+            notifiers=watch;
+            harmony.Patch(AccessTools.Method(typeof(LogicAlarm),"OnLogicValueChanged"),new HarmonyMethod(typeof(RunMod),"BeforeSignal"),null,null,new HarmonyMethod(typeof(RunMod),"AfterSignal"));
+            harmony.Patch(AccessTools.Method(typeof(GameUtil),"FocusCameraOnWorld"),new HarmonyMethod(typeof(RunMod),"BeforeCamera"));
+        }
+        static void BeforeSignal(LogicAlarm __instance,out bool __state){__state=notifiers.Before(__instance);}
+        static void AfterSignal(LogicAlarm __instance,bool __state){notifiers.After(__instance,__state);}      // also after an exception
+        static bool BeforeCamera(){return !notifiers.Inside;}
     }
 }

@@ -25,6 +25,7 @@ public static class StubExtensions {
     public static Tag ToTag(this string s){return new Tag(s);}
     public static string ProperName(this Tag t){string n;return "<link=\"X\">"+(DiscoveredResources.Names.TryGetValue(t.Name??"",out n)?n:t.Name)+"</link>";}
     public static T GetSMI<T>(this GameObject go) where T:class {Watch.Part(go,typeof(T));return go.machines.OfType<T>().FirstOrDefault();}
+    public static List<T> GetAllSMI<T>(this GameObject go) where T:class {Watch.Part(go,typeof(T));return go.machines.OfType<T>().ToList();}
     public static bool HasTag(this GameObject go,Tag t){var k=go.GetComponent<KPrefabID>();return k && k.HasTag(t);}
     public static bool HasTag(this Component c,Tag t){return c.gameObject.HasTag(t);}
     public static Tag PrefabID(this GameObject go){return go.GetComponent<KPrefabID>().PrefabID();}
@@ -49,7 +50,7 @@ public sealed class Spacecraft {public int id;public LaunchConditionManager laun
 public sealed class SpacecraftManager {
     public static SpacecraftManager instance=new SpacecraftManager();
     public Spacecraft GetSpacecraftFromLaunchConditionManager(LaunchConditionManager m){return null;}
-    public List<Spacecraft> GetSpacecraft(){return new List<Spacecraft>();}
+    public readonly List<Spacecraft> all=new List<Spacecraft>();public List<Spacecraft> GetSpacecraft(){return all;}
 }
 public sealed class ClustercraftExteriorDoor:KMonoBehaviour {public WorldContainer GetTargetWorld(){return null;}}
 public sealed class Storage:KMonoBehaviour,IStorage {
@@ -72,7 +73,7 @@ public sealed class FlatTagFilterable:KMonoBehaviour {
 }
 public static class StorageTile {
     public static readonly Tag INVALID_TAG=new Tag("Invalid");
-    public sealed class Instance {public Tag TargetTag;public bool IsPendingChange;public void SetTargetItem(Tag t){}}
+    public sealed class Instance {Tag now=INVALID_TAG;public Tag TargetTag=INVALID_TAG;public bool IsPendingChange{get{return TargetTag!=now;}}public void SetTargetItem(Tag t){TargetTag=t;Did.It("tile "+t.Name);}Tag GetTreeFilterableCurrentTag(){return now;}public void Fill(string s){now=TargetTag=s;}}
 }
 public sealed class FoodStorage:KMonoBehaviour {public bool SpicedFoodOnly;}
 public interface IUserControlledCapacity {float UserMaxCapacity{get;set;}float MinCapacity{get;}float MaxCapacity{get;}bool WholeValues{get;}LocString CapacityUnits{get;}bool ControlEnabled();}
@@ -124,9 +125,10 @@ public sealed class BatterySmart:KMonoBehaviour,IActivationRangeTarget {
     public string ActivateSliderLabelText{get{return "High";}}public string DeactivateSliderLabelText{get{return "Low";}}
 }
 public sealed class LogicCritterCountSensor:KMonoBehaviour {public bool countCritters,countEggs;}
-public sealed class LogicTimerSensor:KMonoBehaviour {public float onDuration=10,offDuration=900,timeElapsedInCurrentState;public bool displayCyclesMode=true;}
+public sealed class LogicTimerSensor:KMonoBehaviour {public void ResetTimer(){Did.It("timer reset");}public float onDuration=10,offDuration=900,timeElapsedInCurrentState;public bool displayCyclesMode=true;}
 public sealed class LogicTimeOfDaySensor:KMonoBehaviour {public float startTime,duration;}
 public sealed class LogicCounter:KMonoBehaviour {
+    public void ResetCounter(){currentCount=0;Did.It("counter reset");}
     public int maxCount=5,currentCount=4;public bool advancedMode;
     public void SetCounterState(){}public void UpdateLogicCircuit(){}public void UpdateVisualState(bool b){}
     public void UpdateMeter(){Did.It("counter "+currentCount+"/"+maxCount+" "+advancedMode);}
@@ -139,7 +141,10 @@ public sealed class LogicRibbonReader:KMonoBehaviour,ILogicRibbonBitSelector {
 }
 public sealed class LogicBroadcaster:KMonoBehaviour {}
 public sealed class LogicBroadcastReceiver:KMonoBehaviour {public LogicBroadcaster GetChannel(){return null;}public void SetChannel(LogicBroadcaster b){}public static bool CheckRange(GameObject a,GameObject b){return true;}}
-public sealed class LogicAlarm:KMonoBehaviour {public string notificationName="",notificationTooltip="";public NotificationType notificationType=NotificationType.Neutral;public void UpdateNotification(bool b){Did.It("alarm "+notificationName+"/"+notificationTooltip+"/"+notificationType);}}
+public sealed class LogicAlarm:KMonoBehaviour {
+    bool wasOn;public bool pauseOnNotify,zoomOnNotify;public void Signal(bool on){wasOn=on;}
+    public string notificationName="",notificationTooltip="";public NotificationType notificationType=NotificationType.Neutral;public void UpdateNotification(bool b){Did.It("alarm "+notificationName+"/"+notificationTooltip+"/"+notificationType+(pauseOnNotify?"/pause":"")+(zoomOnNotify?"/zoom":""));}
+}
 public interface IPlayerControlledToggle {bool ToggleRequested{get;set;}bool ToggledOn();}
 public sealed class OperationalControlledSwitch:KMonoBehaviour {public bool wired;public bool IsLogicWired(){return wired;}}
 public sealed class LogicSwitch:KMonoBehaviour,IPlayerControlledToggle {bool asked;public bool ToggleRequested{get{return asked;}set{asked=value;Did.It("toggle "+value);}}public bool ToggledOn(){return false;}}
@@ -158,11 +163,13 @@ public sealed class ManualGenerator:KMonoBehaviour,ISingleSliderControl {
     public float GetSliderValue(int i){return at;}public void SetSliderValue(float v,int i){at=v;Did.It("slider "+v);}
 }
 public interface ITurboModeControl {bool IsTurboModeAvailable{get;}bool IsTurboModeActive{get;}void SetTurboModeActive(bool v);}
+// The flow of now, until a duplicant has turned the valve
+public sealed class ValveBase:KMonoBehaviour {public float CurrentFlow=10;}
 public sealed class Valve:KMonoBehaviour {
     public float MaxFlow=10,DesiredFlow=10,QueuedMaxFlow=-1;public bool instant;
     public void ChangeFlow(float v){Did.It("flow "+v);if(instant || v==DesiredFlow){DesiredFlow=v;QueuedMaxFlow=-1;}else QueuedMaxFlow=v;}
 }
-public sealed class LimitValve:KMonoBehaviour {public bool displayUnitsInsteadOfMass;public float maxLimitKg=500,Limit;}
+public sealed class LimitValve:KMonoBehaviour {public void ResetAmount(){Did.It("amount reset");}public bool displayUnitsInsteadOfMass;public float maxLimitKg=500,Limit;}
 public enum EightDirection {Up,UpLeft,Left,DownLeft,Down,DownRight,Right,UpRight}
 public static class EightDirectionUtil {public static EightDirection AngleToDirection(int a){return (EightDirection)(a/45);}}
 public interface IHighEnergyParticleDirection {EightDirection Direction{get;set;}}
@@ -174,9 +181,10 @@ public sealed class RailGun:KMonoBehaviour {public float MinLaunchMass=2,MaxLaun
 public sealed partial class Door {
     public enum ControlState {Auto,Opened,Locked}
     public bool isSealed,allowAutoControl=true;public ControlState CurrentState,RequestedState;
+    public void OrderUnseal(){Did.It("unseal");}
     public void QueueStateChange(ControlState s){RequestedState=RequestedState!=s?s:CurrentState;Did.It("door "+RequestedState);}
 }
-public sealed class Rotatable:KMonoBehaviour {public Orientation to;public Orientation GetOrientation(){return to;}}
+public sealed class Rotatable:KMonoBehaviour {public Orientation to;public Orientation GetOrientation(){return to;}public Orientation Rotate(){to=(Orientation)(((int)to+1)%4);Did.It("rotate "+to);return to;}}
 public interface IAssignableIdentity {string GetProperName();}
 public sealed class MinionAssignablesProxy:KMonoBehaviour,IAssignableIdentity {public GameObject target;public GameObject GetTargetGameObject(){return target;}}
 public sealed class AssignmentGroup:IAssignableIdentity {public string id;public string GetProperName(){return id;}}
@@ -196,7 +204,7 @@ public sealed class AccessControl:KMonoBehaviour {
     public void SetPermission(MinionAssignablesProxy m,Permission p){saved[Who(m)]=p;Did.It("access "+Who(m)+" "+p);}
     public void SetPermission(Tag t,Permission p){saved[t.Name]=p;Did.It("access "+t.Name+" "+p);}
     public void ClearPermission(MinionAssignablesProxy m){saved.Remove(Who(m));Did.It("access "+Who(m)+" default");}
-    public void ClearPermission(Tag t,Tag g){}
+    public void ClearPermission(Tag t,Tag g){if(saved.Remove(t.Name))Did.It("access "+t.Name+" default");}
 }
 public sealed class Assignable:KMonoBehaviour {
     public bool canBePublic,CanBeAssigned=true;public IAssignableIdentity assignee;
@@ -204,13 +212,13 @@ public sealed class Assignable:KMonoBehaviour {
     public void Assign(IAssignableIdentity i){assignee=i;Did.It("assign "+(i is MinionAssignablesProxy?((MinionAssignablesProxy)i).target.GetComponent<KSelectable>().shown:i.GetProperName()));}
     public void Unassign(){assignee=null;Did.It("unassign");}
 }
-public sealed class AssignmentGroupController:KMonoBehaviour {public bool CheckMinionIsMember(MinionAssignablesProxy p){return false;}public void SetMember(MinionAssignablesProxy p,bool on){}}
 public sealed class SuitLocker:KMonoBehaviour {
     public sealed class Flag {public bool now;public bool Get(States s){return now;}}
     public sealed class Machine {public Flag isWaitingForSuit=new Flag();}
     public sealed class States {public Machine sm=new Machine();}
     public States smi=new States();public KPrefabID stored;
     public KPrefabID GetStoredOutfit(){return stored;}
+    public void DropSuit(){stored=null;Did.It("drop suit");}
     public void ConfigRequestSuit(){smi.sm.isWaitingForSuit.now=true;Did.It("suit wanted");}
     public void ConfigNoSuit(){smi.sm.isWaitingForSuit.now=false;Did.It("no suit");}
 }
@@ -243,6 +251,7 @@ public class SingleEntityReceptacle:KMonoBehaviour {
     public bool IsValidEntity(GameObject go){return true;}
     public void CreateOrder(Tag t,Tag more){requestedEntityTag=t;GetActiveRequest=new FetchChore();Did.It("order "+t.Name);}
     public void CancelActiveRequest(){GetActiveRequest=null;Did.It("order cancelled");}
+    public void OrderRemoveOccupant(){Did.It("remove occupant");var plant=Occupant.GetComponent<Uprootable>();if(plant)plant.Mark(77);else Occupant=null;}
 }
 public sealed class PlantablePlot:SingleEntityReceptacle {public bool room=true,ValidPlant;public void SetPreview(Tag t,bool solid){ValidPlant=room && t.IsValid;Did.It("preview "+t.Name);}}
 public sealed class EggIncubator:SingleEntityReceptacle {}
@@ -268,7 +277,11 @@ public interface IMissileSelectionInterface {List<Tag> GetValidAmmunitionTags();
 public static class MissileLauncherConfig {public static List<Tag> CosmicBlastShotTypes=new List<Tag>();}
 public sealed class GameplayEventInstance {}
 public sealed class GameplayEventManager {public static GameplayEventManager Instance=new GameplayEventManager();public GameplayEventInstance GetGameplayEventInstance(HashedString id,int world=-1){return null;}}
-public sealed class Studyable:KMonoBehaviour {public bool Studied;}
+public sealed class Studyable:KMonoBehaviour,ISidescreenButtonControl {
+    public bool Studied,Asked;
+    public string SidescreenButtonText{get{return Studied?"Geyser Analyzed":Asked?"CANCEL ANALYSIS":"ANALYZE";}}public string SidescreenButtonTooltip{get{return "Send a <b>scientist</b>";}}
+    public bool SidescreenEnabled(){return true;}public bool SidescreenButtonInteractable(){return !Studied;}public void OnSidescreenButtonPressed(){Asked=!Asked;Did.It("study "+Asked);}
+}
 public sealed class Geyser:KMonoBehaviour {}
 public static class GeoTuner {public sealed class Instance {
     Geyser now,next;
@@ -278,64 +291,7 @@ public sealed class RemoteWorkerDock:KMonoBehaviour {}
 public sealed class RemoteWorkTerminal:KMonoBehaviour {public RemoteWorkerDock FutureDock;}
 public interface ICheckboxControl {string CheckboxTooltip{get;}bool GetCheckboxValue();void SetCheckboxValue(bool v);}
 public static class FixedCapturePoint {public abstract class AutoWrangleCapture:ICheckboxControl {public string CheckboxTooltip{get{return "";}}public bool GetCheckboxValue(){return false;}public void SetCheckboxValue(bool v){}}}
-public static class ClusterTelescope {public abstract class Instance:ICheckboxControl {public string CheckboxTooltip{get{return "";}}public bool GetCheckboxValue(){return false;}public void SetCheckboxValue(bool v){}}}
-
-// ---- rockets
-public struct AxialI {
-    public static readonly AxialI INVALID=new AxialI(-1000,-1000);
-    public readonly int R,Q;public AxialI(int r,int q){R=r;Q=q;}
-    public static bool operator==(AxialI a,AxialI b){return a.R==b.R && a.Q==b.Q;}
-    public static bool operator!=(AxialI a,AxialI b){return !(a==b);}
-    public override bool Equals(object o){return o is AxialI && (AxialI)o==this;}
-    public override int GetHashCode(){return R*1000+Q;}
-}
-public enum EntityLayer {Asteroid}
-public partial class ClusterGridEntity {public AxialI Location;}
-public class ClusterDestinationSelector:KMonoBehaviour {
-    public bool assignable=true;public EntityLayer requiredEntityLayer;AxialI to=new AxialI(0,0);
-    public AxialI GetDestination(){return to;}public bool IsAtDestination(){return to==new AxialI(0,0);}
-    public void SetDestination(AxialI a){to=a;Did.It("destination q"+a.Q+" r"+a.R);}
-}
-public sealed class EntityClusterDestinationSelector:ClusterDestinationSelector {}
-public sealed class RocketClusterDestinationSelector:ClusterDestinationSelector {public bool Repeat;public LaunchPad GetDestinationPad(){return null;}public void SetDestinationPad(LaunchPad p){}}
-public sealed class ClusterGrid {
-    public static readonly ClusterGrid Instance=new ClusterGrid();
-    public Dictionary<AxialI,List<ClusterGridEntity>> cellContents=new Dictionary<AxialI,List<ClusterGridEntity>>();
-    public bool IsValidCell(AxialI a){return cellContents.ContainsKey(a);}
-    public List<ClusterGridEntity> GetVisibleEntitiesAtCell(AxialI a){return cellContents[a];}
-    public ClusterGridEntity GetVisibleEntityOfLayerAtCell(AxialI a,EntityLayer l){return cellContents[a].FirstOrDefault();}
-    public List<AxialI> GetPath(AxialI a,AxialI b,ClusterDestinationSelector s){return b.Q>5?null:new List<AxialI>();}          // no path through the fog
-}
-public sealed class Ref<T> {public T Get(){return default(T);}}
-public sealed class CraftModuleInterface:KMonoBehaviour {
-    public IList<Ref<RocketModuleCluster>> ClusterModules=new List<Ref<RocketModuleCluster>>();
-    public PassengerRocketModule GetPassengerModule(){return null;}public RocketClusterDestinationSelector GetClusterDestinationSelector(){return null;}
-}
-public sealed class RocketModuleCluster:KMonoBehaviour {public CraftModuleInterface CraftInterface;}
-public sealed class RoboPilotModule:KMonoBehaviour {}
-public sealed class Tuple<A,B> {public A first;public B second;}
-public sealed class PassengerRocketModule:KMonoBehaviour {
-    public enum RequestCrewState {Release,Request}
-    public RequestCrewState PassengersRequested;public void RequestCrewBoard(RequestCrewState s){}public int GetCrewCount(){return 0;}public Tuple<int,int> GetCrewBoardedFraction(){return null;}
-}
-public sealed class Clustercraft:KMonoBehaviour {
-    public enum CraftStatus {Grounded,Launching}
-    public enum PadLandingStatus {CanLandImmediately,CanNeverLand}
-    public string Name="";public CraftStatus Status;public CraftModuleInterface ModuleInterface;public PadLandingStatus CanLandAtPad(LaunchPad p,out string why){why="";return PadLandingStatus.CanLandImmediately;}
-}
-public sealed class LaunchPad:KMonoBehaviour {public static List<LaunchPad> GetLaunchPadsForDestination(AxialI a){return new List<LaunchPad>();}}
-public sealed class RocketControlStation:KMonoBehaviour {
-    public sealed class Machine {public bool IsInFlight(StatesInstance s){return false;}public bool IsLaunching(StatesInstance s){return false;}}
-    public sealed class StatesInstance {public Machine sm=new Machine();}
-    public bool RestrictWhenGrounded;public bool IsLogicInputConnected(){return false;}
-}
-public static class RocketUsageRestriction {public sealed class StatesInstance {public bool isControlled=true;void OnChange(){isControlled=!isControlled;}}}
-public interface IEmptyableCargo {bool CanAutoDeploy{get;}bool AutoDeploy{get;set;}bool ChooseDuplicant{get;}bool ModuleDeployed{get;}MinionIdentity ChosenDuplicant{get;set;}bool CanTargetClusterGridEntities{get;}}
-public static class ClusterCometDetector {public sealed class Instance {
-    public enum ClusterCometDetectorState {MeteorShower,BallisticObject,Rocket}
-    public ClusterCometDetectorState GetDetectorState(){return 0;}public Clustercraft GetClustercraftTarget(){return null;}public void SetDetectorState(ClusterCometDetectorState s){}public void SetClustercraftTarget(Clustercraft c){}
-}}
-public static class CometDetector {public sealed class Instance {public LaunchConditionManager GetTargetCraft(){return null;}public void SetTargetCraft(LaunchConditionManager m){}}}
+public static class ClusterTelescope {public sealed class Instance:ICheckboxControl {bool on;public string CheckboxTooltip{get{return "Look for <b>meteors</b>";}}public bool GetCheckboxValue(){return on;}public void SetCheckboxValue(bool v){on=v;Did.It("telescope "+v);}}}
 
 // ---- menu, looks
 public sealed class BuildingEnabledButton:KMonoBehaviour {public bool IsEnabled=true;int ToggleIdx=7;void OnMenuToggle(){GetComponent<Toggleable>().Flip(ToggleIdx);Did.It("enable switch");}}
@@ -351,30 +307,6 @@ public sealed class DirectionControl:KMonoBehaviour {public WorkableReactable.Al
 public sealed class RoomTracker:KMonoBehaviour {public bool IsInCorrectRoom(){return false;}}
 public sealed class Tinkerable:KMonoBehaviour {RoomTracker roomTracker=null;bool userMenuAllowed=true;public string addedEffect;void OnClickToggleTinker(){userMenuAllowed=!userMenuAllowed;roomTracker=null;}}
 public sealed class LightColorMenu:KMonoBehaviour {public struct LightColor {public string name;}public LightColor[] lightColors;int currentColor=0;void SetColor(int i){currentColor=i;}}
-public sealed class Artable:KMonoBehaviour {public bool allowUserSelection;public string CurrentStage;public void SetDefault(){}public void SetUserChosenTargetState(string s){}}
-public sealed class ResourceSet<T> {public readonly Dictionary<string,T> all=new Dictionary<string,T>();public T Get(string id){return TryGet(id);}public T TryGet(string id){T t;return all.TryGetValue(id,out t)?t:default(T);}public T TryGet(HashedString id){return TryGet(id.ToString());}}
-namespace Database {
-    public class PermitResource {public string Name,Id;public bool IsUnlocked(){return true;}}
-    public sealed class StatusItemOfArt {public int StatusType;}
-    public sealed class ArtableStage:PermitResource {public string id;public StatusItemOfArt statusItem;}
-    public sealed class ArtableStages {public List<ArtableStage> GetPrefabStages(Tag t){return new List<ArtableStage>();}}
-    public sealed class MonumentPartResource:PermitResource {public string State;}
-    public sealed class MonumentParts {public List<MonumentPartResource> GetParts(int part){return new List<MonumentPartResource>();}}
-    public sealed class BuildingFacadeResource:PermitResource {}
-    public sealed class TechOf {public bool done;public bool ArePrerequisitesComplete(){return done;}}
-    public sealed class Techs {public readonly TechOf one=new TechOf{done=true};public TechOf Get(string id){return one;}}
-    public sealed class GameplayEvent {public HashedString IdHash;}
-    public sealed class GameplayEvents {public GameplayEvent LargeImpactor=new GameplayEvent();}
-}
-public sealed partial class Db {
-    public ResourceSet<Klei.AI.Effect> effects=new ResourceSet<Klei.AI.Effect>();public ResourceSet<Database.PermitResource> Permits=new ResourceSet<Database.PermitResource>();
-    public Database.Techs Techs=new Database.Techs();public Database.GameplayEvents GameplayEvents=new Database.GameplayEvents();
-    public static Database.ArtableStages GetArtableStages(){return new Database.ArtableStages();}
-    public static Database.MonumentParts GetMonumentParts(){return new Database.MonumentParts();}
-    public static ResourceSet<Database.BuildingFacadeResource> GetBuildingFacades(){return new ResourceSet<Database.BuildingFacadeResource>();}
-}
-public sealed class MonumentPart:KMonoBehaviour {public int part;string chosenState="";public void SetState(string s){chosenState=s;}}
-public sealed class BuildingFacade:KMonoBehaviour {public bool IsOriginal=true;public string CurrentFacade;public void ApplyDefaultFacade(bool b){}public void ApplyBuildingFacade(Database.BuildingFacadeResource r,bool b){}}
 public sealed class PixelPack:KMonoBehaviour {
     public struct ColorPair {public Color activeColor,standbyColor;}
     public List<ColorPair> colorSettings=new List<ColorPair>{new ColorPair{activeColor=new Color(1,0,0),standbyColor=new Color(0,0,0)}};
@@ -434,7 +366,7 @@ public static partial class Program {
         known["Metal"]=new HashSet<Tag>{"Cuprite","IronOre"};known["BuildableRaw"]=new HashSet<Tag>{"SandStone","Granite"};known["Seed"]=new HashSet<Tag>{"BasicPlantSeed","OtherSeed"};
         Func<string,int,GameObject> build=(name,x)=>Build(name.Replace(" ",""),name,x,42,1,1,false,null);
         Bin("Storage Bin",1);Bin("Hidden Bin",40);
-        build("Valve",1).Add(new Valve());build("Fast Valve",2).Add(new Valve{instant=true});
+        foreach(int x in new[]{1,2}){var valve=build(x==1?"Valve":"Fast Valve",x);valve.Add(new Valve{instant=x==2});valve.Add(new ValveBase());}
         var door=build("Door",3);door.Add(new Door());door.Add(new AccessControl());door.Add(new Rotatable{to=Orientation.R90});
         build("Thermo Sensor",4).Add(new LogicTemperatureSensor());
         build("Smart Battery",5).Add(new BatterySmart());
@@ -446,7 +378,7 @@ public static partial class Program {
         build("Bed",10).Add(new Assignable());build("Public Bed",11).Add(new Assignable{canBePublic=true});
         build("Farm Tile",12).Add(new PlantablePlot{possibleDepositObjectTags=new Tag[]{"Seed"}});
         build("Small Farm Tile",13).Add(new PlantablePlot{possibleDepositObjectTags=new Tag[]{"Seed"},room=false});
-        build("Full Farm Tile",14).Add(new PlantablePlot{possibleDepositObjectTags=new Tag[]{"Seed"},Occupant=new GameObject()});
+        build("Full Farm Tile",14).Add(new PlantablePlot{possibleDepositObjectTags=new Tag[]{"Seed"},Occupant=Planted()});
         var wheel=build("Manual Generator",15);wheel.Add(new ManualGenerator());wheel.Add(new Toggleable());wheel.Add(new BuildingEnabledButton());wheel.Add(new AutoDisinfectable());
         build("Redirector",16).Add(new HighEnergyParticleRedirector());
         build("Notifier",17).Add(new LogicAlarm());
@@ -476,6 +408,7 @@ public static partial class Program {
             var e=new GameObject{prefab=true};e.Add(new KSelectable{shown="Planetoid "+q});ClusterGrid.Instance.cellContents[new AxialI(1,q)].Add(e.Add(new ClusterGridEntity{Location=new AxialI(1,q)}));
         }
     }
+    static GameObject Planted(){var g=new GameObject{prefab=true};g.Add(new KSelectable{shown="Mealwood"});g.Add(new Uprootable());return g;}
     static BenchRun.Configurator settings;
     // panels builds them, keys gives their keys by name, did what was called since the last time. get_configure|... and configure|... are calls
     static bool Configured(BenchRun.Worlds worlds,string q){

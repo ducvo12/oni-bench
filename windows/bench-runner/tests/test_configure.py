@@ -21,9 +21,9 @@ GONE = dict(error='object_unavailable')
 class Panels(Session):
     """A session whose object IDs come from the stand-in colony. The program starts anew for each call and repeats the earlier ones."""
 
-    def __init__(self, run):
-        self.run, self.steps = run, ['panels']
-        self.keys = json.loads(run('seen', 'panels', 'keys')[1][1])
+    def __init__(self, run, *more):
+        self.run, self.steps = run, ['panels', *more]
+        self.keys = json.loads(run('seen', *self.steps, 'keys')[1][1])
         super().__init__(worked()[0], {key: n for n, key in enumerate(self.keys.values(), 1)})
         self.id = {name: n for n, name in enumerate(self.keys, 1)}
 
@@ -148,7 +148,7 @@ class ConfigureTest(unittest.TestCase):
     def test_invalid_arguments(self):
         s = self.open()
         for tool, given in (('get_configure', {}), ('get_configure', dict(id='1')), ('get_configure', dict(id=1.0)), ('get_configure', dict(id=True)), ('get_configure', dict(id=1, settings={})),
-                            ('get_configure', dict(id=1, include_options=1)), ('get_configure', []), ('configure', dict(id=1)), ('configure', dict(id=1, settings=[])),
+                            ('get_configure', dict(id=1, include_options=1)), ('get_configure', []), ('configure', dict(id=1, settings=[])),
                             ('configure', dict(id=1, settings=None)), ('configure', dict(id=1, settings={}, include_options=True)), ('configure', dict(id=1, settings=dict(name='x' * 100000)))):
             bad, body = s.call(tool, given)
             self.assertEqual((bad, list(body)), (True, ['error']), given)
@@ -310,7 +310,7 @@ class ConfigureTest(unittest.TestCase):
         self.assertEqual(s.set('Counter', count=3, advanced_mode=True), dict(applied=dict(count=3, advanced_mode=True)))
         self.assertEqual(s.did(), ['bit 3', 'counter 3/3 False', 'counter 3/3 True'])
         self.assertEqual(s.set('Notifier', notification_name='Low power', notification_type='bad'), dict(applied=dict(notification_name='Low power', notification_type='bad')))
-        self.assertEqual(list(s.look('Notifier')['settings']), ['notification_name', 'notification_text', 'notification_type'], 'the clock and the view belong to the runner')
+        self.assertEqual(list(s.look('Notifier')['settings']), ['notification_name', 'notification_text', 'notification_type', 'pause', 'zoom'])
         self.assertEqual(s.set('Redirector', radbolt_direction='down_left'), dict(applied=dict(radbolt_direction='down_left')))
         self.assertEqual(s.set('Critter Sensor', count_eggs=True), dict(applied=dict(count_eggs=True)))
         self.assertEqual(s.set('Gas Filter', filter='Oxygen'), dict(applied=dict(filter='Oxygen')))
@@ -327,8 +327,10 @@ class ConfigureTest(unittest.TestCase):
         for code in 'object_unavailable', 'not_configurable':
             self.assertIn(code, look['description'])
         for code in ('object_unavailable', 'not_configurable', 'empty_settings', 'invalid_setting', 'invalid_value', 'out_of_range', 'conflicting_settings', 'setting_unavailable',
-                     'not_fully_applied', 'applied', 'pending'):
-            self.assertIn(code, change['description'])
+                     'not_fully_applied', 'applied', 'pending', 'invalid_request', 'invalid_action', 'action_unavailable', 'copy_unavailable', 'settings', 'action', 'copy_from'):
+            self.assertIn(f'`{code}`', change['description'])
+        self.assertIn('`actions`', look['description'])
+        self.assertEqual((change['inputSchema']['required'], list(change['inputSchema']['properties'])), (['id'], ['id', 'settings', 'action', 'copy_from']))
 
 
 class RunnerTest(test_run.RunTest):
@@ -338,14 +340,15 @@ class RunnerTest(test_run.RunTest):
         """Rehearsal.exe with the profile, and the real server. The game, Codex and the model are stand-ins."""
         done = self.attend('trial', 'configure', '--set', 'profile=map-v1')
         self.assertIsNone(done['stopped'], done['stopped'])
-        self.assertEqual([c['tool'] for c in done['toolCalls']], ['get_map', 'get_configure', 'configure', 'configure', 'configure', 'submit'])
-        _, look, good, bad, gone = (json.loads(c['result'][0]) for c in done['toolCalls'][:5])
+        self.assertEqual([c['tool'] for c in done['toolCalls']], ['get_map', 'get_configure', *['configure'] * 6, 'submit'])
+        _, look, good, bad, gone, act, copy, both = (json.loads(c['result'][0]) for c in done['toolCalls'][:8])
         self.assertEqual(look, dict(id=1, type='StorageBin', settings=dict(sweep_only=dict(type='boolean'))))
         self.assertEqual(good, dict(id=1, applied=dict(sweep_only=True, name='Größe "|" €')))
         self.assertEqual(bad, dict(error='out_of_range', setting='capacity_kg', min=0, max=20000))
         self.assertEqual(gone, GONE)
+        self.assertEqual((act, copy, both['error']), (dict(id=1, pending=dict(action='empty_storage')), dict(id=1, applied=dict(copy_from=1)), 'invalid_request'))
         log = (self.folder / 'calls.log').read_text(encoding='utf-8-sig')
-        self.assertEqual((log.count('get_configure|'), log.count('|configure|') + log.count('\nconfigure|')), (1, 2), 'the unknown ID never became a call')
+        self.assertEqual((log.count('get_configure|'), log.count('|configure|') + log.count('\nconfigure|')), (1, 4), 'the unknown ID and the mixed request never became a call')
         self.assertEqual((self.folder / 'commands.log').read_text().split('\n')[:-1], ['load', 'advance 15 1 Standard', 'save'], 'no time passes')
 
 

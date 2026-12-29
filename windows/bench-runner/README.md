@@ -40,14 +40,17 @@ The six tools of `baseline-v1`, unchanged, and `get_map`, `get_status`, `get_rep
 
 - `game/MapReader.cs` reads one rectangle inside ONI, only cells and objects the player can see. `game/StatusReader.cs` reads the sections of
   `get_status`. Both are partly adapted from an MIT project: `game/THIRD_PARTY_NOTICES.md`. `game/ReportReader.cs` reads the Daily Reports.
-  `game/Controls.cs` lists the settings of one object with the setters of its panels, and `game/Configurator.cs` checks and applies a request.
+  `game/Controls.cs` lists the settings of one object with the setters of its panels, `game/Actions.cs` its buttons that do something once, and `game/Configurator.cs` checks and
+  applies a request. `game/NotifierWatch.cs` notes when an Automated Notifier triggers.
   `game/InspectReader.cs` reads the records of the three inspection tools. It finds objects with the code of the map, so both see the same things.
 - `agent/map_boards.py` validates requests, keeps the short IDs and draws the 41 boards. `agent/colony_status.py` does the same for `get_status`,
   `agent/daily_reports.py` for `get_reports` and `agent/configuration.py` for the two configuration tools and `agent/inspection.py` for the three inspection tools. `agent/map_server.py` is the server.
+  `agent/notifiers.py` is for `advance` and not connected yet, see below.
 - `world` picks a planetoid or a rocket interior by its number: 1 is home, others are numbered when they can first be viewed. `get_status` lists them. `Worlds` in
   `MapReader.cs` keeps the numbers for a run, for both tools.
 - The current world, a viewport per world, the IDs and the information alerts given so far are in `map.state` in the session folder. Every raw reading stays there as
   `map.<n>`, `colony.<n>`, `reports.<n>`, `configure.<n>` or `inspect.<n>`. `get_reports` changes none of the rest. Configuration and inspection only add IDs for the objects that they name.
+  `alarms` has every trigger of an Automated Notifier.
 - `get_status` gives numbers with the digits the game shows. `contract.ps1` checks the formats in the installed game. Three things to know:
   - The game shows no overall research percentage, only the bar on the research button. `progress_pct` is that bar.
   - The Printing Pod counts in tenths of a cycle until the last 100 seconds, so `remaining_seconds` moves in steps of 60 until then.
@@ -62,24 +65,40 @@ The six tools of `baseline-v1`, unchanged, and `get_map`, `get_status`, `get_rep
   - Any number of cycles can be asked for at once. Only `answer_tokens` below limits the answer.
 - `configure` is the only one of the eight readings and settings tools that changes the game. `get_configure` lists what it accepts for one object. To know:
   - It covers the side screens of buildings and the menu buttons that switch something: storage, filters, sensors and other automation, doors and access, owners, recipes, planting,
-    suits, rockets, looks. `contract.ps1` compares `Controls.cs` with the installed game: every side screen and menu button is either covered or in its list of the others, every
-    setter is one that those panels call, and the 18 fields without a setter are the ones that the panels write.
-  - **Left out on purpose:** the pause and zoom options of the Automated Notifier, because the runner owns the clock and the view. Buttons that do something once, such as launch, empty, cancel a
-    stored item, reset or self-destruct. The change of building material, which is a construction order. Priority, sweeping, harvesting and the other orders, which have their own tools.
-    Copying settings. Settings of duplicants. Development and sandbox controls. The rocket on the star map has no ID, so its settings are on its modules and its control station.
+    suits, rockets, looks. `contract.ps1` compares `Controls.cs` and `Actions.cs` with the installed game: every side screen and menu button is either covered or in its list of the others, every
+    setter is one that those panels call, and the 20 fields without a setter are the ones that the panels write.
+  - A request has exactly one of `settings`, `action` and `copy_from`. Anything else is `invalid_request` before the game hears of it, and the game side has the same rule.
+  - **Actions** are named after the game's own button, so `empty_storage` is "Empty Storage". The buttons of a menu and of the shared list of side buttons are taken from the game, with their
+    conditions. The other side screens have their conditions repeated in `Actions.cs`. Where the game asks "are you sure", the action is the yes: `fire` and `abandon_ship`. A launch with warnings
+    is an action of its own, `launch_despite_warnings`. After an action the object can offer another one, such as `cancel_empty`.
+  - **Copying** is what the player's copy tool does to one target. Both objects must be visible, and the game decides whether they fit and what is copied, which can include the priority. The answer
+    has the settings that are different afterwards. A priority is not a setting of these tools, so it is not in the answer.
+  - Four errors are added to the design: `invalid_request`, `invalid_action`, `action_unavailable` and `copy_unavailable`.
+  - **Left out on purpose:** Orders that have a tool of their own, such as digging, deconstructing, sweeping, harvesting, moving and the priority. The change of building material, which is a
+    construction order. Adding, changing and removing rocket modules, for the same reason. Settings and buttons of duplicants. Buttons that move the camera or open a window, such as reading a
+    lore entry. The final step of the geothermal pump and entering the Temporal Tear, because the game then shows a film and stops the clock. Cargo that needs a landing place on the map: listed, but
+    `unavailable`. Development and sandbox controls. Without the DLC, launching a rocket, which only the star map can do. The rocket on the star map has no ID, so its settings and actions are on its
+    modules, its platform and its control station.
   - Current values are not in the answer of `get_configure`. `inspect_cell` and `inspect_id` return them in `configuration`.
-  - `pending` means that the native control still waits, mostly for a duplicant: valves, doors, enabling, switches, planting, geotuners. The design's example has a valve under `applied`,
+  - `pending` means that the native control still waits, mostly for a duplicant: valves, doors, enabling, switches, planting, geotuners, artwork, and actions that are errands. The design's example has a valve under `applied`,
     but in this game a duplicant turns it.
   - Two additions to the design: the error `not_fully_applied`, for a fault of the game after the first change, and `"incomplete":true` in `get_configure`, when a control could not be
     read. `faults` in `server.jsonl` names the reason for the operator.
   - An option is named as in the game. Options with the same name also have what tells them apart: the ingredients of a recipe, otherwise the internal name.
-  - **Not built yet:** the follow-up that the design approved later. That is one-time actions, `copy_from`, the pause and zoom options of the Automated Notifier, and a separate table `pending_configuration`.
+- **The options `pause` and `zoom` of the Automated Notifier** can be set, but only `advance` will give them their full meaning. Until then, with `wait`:
+  - `pause` stops the game as it does for a player. The bridge then ends the stretch early, and `wait` treats that as a failure, so **the run ends**. The setting says so to the agent.
+  - `zoom` has no effect. The game does not move its own camera either, because that can change the active world, on which the runner depends. `Mod.cs` keeps this out, only with the readings of `map-v1`.
+  - `NotifierWatch.cs` writes every trigger to `alarms`: number, time, both options at that moment, and the place if the player can see the building.
+  - `agent/notifiers.py` has the rules for `advance`, tested but called by nothing: which triggers are new, whether one of them is a normal interrupt, and the saved views after the zooms. What is left
+    is in the controller, which must take an early stop with such a trigger as a normal result, and in the answer of `advance`, which must report the moved views. The design still has to
+    settle the fields of that answer and which world is the current one after a zoom on another world.
 - The inspection tools only read. `contract.ps1` checks that `InspectReader.cs` calls nothing that changes the game. To know:
   - `inspect_cell` and `inspect_id` return the same record for the same object. An object on several of the tiles comes once. `errors` lists what could not be returned, and the rest is still there.
   - There is no limit on targets, statuses, stored stacks or loose stacks. `answer_tokens` below limits the answer, and the time for a large request has not been measured in the game.
   - `type` is the compact name of `get_map` and `name` is the one that the game shows. The design's example has the shown name under `type`.
   - Stored stacks have no ID. A loose stack has one for as long as the game keeps the same object. After a split or merge, the game decides which object that is.
-  - `configuration` has the values that `configure` takes, and `pending` names those that still wait for a duplicant. The value of those is the requested one.
+  - `configuration` has the values that hold now, in the terms of `configure`. While a request waits, `pending_configuration` has the requested value under the same `building_id`. It goes away once the
+    errand is done.
   - `incomplete` true means that a part could not be read. `faults` in `server.jsonl` names it for the operator.
   - `reachable` is null where the game does not check it for the errand itself, such as deconstruction.
   - Left out: natural backwalls, which the design does not mention, and what a critter is doing now, which it excludes.
@@ -125,5 +144,5 @@ a run records the hash of every file it uses. Build again after a change there. 
 - Afterwards the session folder holds `config.json`, `prompt.txt`, `calls.log` (every call, clock, reason), `final.state`, `codex/summary.json`,
   `codex/events.jsonl` and `Bench-<id>.sav`. Create `STOP` here to stop. `BenchRunner.exe cleanup <session>` removes the helper if ONI had to be closed by hand.
 
-Offline: `game\build.ps1`, then `python -B -m unittest test_run test_config test_map test_status test_reports test_reader test_configure test_inspect test_scripting` in `tests` (about 6 minutes). They use a stand-in
+Offline: `game\build.ps1`, then `python -B -m unittest test_run test_config test_map test_status test_reports test_reader test_configure test_actions test_inspect test_scripting` in `tests` (about 7 minutes). They use a stand-in
 game, a stand-in Codex (`tests/fakecodex.py`) and a mock save. `..\SETUP.md` says how to repeat them with the real Codex program.

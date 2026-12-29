@@ -25,6 +25,7 @@ using UnityEngine;
 //                  inspect.<n>. See InspectReader.cs.
 //                  All only after map with x=1, which writes map.start. configure is the only one of them that changes something
 //   op.<n>.done    its outcome
+//   alarms         the Automated Notifiers that have triggered. See NotifierWatch.cs. Also only after map with x=1
 //   map, scout     written by the verb map. scout is for the operator only
 //   host.error     the host stopped for good
 namespace BenchRun {
@@ -34,6 +35,7 @@ namespace BenchRun {
         static readonly FieldInfo piles=typeof(WorldInventory).GetField("Inventory",Hidden);
         readonly Session s;
         readonly Func<string> phase;
+        readonly Action<NotifierWatch> watch;
         string last;
         NativeDig dig;
         NativeBuild build;
@@ -41,8 +43,8 @@ namespace BenchRun {
         int frame=-1,pausedFrame=-1,startFrame,done;
         double pausedClock,startClock,nextLook;
 
-        public Host(Session session,Func<string> bridgePhase){
-            s=session;phase=bridgePhase;
+        public Host(Session session,Func<string> bridgePhase,Action<NotifierWatch> watchNotifiers){
+            s=session;phase=bridgePhase;watch=watchNotifiers;
             if(pauses==null || piles==null)throw new MissingFieldException("pauseCount or Inventory");
         }
         static double Clock {get{return GameClock.Instance.GetTimeAsDouble();}}
@@ -71,7 +73,8 @@ namespace BenchRun {
             if(pausedFrame<0 || Clock!=pausedClock){pausedFrame=frame;pausedClock=Clock;}
             if(Session.Now<nextLook)return;
             nextLook=Session.Now+.1;
-            string why=Waiting();
+            string why=Waiting(),news=notifiers==null?null:notifiers.News();
+            if(news!=null)s.Publish("alarms",news);                 // before the state, so whoever sees the new clock finds it
             State(why);
             if(why==null && File.Exists(s.At("op."+(done+1))))Take();
         }
@@ -101,6 +104,7 @@ namespace BenchRun {
         StatusReader colony;
         Configurator settings;
         InspectReader inspector;
+        NotifierWatch notifiers;
         void Take(){
             int n=done+1;
             string request=s.Read("op."+n);
@@ -125,7 +129,7 @@ namespace BenchRun {
             else if(m.Groups[2].Value=="build")build=new NativeBuild(new[]{new Order(Survey.Cot,x,y,Survey.Material)});
             else{
                 Map();
-                if(x==1){var worlds=new Worlds();maps=new MapReader(worlds);colony=new StatusReader(worlds);settings=new Configurator(worlds);inspector=new InspectReader(worlds,maps);s.Publish("map.start",maps.Start());}
+                if(x==1){var worlds=new Worlds();maps=new MapReader(worlds);colony=new StatusReader(worlds);settings=new Configurator(worlds);inspector=new InspectReader(worlds,maps);notifiers=new NotifierWatch(worlds,()=>Clock);watch(notifiers);s.Publish("map.start",maps.Start());}
                 Done(true,"written",null,false);
             }
         }

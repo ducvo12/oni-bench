@@ -293,10 +293,12 @@ class InspectTest(unittest.TestCase):
         s.call('configure', dict(id=5, settings=dict(plant='BasicPlant')))
         got = s.ids(1, 2, 4, 5, 6)
         rows = {r['building_id']: {k: v for k, v in r.items() if v is not None} for r in got['configuration']}
-        self.have(rows[1], default_access=dict(duplicants='both', robots='neither'), access={'8': 'up', 'MorbRover': 'down'}, door_state='open', pending=['door_state'])
-        self.have(rows[2], flow_rate=500, flow_rate_unit='g/s', pending=['flow_rate'])
+        self.have(rows[1], default_access=dict(duplicants='both', robots='neither'), access={'8': 'up', 'MorbRover': 'down'}, door_state='auto')
+        self.have(rows[2], flow_rate=10000, flow_rate_unit='g/s')
         self.have(rows[4], owner=8)
-        self.have(rows[5], plant='BasicPlant', pending=['plant'])
+        self.assertNotIn('plant', rows[5], 'nothing grows there yet')
+        self.assertEqual([{k: v for k, v in r.items() if v is not None} for r in got['pending_configuration']],
+                         [dict(building_id=1, door_state='open'), dict(building_id=2, flow_rate=500), dict(building_id=5, plant='BasicPlant')])
         self.have(rows[6], threshold=6.85, threshold_unit='°C', activate='below')
         self.assertIn(dict(building_id=6, kind='reading', text='26.9 C'), got['details'])
         self.assertEqual(list(got['configuration'][0])[0], 'building_id')

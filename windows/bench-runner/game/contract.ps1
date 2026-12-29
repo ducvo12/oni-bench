@@ -113,7 +113,7 @@ $fields=[ordered]@{CritterSensorSideScreen='LogicCritterCountSensor::countCritte
     TimerSideScreen='LogicTimerSensor::displayCyclesMode LogicTimerSensor::timeElapsedInCurrentState LogicTimerSensor::onDuration LogicTimerSensor::offDuration'
     TimeRangeSideScreen='LogicTimeOfDaySensor::startTime LogicTimeOfDaySensor::duration'
     CounterSideScreen='LogicCounter::maxCount LogicCounter::currentCount LogicCounter::advancedMode'
-    AlarmSideScreen='LogicAlarm::notificationName LogicAlarm::notificationTooltip LogicAlarm::notificationType'
+    AlarmSideScreen='LogicAlarm::notificationName LogicAlarm::notificationTooltip LogicAlarm::notificationType LogicAlarm::pauseOnNotify LogicAlarm::zoomOnNotify'
     RailGunSideScreen='RailGun::launchMass'
     IncubatorSideScreen='SingleEntityReceptacle::autoReplaceEntity'
     PixelPackSideScreen='PixelPack/ColorPair::activeColor PixelPack/ColorPair::standbyColor'}
@@ -128,22 +128,32 @@ foreach($screen in $fields.Keys){
     $missing=@($fields[$screen] -split ' ' | Where-Object {$f=$_;!($code | Where-Object {$_.EndsWith($f)})})
     Confirm-That (!$missing) "$screen writes the same fields $missing"
 }
-# Every panel of the game: with settings that Controls.cs has, or without
+# Every panel of the game: with settings that Controls.cs has, with buttons that Actions.cs has, or without
 $types=@($game.Types | ForEach-Object {Get-Nest $_});$parents=@{};foreach($t in $types){$parents["$($t.FullName)"]="$($t.BaseType)"}
 $screens=@($types | Where-Object {$n="$($_.BaseType)";while($n -and $n -ne 'SideScreenContent'){$n=$parents[$n]};$n})
 $covered='AccessControl ActiveRange Alarm ArtableSelection Assignable AssignPilotAndCrew Automatable CapacityControl CargoModule ClusterDestination ClusterLocationFilter CometDetector ComplexFabricator ConfigureConsumer Counter CritterSensor DoorToggle DualSlider FewOption Filter FlatTagFilter GeneticAnalysisStation GeoTuner HighEnergyParticleDirection Incubator IntSlider LimitValve LogicBitSelector LogicBroadcastChannel Lure MissileSelection ModuleFlightUtility Monument PixelPack Planter PlayerControlledToggle RailGun Receptacle RemoteWorkTerminal RocketRestriction SingleCheckbox SingleItemSelection SingleItemSelectionBase SingleSlider SpecialCargoBayCluster SuitLocker SummonCrew TemperatureSwitch ThresholdSwitch TimeRange Timer TreeFilterable TurboMode Valve' -split ' '
 # Progress, lists and links to look at
 $shown='BaseGameImpactorImperative CheckboxListGroup ClusterGridWorld CommandModule ConditionList HabitatModule HarvestModule MinionTodo NoConfig ProgressBar RelatedEntities Research RocketInteriorSection RoleStation Telescope Printerceptor' -split ' '
-# Buttons that do something once, screens of duplicants, the development tools, and TagFilter and NToggle, which nothing uses
-$actions='ArtifactAnalysis AutoPlumber Bionic ButtonMenu Dispenser GeneShuffler LaunchButton LaunchPad LoreBearer MultiSlider NToggle Ownables RocketModule SealedDoor SelfDestructButton TagFilter Telepad TemporalTear WarpPortal' -split ' '
+# Buttons that do something once. ButtonMenu has those of ISidescreenButtonControl
+$once='ButtonMenu Dispenser GeneShuffler LaunchButton LaunchPad RocketModule SealedDoor SelfDestructButton WarpPortal' -split ' '
+# Windows and films (ArtifactAnalysis LoreBearer TemporalTear), the choice of printables, screens of duplicants, the development tools, and TagFilter and NToggle, which nothing uses
+$others='ArtifactAnalysis AutoPlumber Bionic LoreBearer MultiSlider NToggle Ownables TagFilter Telepad TemporalTear' -split ' '
 $names=@($screens | ForEach-Object {$_.Name -replace 'Side[Ss]creen|Screen$',''} | Sort-Object)
-$odd=@(Compare-Object $names @($covered+$shown+$actions | Sort-Object) | ForEach-Object {"$($_.SideIndicator)$($_.InputObject)"})
-Confirm-That (!$odd) "every side screen is in Controls.cs or known to have no setting ($($covered.Count) and $($shown.Count+$actions.Count)) $odd"
+$odd=@(Compare-Object $names @($covered+$shown+$once+$others | Sort-Object) | ForEach-Object {"$($_.SideIndicator)$($_.InputObject)"})
+Confirm-That (!$odd) "every side screen is in Controls.cs, in Actions.cs or known to have neither ($($covered.Count), $($once.Count) and $($shown.Count+$others.Count)) $odd"
 $menus=@($types | Where-Object {@($_.Methods | Where-Object {$_.HasBody} | ForEach-Object {$_.Body.Instructions} | Where-Object {"$($_.Operand)" -match 'UserMenu::AddButton'}).Count})
 $switches='AutoDisinfectable BottleEmptier BuildingEnabledButton ComplexFabricator ConnectionManager DirectionControl FishFeeder LightColorMenu ManualDeliveryKG Repairable RocketUsageRestriction/StatesInstance SpiceGrinder/StatesInstance SuitMarker Switch Tinkerable TravelTubeEntrance' -split ' '
-$errands='Butcherable CancellableMove Capturable CargoBay CargoBayCluster Carvable Clearable Compostable Constructable CopyBuildingSettings Deconstructable Demolishable Desalinator Diggable DropAllWorkable Dumpable FactionAlignment HarvestDesignatable HiveHarvestMonitor/Instance Moppable Movable MoveToLocationMonitor/Instance Navigator SubstanceChunk SuitEquipper Toilet Uprootable' -split ' '
-$odd=@(Compare-Object @($menus | ForEach-Object {$_.FullName} | Sort-Object) @($switches+$errands | Sort-Object) | ForEach-Object {"$($_.SideIndicator)$($_.InputObject)"})
-Confirm-That (!$odd) "every menu button is in Controls.cs or known to be an order ($($switches.Count) and $($errands.Count)) $odd"
+$buttons='Butcherable Capturable CargoBay CargoBayCluster Carvable Compostable Desalinator DropAllWorkable Dumpable FactionAlignment HiveHarvestMonitor/Instance Toilet Uprootable' -split ' '
+# Orders with a tool of their own, copying, which copy_from does, duplicants, and SubstanceChunk, whose button never shows
+$errands='CancellableMove Clearable Constructable CopyBuildingSettings Deconstructable Demolishable Diggable HarvestDesignatable Moppable Movable MoveToLocationMonitor/Instance Navigator SubstanceChunk SuitEquipper' -split ' '
+$odd=@(Compare-Object @($menus | ForEach-Object {$_.FullName} | Sort-Object) @($switches+$buttons+$errands | Sort-Object) | ForEach-Object {"$($_.SideIndicator)$($_.InputObject)"})
+Confirm-That (!$odd) "every menu button is in Controls.cs, in Actions.cs or known to be an order ($($switches.Count), $($buttons.Count) and $($errands.Count)) $odd"
+$source=[IO.File]::ReadAllText("$PSScriptRoot\Controls.cs")+[IO.File]::ReadAllText("$PSScriptRoot\Actions.cs")
+$asked=@([regex]::Matches($source,'Menu<(\w+)>\((true)?\);') | ForEach-Object {$_.Groups[1].Value})
+$odd=@(Compare-Object @($asked+'HiveHarvestMonitor/Instance' | Sort-Object) @($buttons | Sort-Object) | ForEach-Object {"$($_.SideIndicator)$($_.InputObject)"})
+Confirm-That (!$odd) "Actions.cs asks these parts for their buttons $odd"
+$odd=@($asked | Where-Object {$t=$_;$x=@($game.GetType($t).Methods | Where-Object {$_.Name -eq 'OnRefreshUserMenu'});$x.Count -ne 1 -or $x[0].Parameters.Count -ne 1 -or $x[0].IsStatic})
+Confirm-That (!$odd) "each has one method for that, with one parameter $odd"
 # Which objects have the shared controls. Names and units of the settings depend on them
 function Test-Users($interface,$expected){
     $have=@($types | Where-Object {$t=$_;!$t.IsInterface -and @($t.Interfaces | Where-Object {"$($_.InterfaceType)" -eq $interface}).Count} | ForEach-Object {$_.FullName} | Where-Object {$_ -notmatch '^Dev'} | Sort-Object)
@@ -158,20 +168,51 @@ Test-Users ICheckboxControl 'FixedCapturePoint/AutoWrangleCapture ClusterTelesco
 Test-Users 'FewOptionSideScreen/IFewOptionSideScreen' 'IceMachine WaterCooler FoodRehydrator.DehydratedManager'
 Test-Users IConfigurableConsumer 'SpiceGrinderWorkable'
 Test-Users IMissileSelectionInterface 'MissileLauncher/Instance'
+Test-Users ISidescreenButtonControl 'Activatable BuildingInternalConstructor/Instance ClusterMapMeteorShower/Instance CryoTank ExcavateButton FossilBits GeothermalController/StatesInstance GravitasLocker/Instance MinnowImperativePOIStates/Instance MorbRoverMaker/Instance POITechItemUnlocks/Instance SetLocker SidescreenViewObjectButton Studyable TemporalTearOpener/Instance'
+Test-Users IDispenser 'PajamaDispenser'
 Test-Users IEmptyableCargo 'JettisonableCargoModule/StatesInstance OrbitalDeployCargoModule/StatesInstance'
+# The conditions that Actions.cs repeats, and what the buttons do
+Test-Fact UserMenu AddButton @('UserMenu::buttons','ButtonInfo::onClick') @() 'where a part puts its menu buttons'
+Test-Fact ButtonMenuSideScreen SetTarget @('GetAllSMI','GetComponents') @() 'takes the side buttons of all parts'
+Test-Fact ButtonMenuSideScreen Refresh @('SidescreenButtonInteractable','OnSidescreenButtonPressed','get_SidescreenButtonText','get_SidescreenButtonTooltip') @() 'and shows them like this'
+Test-Fact LaunchButtonSideScreen Refresh @('GameTags::RocketNotOnGround','LaunchPad::IsLogicInputConnected','CheckPreppedForLaunch','CheckReadyForAutomatedLaunchCommand','HasLaunchWarnings','IsLaunchRequested') @() 'when a rocket can launch'
+Test-Fact LaunchButtonSideScreen TriggerLaunch @('HasLaunchWarnings','CraftModuleInterface::CancelLaunch','CraftModuleInterface::TriggerLaunch') @() 'warnings need a second click'
+Test-Fact LaunchPadSideScreen RefreshWaitingToLandList @('ClusterGrid::GetEntitiesInRange','Clustercraft::get_Status','ldc.i4.2','Clustercraft::IsFlightInProgress','Clustercraft::get_Destination','Clustercraft::CanLandAtPad') @() 'which rockets can land'
+Test-Fact RocketModuleSideScreen UpdateButtonStates @('ReorderableBuilding::CanSwapUp','ReorderableBuilding::CanSwapDown') @() 'when a module can move'
+Test-Fact SelfDestructButtonSideScreen IsValidForTarget @('GameTags::RocketInSpace') @() 'a rocket in space can be given up'
+Test-Fact SelfDestructButtonSideScreen TriggerDestruct @('ldc.i4 -1061799784') @() 'by this event'
+Test-Fact WarpPortalSideScreen Refresh @('WarpPortal::get_ReadyToWarp','WarpPortal::get_IsWorking') @() 'the buttons of a teleporter'
+Test-Fact GeneShufflerSideScreen OnButtonClick @('GeneShuffler::get_WorkComplete','Workable::SetWorkTime','GeneShuffler::IsConsumed','GeneShuffler::RequestRecharge') @() 'the button of a neural vacillator'
+Test-Fact DispenserSideScreen Refresh @('IDispenser::HasOpenChore') @() 'order or cancel'
+Test-Fact SealedDoorSideScreen Refresh @('Door::get_isSealed') @() 'a sealed door'
+Test-Fact ReceptacleSideScreen UpdateState @('Uprootable::get_IsMarkedForUproot') @() 'removing a plant can be cancelled'
+Test-Fact 'TemporalTearOpener/Instance' '<OnSidescreenButtonPressed>b__19_0' @('TemporalTearOpener/Instance::FireTemporalTearOpener') @() 'what the confirmation does'
+Test-Fact 'GeothermalController/StatesInstance' 'ISidescreenButtonControl.OnSidescreenButtonPressed' @('GeothermalFirstEmissionSequence::Start') @() 'the last step is a film'
+Test-Fact JettisonableCargoModule/StatesInstance EmptyCargo @('ChooseLanderLocation') @() 'needs a place on the map'
+Test-Fact OrbitalDeployCargoModule/StatesInstance EmptyCargo @('DeployCargoPods') @() 'needs nothing else'
+Test-Fact LoreBearer OnSidescreenButtonPressed @('LoreBearer::OnClickRead') @() 'opens a window'
+Test-Fact Artable SetUserChosenTargetState @('Artable::SetDefault','stfld System.String Artable::userChosenTargetStage') @() 'the present work is gone at once'
+# copy_from is one use of the player's tool
+Test-Fact CopySettingsTool OnDragTool @('CopyBuildingSettings::ResolveLayer','CopyBuildingSettings::ResolveTarget') @() 'finds the target'
+Test-Fact CopySettingsTool OnDragComplete @('CopyBuildingSettings::ApplyCopy') @() 'and copies'
+Test-Fact CopyBuildingSettings ApplyCopy @('CopyBuildingSettings::copyGroupTag','KPrefabID::PrefabID','ldc.i4 -905833192') @() 'between objects of one kind or group'
+# What NotifierWatch.cs relies on
+Test-Fact LogicAlarm OnLogicValueChanged @('LogicAlarm::wasOn','LogicAlarm::PushNotification','LogicAlarm::pauseOnNotify','SpeedControlScreen::Pause','LogicAlarm::zoomOnNotify','GameUtil::FocusCameraOnWorld') @() 'the moment a notifier triggers, and its options'
+Test-Fact GameUtil FocusCameraOnWorld @('CameraController::ActiveWorldStarWipe') @() 'the camera move can change the active world'
+Confirm-That (@($game.GetType('GameUtil').Methods | Where-Object {$_.Name -eq 'FocusCameraOnWorld'}).Count -eq 1 -and @($game.GetType('LogicAlarm').Methods | Where-Object {$_.Name -eq 'OnLogicValueChanged'}).Count -eq 1) 'both exist once'
 # What Controls.cs calls to change something is what these panels and menus call
 # These belong to the panels too: the crew list, the looks, the recipe page, and the parts between a click and the setter
-$others='AssignmentGroupControllerSideScreen','CosmeticsPanel','UserNameable','SelectedRecipeQueueScreen','SliderSet','FlatTagFilterable','TreeFilterable'
+$more='AssignmentGroupControllerSideScreen','CosmeticsPanel','UserNameable','SelectedRecipeQueueScreen','SliderSet','FlatTagFilterable','TreeFilterable'
 $native=New-Object 'System.Collections.Generic.HashSet[string]'
-Get-Code @($screens+$menus+@($others | ForEach-Object {$game.GetType($_)})) | ForEach-Object {$null=$native.Add(($_ -replace '^\S+ ',''))}
-$setters=@($inside | Where-Object {$_ -match '^callv?i?r?t? ' -and $_ -notmatch '(System\.|UnityEngine\.|BenchRun\.|Newtonsoft\.)\S*::' -and $_ -match '::(set_|Set|Apply|Request|Queue|Change|Assign|Unassign|Create|Cancel|Toggle|Update|Select|Config|Clear|On|Trigger)'} | ForEach-Object {$_ -replace '^\S+ ',''} | Sort-Object -Unique)
+Get-Code @($screens+$menus+@($more | ForEach-Object {$game.GetType($_)})) | ForEach-Object {$null=$native.Add(($_ -replace '^\S+ ',''))}
+$setters=@($inside | Where-Object {$_ -match '^callv?i?r?t? ' -and $_ -notmatch '(System\.|UnityEngine\.|BenchRun\.|Newtonsoft\.)\S*::' -and $_ -match '::(set_|Set|Apply|Request|Queue|Change|Assign|Unassign|Create|Cancel|Toggle|Update|Select|Config|Clear|On|Trigger|Order|Drop|Reset|Start|Swap|Rotate|Land|Empty|Force)'} | ForEach-Object {$_ -replace '^\S+ ',''} | Sort-Object -Unique)
 $foreign=@($setters | Where-Object {!$native.Contains($_)})
 Confirm-That ($setters.Count -gt 40 -and !$foreign) "the panels use the same $($setters.Count) setters $foreign"
 # Reading must stay reading
 $acts=@(Get-Code @($own.GetType('BenchRun.InspectReader')) | Where-Object {$_ -match '^callv?i?r?t? ' -and $_ -notmatch '(System\.|UnityEngine\.|BenchRun\.|Newtonsoft\.)\S*::' -and $_ -match '::(set_|Set|Apply|Request|Queue|Change|Assign|Unassign|Create(?!Tooltip)|Cancel|Toggle|Update|Select|Config|Clear|On|Trigger|Add|Remove|Drop|Consume|Extract)'})
 Confirm-That (!$acts) "inspection calls nothing that changes the game $acts"
-# Private members that Controls.cs uses by name
-$source=[IO.File]::ReadAllText("$PSScriptRoot\Controls.cs");$count=0
+# Private members that Controls.cs and Actions.cs use by name
+$count=0
 $wrong=@(foreach($u in [regex]::Matches($source,'(Press|Peek)<([\w.]+)>\(\w[\w.]*,([^;]*?)\)')){
     $t=$game.GetType($u.Groups[2].Value.Replace('.','/'))
     if(!$t){if($u.Groups[2].Value -ne 'T'){$u.Value};continue}
@@ -181,8 +222,8 @@ $wrong=@(foreach($u in [regex]::Matches($source,'(Press|Peek)<([\w.]+)>\(\w[\w.]
     }
 })
 Confirm-That ($count -gt 25 -and !$wrong) "$count private members exist once $wrong"
-# Private fields that MapReader.cs reads to tell a reissued order from the old one, and the notifications for StatusReader.cs
-foreach($f in 'NotificationScreen::notifications System.Collections.Generic.List`1<Notification>','Uprootable::chore Chore','Harvestable::chore Chore','Clearable::clearHandle HandleVector`1/Handle<System.Int32>'){
+# Private fields that MapReader.cs reads to tell a reissued order from the old one, the notifications for StatusReader.cs, and the signal for NotifierWatch.cs
+foreach($f in 'NotificationScreen::notifications System.Collections.Generic.List`1<Notification>','Uprootable::chore Chore','Harvestable::chore Chore','Clearable::clearHandle HandleVector`1/Handle<System.Int32>','LogicAlarm::wasOn System.Boolean'){
     $t,$n,$k=$f -split '::| '
     Confirm-That (@($game.GetType($t).Fields | Where-Object {$_.Name -eq $n -and !$_.IsPublic -and !$_.IsStatic -and "$($_.FieldType)" -eq $k}).Count -eq 1) "$t.$n is a private $k"
 }

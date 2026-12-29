@@ -148,7 +148,7 @@ public static partial class ClusterUtil {
     public static int GetMyWorldId(this GameObject go){return World(go);}
     public static int GetMyWorldId(this KMonoBehaviour part){return World(part.gameObject);}
 }
-public static partial class DlcManager {public static bool IsExpansion1Active(){return true;}public static bool FeatureRadiationEnabled(){return true;}}
+public static partial class DlcManager {public static bool dlc=true;public static bool IsExpansion1Active(){return dlc;}public static bool FeatureRadiationEnabled(){return true;}}
 public static partial class GameUtil {
     public static GameObject GetTelepad(int world){return UnityEngine.Object.World.First(g=>g.name=="Headquarters");}
     public static void GetBreathableLegend(Element e,float mass,out Color c,out LocString l){c=new Color();l=e.id==SimHashes.Oxygen?STRINGS.UI.OVERLAYS.OXYGEN.LEGEND1:STRINGS.UI.OVERLAYS.OXYGEN.LEGEND4;}
@@ -247,7 +247,10 @@ public sealed partial class Door:KMonoBehaviour {}
 public sealed class SimCellOccupier:KMonoBehaviour {}
 public class Chore {public int id;public ChoreTarget target;}
 public sealed class Deconstructable:Workable {public Tag[] constructionElements;public Chore chore;public bool IsMarkedForDeconstruction(){return chore!=null;}}
-public sealed class Uprootable:Workable {Chore chore;public void Mark(int id){chore=new Chore{id=id};}public bool IsMarkedForUproot{get{return chore!=null;}}}
+public sealed class Uprootable:Workable {
+    void OnRefreshUserMenu(object o){if(chore==null)Menued.Button("Uproot","Remove this plant",()=>Mark(1));else Menued.Button("Cancel Uproot","",()=>chore=null);}
+    public void ForceCancelUproot(object o){chore=null;Did.It("cancel uproot");}
+    Chore chore;public void Mark(int id){chore=new Chore{id=id};}public bool IsMarkedForUproot{get{return chore!=null;}}}
 public sealed class Harvestable:Workable {Chore chore;public void Mark(int id){chore=new Chore{id=id};}public bool HasChore(){return chore!=null;}public bool CanBeHarvested;}
 public struct HandleVector<T> {public struct Handle {public int index;public bool IsValid(){return index!=0;}}}
 public sealed class Clearable:KMonoBehaviour {HandleVector<int>.Handle clearHandle;public void Mark(int n){clearHandle=new HandleVector<int>.Handle{index=n};}public int Now(){return clearHandle.index;}}
@@ -551,7 +554,7 @@ public static partial class Program {
         string start=reader.Start();
         Console.WriteLine(start);
         foreach(var q in a.Skip(1)){
-            if(Inspected(worlds,reader,q) || Configured(worlds,q) || Happens(q))continue;
+            if(Inspected(worlds,reader,q) || Configured(worlds,q) || Worked(worlds,q) || Happens(q))continue;
             // <world>,<left>,<bottom>,<width>,<height> is a map, <world>:<sections> a status, and reports|<cycles>|<metrics>|<expand> the Daily Reports
             Watch.On=true;
             string text=q.StartsWith("reports|")?BenchRun.ReportReader.Read(("s|get_"+q).Split('|')):q.Contains(':')?colony.Read(("s|get_status|"+q.Replace(':','|')).Split('|')):reader.Read(("s|get_map|"+q.Replace(',','|')).Split('|'));
