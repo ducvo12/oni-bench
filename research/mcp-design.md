@@ -2,7 +2,7 @@
 
 ## Session recap — December 28, 2026
 
-**Reviews 3 and 23 approved for First Night.** Windows added [configuration discovery and editing](#configuration-discovery-and-editing) and started [inspection](#approved-inspection-contract). [Agent-written scripts](#agent-written-scripts) are approved for First Night. The configuration follow-up is approved. Review 4 uses the Resources panel’s Available column. Review 5 covers unlocked buildings only. Review 6 limits events to the most recent advance. Next in the [tool order](#wider-review) is `get_orders`.
+**Reviews 3 and 23 approved for First Night.** Windows added [configuration discovery and editing](#configuration-discovery-and-editing) and started [inspection](#approved-inspection-contract). [Agent-written scripts](#agent-written-scripts) are approved for First Night. The configuration follow-up is approved. Review 4 uses the Resources panel’s Available column. Review 5 covers unlocked buildings only. Review 6 limits events to the most recent advance. Review 7 approves `get_orders`. Settle its compact response and filters before implementation.
 
 - **Working offline.** `get_map` has 41 boards including conditional radiation. `get_status` has eight sections. The two tools share world and object IDs. Live verification is outstanding. Keep the six-tool baseline as the default.
 - **Offline tested on Windows.** `get_reports` covers current and historical Daily Reports, metric selection and optional expansions per metric.
@@ -381,6 +381,14 @@ Include native power use and generation, consumption and production rates, heat,
 **Visibility and checks.** Apply player visibility at the time of the event. Hidden activity must not affect public numbering or counts. Exclude save paths and session metadata. Verify that an alert raised and cleared during one advance leaves both records, that repeated reads are stable and that a subsequent quiet advance returns no earlier events. Preserve existing object IDs when the window expires.
 
 **Hold implementation until review 32.** Design `get_events` and `advance` together, including interrupts and interval boundaries. Keep them separate tools. The current profile exposes `wait`. The [upstream reader](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api/ApiEvents.cs#L133-L149) pages by sequence number. The exact fields, filters and paging for the single interval remain open.
+
+## Review 7 — `get_orders`
+
+**Approved scope.** Provide a quick read-only list of outstanding player-visible orders. Include build (including utilities), dig, deconstruct, sweep, mop, harvest, uproot, wrangle, attack, disinfect, empty pipe and explicitly ordered repairs. Include pending configuration work such as enabling or disabling a building and adjusting a valve. Count a requested change once. Exclude completed and cancelled orders, routine automatic work and internal delivery or work steps.
+
+**Proposed contract.** Default to all visible pending orders in the active map world, including blocked and unreachable orders outside the viewport. Optional `world` selects another viewable world without moving the map. Match any value within each of `actions`, `targets` and `priorities`, and require all supplied filters to match. Use the map’s compact `orders` columns (`id`, `action`, `target`, `x`, `y`, `w`, `h`, `priority`). Preserve overlapping orders and return each multi-cell order once. Use `null` for absent priority. No artificial row cap.
+
+**Proposed configuration linkage.** Use `configure` for pending configuration orders, including enable and valve requests. Give each distinct pending order its own stable order ID. Inspecting it by ID should identify the owning building and the requested setting changes. Keep the existing building-level `pending_configuration` table keyed by `building_id`. Represent one native errand covering multiple changes once. A setting that takes effect immediately creates no pending row.
 
 ## Materials dictionary
 
