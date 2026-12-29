@@ -2,7 +2,7 @@
 
 ## Session recap — December 28, 2026
 
-**Reviews 3 and 23 approved for First Night.** Windows added [configuration discovery and editing](#configuration-discovery-and-editing) and started [inspection](#approved-inspection-contract). [Agent-written scripts](#agent-written-scripts) are approved for First Night. The configuration follow-up is approved. Review 4 uses the Resources panel’s Available column. Review 5 covers unlocked buildings only. Review 6 limits events to the most recent advance. Review 7 approves `get_orders` for First Night. Next is `find`.
+**Reviews 3 and 23 approved for First Night.** Windows added [configuration discovery and editing](#configuration-discovery-and-editing) and started [inspection](#approved-inspection-contract). [Agent-written scripts](#agent-written-scripts) are approved for First Night. The configuration follow-up is approved. Review 4 uses the Resources panel’s Available column. Review 5 covers unlocked buildings only. Review 6 limits events to the most recent advance. Review 7 approves `get_orders` for First Night. Review 8 covers `find`, including building listings.
 
 - **Working offline.** `get_map` has 41 boards including conditional radiation. `get_status` has eight sections. The two tools share world and object IDs. Live verification is outstanding. Keep the six-tool baseline as the default.
 - **Offline tested on Windows.** `get_reports` covers current and historical Daily Reports, metric selection and optional expansions per metric.
@@ -25,7 +25,7 @@ Duc is reviewing tools in order and decides keep, defer or remove. The reviewed 
 
 **Integration notes.** The Windows project now includes the C# reader in `bench-runner/game/MapReader.cs` and Python rendering and serving in `bench-runner/agent/map_boards.py` and `bench-runner/agent/map_server.py`. The worker adapted MIT code for duplicants, critters, ruins and geysers and included the license in `bench-runner/game/THIRD_PARTY_NOTICES.md`. The worker added a profile-specific `answer_tokens` setting of 200000 in `map-v1` after finding long answers could be truncated. Actual token cost and live behavior remain unverified.
 
-**Scope and progress.** The goal is to implement the full agreed design. First Night sets the initial milestone. All agreed work outside that milestone stays in scope unless Duc explicitly defers or removes it. No tool or overlay has been explicitly deferred or removed so far. At each handoff, list what was implemented, what was verified, what remains unfinished and any explicit deferrals or removals separately. Keep unresolved design questions distinct from unfinished implementation.
+**Scope and progress.** The goal is to implement the full agreed design. First Night sets the initial milestone. All agreed work outside that milestone stays in scope unless Duc explicitly defers or removes it. Review 9 excludes standalone `list_buildings`. At each handoff, list what was implemented, what was verified, what remains unfinished and any explicit deferrals or removals separately. Keep unresolved design questions distinct from unfinished implementation.
 
 ## Upstream reuse review
 
@@ -391,6 +391,12 @@ Include native power use and generation, consumption and production rates, heat,
 **Configuration linkage.** Use `configure` for pending configuration orders, including enable and valve requests. Give each distinct pending order its own stable order ID. Inspecting it by ID should identify the owning building and the requested setting changes. Keep the existing building-level `pending_configuration` table keyed by `building_id`. Represent one native errand covering multiple changes once. A setting that takes effect immediately creates no pending row.
 
 **Identity checks.** Share the run-wide sequential object and order allocator across worlds and tools. Verify that distinct orders on the same tile or building never share an ID, that the building retains its own ID and that inspection resolves each order correctly. Test cancellation and reissue even when the game recycles a handle, construction completion, repeated queries, server restart within the same run, and hidden or filtered orders. A stale ID must never resolve to a different object or order.
+
+## Reviews 8 and 9 — `find` and building listings
+
+**Approved.** Only `get_map` renders a viewport. Keep its Materials overlay unchanged. For natural elements return one table row per matching revealed cell, with individual coordinates. Do not compress rows into ranges or generate another board. Leave detailed object information to inspection. Omit upstream growth predictions and calculated geyser averages. Exclude standalone `list_buildings` and support listing finished buildings through `find` with `kind` set to `building` and no query. Preserve object IDs for `inspect_id`.
+
+**Proposed ordering and scope.** Drop nearest-first ranking and its `x` and `y` input parameters. Keep both coordinates in results. Scan top to bottom, left to right (descending y, ascending x), with object IDs breaking ties. Search the selected viewable world by default and offer an optional restriction to its saved viewport. Neither mode changes the map. Settle search kinds, filters and result size before implementation.
 
 ## Materials dictionary
 
@@ -826,7 +832,7 @@ Reference [upstream schema](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/bl
 | Positions | Tools in order |
 |---|---|
 | 1–7 | get_map, get_status, inspection (inspect_cell, inspect_id, inspect_dupe), get_resources, get_buildable, get_events, get_orders |
-| 8–13 | find, list_buildings, get_research, get_progress, get_skills, get_printables |
+| 8–13 | find, list_buildings (excluded), get_research, get_progress, get_skills, get_printables |
 | 14–18 | dig, build, cancel, build_path, deconstruct |
 | 19–23 | set_priority, harvest, sweep, mop, configuration (discovery and configure) |
 | 24–27 | set_chore_priority, set_schedule, learn_skill, move_to |
@@ -835,6 +841,6 @@ Reference [upstream schema](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/bl
 | 35–37 | get_lifecycle, load_save, save_checkpoint |
 | 38 | get_reports (reviewed alongside get_status) |
 
-The 38 review positions cover 41 planned tool names. First Night also adds `run_script` and five workspace operations outside that order. Review 3 splits inspection into three tools. Review 23 adds configuration discovery alongside editing. First Night includes positions 2–5, 7, 23 and 38. Positions 1, 6, 14–16 and 31–32 are also in the provisional First Night set. Keep planned, deferred, excluded and runner-only tools separate. Verify actual dispatch restrictions as well as the published schema.
+The 38 review positions cover 40 planned tool names after excluding standalone `list_buildings`. First Night also adds `run_script` and five workspace operations outside that order. Review 3 splits inspection into three tools. Review 23 adds configuration discovery alongside editing. First Night includes positions 2–5, 7, 23 and 38. Positions 1, 6, 14–16 and 31–32 are also in the provisional First Night set. Keep planned, deferred, excluded and runner-only tools separate. Verify actual dispatch restrictions as well as the published schema.
 
 First Night context — Windows headless, 3× simulation, build three cots before night and check the original duplicants sleeping at second 599. Pause while thinking. Bounded game-time advances with interrupts, no agent code while asleep. While awake the agent can script and explicitly invoke its own blueprints. Native placement, ordered partial batches, no strategic helpers. Runner owns lifecycle, speed, evaluation and budget. These constraints come from the original brief. The remaining tools have no final contracts yet.
