@@ -2,13 +2,13 @@
 
 ## Session recap — December 29, 2026
 
-**Next steps.** Implement the approved Windows follow-ups, then `sweep` and `mop`.
+**Next steps.** Implement the approved Windows follow-ups, then `sweep`, `mop` and the chore priority tools.
 
 **Windows checkpoint.** Windows reported `harvest` pushed to main at `79f14f0`. Offline only. 564 runner tests passed, 432 contract checks passed on rebuild and 50 interface tests ran with 10 skipped. Baseline unchanged. The terminology audit was read-only.
 
 **Follow-up checks.** Cancelling a harvest disables auto-harvest. A plot and its plant share a priority count. Disabling harvest cancels pending uproots. Omitted priority resets affected harvest and dig priorities to 5. The first approved live check should cover headless Printing Pod card generation, paused placement, Yellow Alert and large calls.
 
-**Resume at review 24, `set_chore_priority`.** Review 19 approves `set_priority` with native filters and shared priority counts. Review 18 approves `deconstruct` by layer or building ID. Review 16 approves `cancel` by rectangle or order IDs. Reviews 15 and 17 combine single placement and drag paths in `build`. Review 14 approves `dig` with signed rectangles and world-boundary clipping. Reviews 13, 29 and 30 approve `get_printables` and `choose_printable`, including rejection. Reviews 12 and 26 approve `get_skills` and `learn_skill` together for First Night, following research. Review 11 defers `get_progress`. Keep `get_events` on hold until the `advance` review (32).
+**Resume at review 25, `set_schedule`.** Review 19 approves `set_priority` with native filters and shared priority counts. Review 18 approves `deconstruct` by layer or building ID. Review 16 approves `cancel` by rectangle or order IDs. Reviews 15 and 17 combine single placement and drag paths in `build`. Review 14 approves `dig` with signed rectangles and world-boundary clipping. Reviews 13, 29 and 30 approve `get_printables` and `choose_printable`, including rejection. Reviews 12 and 26 approve `get_skills` and `learn_skill` together for First Night, following research. Review 11 defers `get_progress`. Keep `get_events` on hold until the `advance` review (32).
 
 - **Working offline.** `get_map` has 41 boards including conditional radiation. `get_status` has eight sections. The two tools share world and object IDs. Live verification is outstanding. Keep the six-tool baseline as the default.
 - **Offline tested on Windows.** `get_reports` covers current and historical Daily Reports, metric selection and optional expansions per metric.
@@ -582,6 +582,16 @@ Skip this tool for First Night. After First Night, revisit it solely for colony 
 
 **Checks.** Verify the installed game's floor rules and depth threshold, including just below, at and above the upstream 150 kg cutoff. Check existing marks, priority, cancellation, clipped selections, fog below visible liquid and scripted calls.
 
+## Review 24 — `get_chore_priorities` and `set_chore_priority` (approved for First Night)
+
+**Read.** Mirror the colony Priorities panel in a dedicated tool. `get_chore_priorities({})` returns every duplicant shown there. Optional `ids` restricts the rows to a nonempty array of duplicant IDs. Return one row per duplicant in a `priorities` table with `id`, `name`, then every visible chore category in panel order using its displayed name. An abbreviated example is `{"priorities":{"fields":["id","name","Digging","Cooking"],"rows":[[42,"Meep",5,0],[57,"Ada",3,null]]}}`. Reserve `null` for native incapability. Level 0 means player prohibition. Verify the native scale and category labels against the installed build.
+
+**Write.** Require a nonempty `ids` array and a nonempty `priorities` object, e.g. `{"ids":[42,57],"priorities":{"Digging":5,"Building":4,"Cooking":0}}`. Apply the same explicit preferences to each distinct target. Accept the labels returned by the reader. Require integer levels from 0 (prohibited) through 5 (highest), with 3 standard. Leave all omitted categories unchanged. Order priority defaults and Yellow Alert do not apply. Validate the request, category names and levels before editing. Respect native restrictions and never override incapability.
+
+**Results and verification.** Count each successful duplicant/category pair once in `changed` or `unchanged`. Keep successful changes on individual failures. Report failures only in the optional standard errors table, identifying the affected ID and, for preference failures, category. Use `object_unavailable` for inaccessible or stale IDs. Verify direct and scripted readback, duplicate IDs, partial failure, prohibited versus incapable, invalid requests, unchanged preferences and separation from order priorities. Neither tool moves the viewport or advances time.
+
+**Deferred.** Duc prefers the “Enable Proximity” setting on by default. Revisit the colony-wide setting separately. Leave the current setting and startup defaults untouched for this review.
+
 ## Materials dictionary
 
 Use [materials.csv](materials.csv) for the manually assigned, case-sensitive legend. Select the column for the requested filter. Each nonempty entry maps one character to an element ID within that column. A blank means no assignment there. Use IDs for lookups and localized names for display. Never regenerate letters from initials, the viewport, order of discovery or colony seed. Return only the legend entries needed by player-visible results. The full CSV is builder reference data.
@@ -1019,12 +1029,12 @@ Reference [upstream schema](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/bl
 | 8–13 | find, list_buildings (excluded), get_research, get_progress (deferred), get_skills, get_printables |
 | 14–18 | dig, build, cancel, build_path (merged into build), deconstruct |
 | 19–23 | set_priority, harvest, sweep, mop, configuration (discovery and configure) |
-| 24–27 | set_chore_priority, set_schedule, learn_skill, move_to |
+| 24–27 | chore preferences (get_chore_priorities, set_chore_priority), set_schedule, learn_skill, move_to |
 | 28–30 | set_research, choose_printable, reject_printables |
 | 31–34 | batch, advance (finish get_events here before implementing it), wait, set_speed |
 | 35–37 | get_lifecycle, load_save, save_checkpoint |
 | 38 | get_reports (reviewed alongside get_status) |
 
-The 38 review positions cover 40 planned tool names after excluding standalone `list_buildings`. First Night also adds `run_script` and five workspace operations outside that order. Review 3 splits inspection into three tools. Review 23 adds configuration discovery alongside editing. First Night includes positions 2–5, 7, 10, 23, 28 and 38. Positions 1, 6, 14–16 and 31–32 are also in the provisional First Night set. Keep planned, deferred, excluded and runner-only tools separate. Verify actual dispatch restrictions as well as the published schema.
+The 38 review positions include merged and excluded tools. First Night also adds `run_script` and five workspace operations outside that order. Review 3 splits inspection into three tools. Reviews 23 and 24 pair observation and editing. First Night includes positions 2–5, 7, 10, 23–24, 28 and 38. Positions 1, 6, 14–16 and 31–32 are also in the provisional First Night set. Keep planned, deferred, excluded and runner-only tools separate. Verify actual dispatch restrictions as well as the published schema.
 
 First Night context — Windows headless, 3× simulation, build three cots before night and check the original duplicants sleeping at second 599. Pause while thinking. Bounded game-time advances with interrupts, no agent code while asleep. While awake the agent can script and explicitly invoke its own blueprints. Native placement, ordered partial batches, no strategic helpers. Runner owns lifecycle, speed, evaluation and budget. These constraints come from the original brief. The remaining tools have no final contracts yet.
