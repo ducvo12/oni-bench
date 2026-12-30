@@ -26,7 +26,7 @@ CPU, MEMORY = 5, 256 << 20          # seconds and bytes for one script
 IDLE, WHOLE = 20, 150               # real seconds: without a call and without an end, and in all. Codex waits at least 240 for an answer
 HEAD, ARGUMENTS = 1 << 16, 4 << 20  # bytes of the parts of a question. The MCP server has the same limit for a line
 OUTSIDE = ('wait', 'submit', 'run_script')       # time, the end of the run and more scripts are not for scripts
-CHANGING = ('dig', 'build', 'cancel', 'deconstruct', 'set_priority', 'harvest', 'sweep', 'build_cot', 'configure', 'set_research', 'learn_skill', 'choose_printable', 'write_file', 'edit_file', 'delete_file')
+CHANGING = ('dig', 'build', 'cancel', 'deconstruct', 'set_priority', 'harvest', 'sweep', 'mop', 'build_cot', 'configure', 'set_research', 'learn_skill', 'choose_printable', 'write_file', 'edit_file', 'delete_file')
 HOST = Path(__file__).with_name('script_host.py')
 WHY = dict(
     script_error='The script failed.', result_not_json='The script returned something that is not JSON.', result_too_large=f'The result has more than {ANSWER} characters. Return less.',
@@ -72,13 +72,13 @@ def settle(given):
 
 
 def idle(name, answer):
-    """Does the answer of a tool that changes something say that nothing changed? A dig can also mark plants or give a new priority, and a harvest that is switched off can cancel an uproot, which their numbers leave out. A sweep can give a new priority to items that were marked."""
+    """Does the answer of a tool that changes something say that nothing changed? A dig can also mark plants or give a new priority, and a harvest that is switched off can cancel an uproot, which their numbers leave out. A sweep or a mop can give a new priority to what was marked."""
     if name == 'dig':
         return not any(n for k, n in json.loads(answer).items() if k not in ('unrevealed', 'insufficient_skill'))
     if name == 'harvest':
         body = json.loads(answer)
         return not body['changed'] and (body['harvest_when_ready'] or not body['unchanged'])
-    if name == 'sweep':
+    if name in ('sweep', 'mop'):
         body = json.loads(answer)
         return not body['marked'] and not body['already_marked']
     # a technology that is completed already, a place that the game refuses, no new order or connection, nothing to cancel, or no other priority

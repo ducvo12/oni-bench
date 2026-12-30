@@ -166,6 +166,15 @@ def tidy(marks, verb, asked, *more):
     return {k: v for k, v in seen.items() if k != 'not_deconstructable'}
 
 
+def wipe(mops, *ends):
+    """One pool, enough for the way of a call through the runner. test_mop.py has the real rules."""
+    left, bottom, right, top = map(int, ends)
+    cells = [(x, y) for x in range(100, 106) for y in (206, 207) if left <= x <= right and bottom <= y <= top]
+    kinds = ['no_floor' if y == 207 else 'too_deep' if x == 105 else 'already_marked' if (x, y) in mops else 'marked' for x, y in cells]
+    mops.update(c for c, kind in zip(cells, kinds) if kind == 'marked')
+    return {k: kinds.count(k) for k in ('marked', 'already_marked', 'too_deep', 'no_floor')}
+
+
 def rank(levels, verb, asked, *more):
     """Two settings, one of which two IDs lead to. Enough for the way of a call through the runner. test_priority.py has the real rules."""
     places = {(101, 206): 'o7101', (108, 206): 'o7102'}
@@ -227,7 +236,7 @@ def inspection(verb, asked, *more):
 
 
 def game():
-    tree, school, pod, blueprints, wrecks, swept, levels, crops = Research(), Skills(), Pod(), [], set(), set(), {}, {}
+    tree, school, pod, blueprints, wrecks, swept, mops, levels, crops = Research(), Skills(), Pod(), [], set(), set(), set(), {}, {}
     g = dict(phase='Ready', note='Ready', clock=76.1, goal=0, done=0, stock=820.0, digs=set(), plans=[], cots=[], dug=0)
 
     def report():
@@ -313,6 +322,8 @@ def game():
                     put('harvest' + op.suffix, json.dumps(reap(crops, verb, x, y, *more) if verb == 'harvest_ids' or x in worlds else {}))
                 elif verb in ('sweep_area', 'sweep_ids'):
                     put('sweep' + op.suffix, json.dumps(tidy(swept, verb, x, y, *more) if verb == 'sweep_ids' or x in worlds else {}))
+                elif verb == 'mop_area':
+                    put('mop' + op.suffix, json.dumps(wipe(mops, y, *more[:3]) if x in worlds else {}))
                 elif verb in ('get_configure', 'configure'):
                     put('configure' + op.suffix, json.dumps(panel(verb, y)))
                 elif verb.startswith('inspect_'):

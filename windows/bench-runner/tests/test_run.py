@@ -138,6 +138,8 @@ MOVES = dict(
     sweep=[[call('sweep', x=101, y=206)], [call('sweep', x=100, y=210, w=4, h=-10 ** 20, priority='!')], [call('sweep', ids=[9999])], [call('sweep', x=1, y=1, world=3)],
            [call('sweep', x=1, y=1, ids=[1])], [call('sweep', x=1, y=1, materials=['Copper Ore'])], [call('run_script', code='return [sweep(x=108, y=206), sweep(x=108, y=206, h=3, priority=9)]')],
            [call('wait', seconds=30)], [call('get_sandstone')], [call('submit')]],
+    mop=[[call('mop', x=103, y=206, w=-2, priority='!')], [call('mop', x=-10 ** 20, y=205, w=10 ** 21, h=3)], [call('mop', x=5, y=5, w=0)], [call('mop', x=1, y=1, world=3)], [call('mop', x=1)], [call('mop', ids=[1])],
+         [call('run_script', code='return [mop(x=100, y=206)["marked"] for _ in range(2)]')], [call('wait', seconds=30)], [call('get_sandstone')], [call('submit')]],
     harvest=[[call('harvest', x=101, y=206)], [call('harvest', x=100, y=210, w=4, h=-10 ** 20, enable=False)], [call('harvest', x=101, y=206, w=8, priority='!')], [call('harvest', ids=[9999], enable=False)],
              [call('harvest', x=1, y=1, world=3)], [call('harvest', x=1, y=1, ids=[1])], [call('harvest', x=1, y=1, enable='no')],
              [call('run_script', code='return [harvest(x=108, y=206, enable=False, priority=9), harvest(x=108, y=206, h=3, enable=False)]')], [call('wait', seconds=30)], [call('get_sandstone')], [call('submit')]],

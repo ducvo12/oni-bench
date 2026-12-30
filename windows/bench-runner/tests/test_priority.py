@@ -366,7 +366,7 @@ raise ValueError([first["changed"], again["unchanged"], stale["errors"]["rows"],
         said = 'Accepts integers 1–9 or `"!"` for Yellow Alert. Omitting priority applies 5, overwriting existing priorities wherever the native action sets priority.'
         self.assertIn(said, (test_run.ROOT.parent / 'research/mcp-design.md').read_text(encoding='utf-8'))
         tools = {t['name']: t['inputSchema'] for t in self.open().server.session.tools}
-        for name in 'dig', 'build', 'deconstruct', 'harvest', 'sweep':
+        for name in 'dig', 'build', 'deconstruct', 'harvest', 'sweep', 'mop':
             field = tools[name]['properties']['priority']
             self.assertEqual((field['enum'], field['default'], field['description'][:len(said)]), ([*range(1, 10), '!'], 5, said), name)
             self.assertNotIn('priority', tools[name].get('required', []), name)
