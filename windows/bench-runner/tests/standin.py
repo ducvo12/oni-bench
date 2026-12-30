@@ -56,7 +56,7 @@ def take(name):
 def panel(verb, more):
     """A storage bin, enough for the way of a call through the runner. test_configure.py has the real rules."""
     if verb == 'get_configure':
-        return dict(type='StorageBin', settings=dict(sweep_only=dict(type='boolean')))
+        return dict(type='Storage Bin', settings=dict(sweep_only=dict(type='boolean')))
     request = json.loads(base64.urlsafe_b64decode(more + '=' * (-len(more) % 4)))
     if 'settings' not in request:
         return dict(applied={}, pending=request) if 'action' in request else dict(applied=dict(copy_from='\x01' + request['copy_from']), pending={})
@@ -139,11 +139,11 @@ def blueprint(plans, verb, kind, way, priority, materials, points):
     if verb == 'drag':
         new = {(x, y) for a, b in zip(path, path[1:]) for x in range(min(a[0], b[0]), max(a[0], b[0]) + 1) for y in range(min(a[1], b[1]), max(a[1], b[1]) + 1)} - set(plans)
         plans += new
-        return dict(placed=len(new), joined_existing=0, skipped=0, materials=(materials or ['Sandstone']) if new else [], warnings=[], reason=None, code=None)
+        return dict(placed=len(new), joined_existing=0, skipped=0, materials=(materials or ['Sandstone']) if new else [], warnings=[], reason=None, code=None, covers=[])
     if path[0] in plans:
         return dict(accepted=False, reason='Must be built in unoccupied space')
     plans.append(path[0])
-    return dict(accepted=True, key=f'o{7000 + len(plans)}', materials=materials or ['Sandstone'], warnings=['Colony Lacks Skill'] if priority == '!' else [])
+    return dict(accepted=True, key=f'o{7000 + len(plans)}', materials=materials or ['Sandstone'], warnings=['Colony Lacks Skill'] if priority == '!' else [], covers=[])
 
 
 def wreck(marks, verb, asked, *more):
@@ -186,7 +186,7 @@ def reap(crops, verb, asked, *more):
     changed = 0
     for k in chosen:
         old = crops.get(k, ('1', '5'))
-        crops[k] = more[-2], old[1] if more[-1] == '-' else more[-1]
+        crops[k] = tuple(more[-2:])
         changed += crops[k] != old
     return dict(changed=changed, unchanged=len(chosen) - changed, ready_now=int('o7201' in chosen), refused=refused, faults=[])
 

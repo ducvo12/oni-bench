@@ -51,6 +51,6 @@ namespace BenchRun {
             if(screen)foreach(Tag tag in ((IDictionary)onScreen.GetValue(screen)).Keys)order.Add(tag,order.Count);
             return order;
         }
-        static string Name(Tag tag){return MapReader.Clean(tag.ProperNameStripLink());}
+        static string Name(Tag tag){return MapReader.Label(tag.ProperNameStripLink());}
     }
 }

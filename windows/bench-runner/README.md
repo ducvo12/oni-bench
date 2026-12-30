@@ -51,7 +51,7 @@ The six tools of `baseline-v1`, all but `dig` unchanged, a `dig` for whole recta
 - `world` picks a planetoid or a rocket interior by its number: 1 is home, others are numbered when they can first be viewed. `get_status` lists them. `Worlds` in
   `MapReader.cs` keeps the numbers for a run, for both tools.
 - The current world, a viewport per world, the IDs and the information alerts given so far are in `map.state` in the session folder. Every raw reading stays there as
-  `map.<n>`, `colony.<n>`, `reports.<n>`, `resources.<n>`, `buildable.<n>`, `orders.<n>`, `find.<n>`, `research.<n>`, `skills.<n>`, `printables.<n>`, `dig.<n>`, `place.<n>`, `cancel.<n>`, `deconstruct.<n>`, `priority.<n>`, `harvest.<n>`, `configure.<n>` or `inspect.<n>`. `get_reports`, `get_resources`, `get_buildable`, the research and the skill tools change none of the rest. `get_orders`, `find`, configuration and inspection only add IDs for what they name, `get_printables` one for an offer and `build` one for a single blueprint. `choose_printable`, `dig`, `cancel`, `deconstruct`, `set_priority` and `harvest` change none of it.
+  `map.<n>`, `colony.<n>`, `reports.<n>`, `resources.<n>`, `buildable.<n>`, `orders.<n>`, `find.<n>`, `research.<n>`, `skills.<n>`, `printables.<n>`, `dig.<n>`, `place.<n>`, `cancel.<n>`, `deconstruct.<n>`, `priority.<n>`, `harvest.<n>`, `configure.<n>` or `inspect.<n>`. `get_reports`, `get_resources`, `get_buildable`, the research and the skill tools change none of the rest. `get_orders`, `find`, configuration and inspection only add IDs for what they name, `get_printables` one for an offer, and `build` one for a single blueprint and for the orders in `canceled_with_blueprint`. `choose_printable`, `dig`, `cancel`, `deconstruct`, `set_priority` and `harvest` change none of it.
   `alarms` has every trigger of an Automated Notifier.
 - `get_status` gives numbers with the digits the game shows. `contract.ps1` checks the formats in the installed game. Three things to know:
   - The game shows no overall research percentage, only the bar on the research button. `progress_pct` is that bar.
@@ -65,12 +65,15 @@ The six tools of `baseline-v1`, all but `dig` unchanged, a `dig` for whole recta
   - All 15 rows are always there. The game hides Attribute Increases while it is zero. It also has four more lines, shown only when not zero, that the design does not
     list: Diseases Contracted, Restroom Accidents, Toilet Emissions and Sublimation. They are not returned.
   - Any number of cycles can be asked for at once. Only `answer_tokens` below limits the answer.
+- **Names are those that the player reads**, with spaces and the game's own upper and lower case: "Storage Bin", "Copper Ore", "Carbon Dioxide", "Unbreathable". An input takes the same names and ignores case and spaces. What has no name in the
+  game is `unnamed`. A key of the game is in no answer. A script or an analysis of runs before profile version 1.20.0 that compares names has to change: building types had no spaces (`StorageBin`), map legends were in small letters, circuits
+  were `idle` and `active` (now `Inactive` and `Safe`), an injury was `scuffed` or worse (now `Minor`, `Moderate`, `Severe`), and `get_research` had the empty `materials_` columns.
 - `get_resources` gives the rows and the column Available of the Resources panel, without opening it. `contract.ps1` checks how the installed game fills them. To know:
   - Available is what the game has counted in that world, without what is reserved. The game usually reserves a material, not its category, so a category can show more than its rows together. For food the
     panel does not subtract reservations.
   - The panel has a row for every resource that was ever discovered, also in another world, and also with 0. Folded categories, the search field and pinned rows make no difference here.
   - Items under the fog count, as on the panel. The answer has no places.
-  - A name that is not in the panel is an error for the whole call. The words are the same for a resource that does not exist and one that was not discovered. Upper and lower case make no difference.
+  - A name that is not in the panel is an error for the whole call. The words are the same for a resource that does not exist and one that was not discovered. Upper and lower case and spaces make no difference.
   - `available` is null where the panel shows "...": the game has not counted that world yet. That can last in a world where nothing has ever been lying around. The design does not mention it.
   - The unit is always `units` for counts, also for 1, and `kcal` for food. If the game is set to pounds, this still gives the digits of the metric display.
   - The game counts one kind of item per frame. The runner waits for a full count of the home world before each reading. A world with more kinds of items can be a moment behind, as on the panel.
@@ -100,7 +103,7 @@ The six tools of `baseline-v1`, all but `dig` unchanged, a `dig` for whole recta
   - The game side reads the whole kind, and `agent/find.py` chooses by name and view, sorts, counts and limits. Only the rows that are returned take IDs. `total` is the number before `limit`.
   - The order is that of the map: by the first visible tile, from the top down and from left to right. With `x` and `y` it is the squared distance to the nearest visible tile, and with `viewport_only` only tiles in the view count.
     `x`, `y`, `w`, `h` in the row are always those of the whole thing, as on the map.
-  - A name matches the column `type`, or the name that the thing has in the game. Case and spaces are ignored, because the tools write "Insulated Tile" as InsulatedTile. The design only asks for case.
+  - A name matches the column `type`, or the name that the thing has in the game. Case and spaces are ignored, as everywhere where a name is given.
   - `element` has the solid tiles of the ground, liquids, gases and vacuum, without solid tiles that a building made. `geyser` is everything with the game's part Geyser, also vents and volcanoes. `feature` is the rest on the
     building layer that nobody built. A joint plate is a `building` and a `utility`, as for `inspect_cell`. An egg is `debris`.
   - `stored` has the stacks that the storage panel of a building lists, with the ID of the building and none of their own. What a duplicant carries, what a pipe holds and what waits at a construction site is not in it.
@@ -108,12 +111,11 @@ The six tools of `baseline-v1`, all but `dig` unchanged, a `dig` for whole recta
   - `"incomplete":true` when the contents of a building or another thing could not be read.
   - Each call reads the whole world. How long that takes in a real colony has not been measured, and an answer such as every tile of Oxygen can be very long.
 - `get_research` shows the queue and the research tree, and `set_research` selects a technology. Both use the names of the game as the only keys. To know:
-  - **The installed game has no type of research called Materials Study.** The design has columns for Novice, Advanced, Materials Study and Applied Sciences. The game has Novice (`basic`), Advanced (`advanced`), Applied Sciences
-    (`nuclear`, made at the building Materials Study Terminal), and as the fourth Data Analysis (`orbital`) with Spaced Out or Interstellar (`space`) without it. So `materials_required` and `materials_completed` are
-    always null, and a colony whose technologies need the fourth type gets `data_analysis_` or `interstellar_` columns after the approved ones. The tool description says so. The design should decide on the final columns.
+  - There is a pair of columns for each type of research that the game shows: Novice (`basic`), Advanced (`advanced`) and Applied Sciences (`nuclear`, made at the building Materials Study Terminal). A colony whose technologies need
+    the fourth type also gets a pair for Data Analysis (`orbital`, with Spaced Out) or Interstellar (`space`, without it). The filters make no difference to that. Which types each combination of DLCs has was not checked live.
   - Points are the two numbers under a technology on the research screen. For a completed one the screen shows the full cost as reached, also when the technology came without points.
   - Rows go by the queue for `current`, otherwise from branch to branch as on the screen, then by tier. An unknown name is an error even if the scope would leave it out. Case and spaces are ignored, as for `get_buildable`.
-  - `unlocks` has the names of the screen. A building's name without spaces is its `type` in the other tools, and `unlocks` takes both.
+  - `unlocks` has the names of the screen. A building's name is its `type` in the other tools.
   - `set_research` calls what a click on a technology calls, so the game replaces the queue and adds the unfinished prerequisites. A click on a queued technology would take it out of the queue instead. The tool never does that:
     the same target again gives the same queue, and a queued prerequisite shortens the queue to what that one needs. A completed technology is refused before the game is asked.
   - The game greys out the research screen until the colony has a research building. The design has no such rule, so `set_research` works without one, and `missing_research_building` names it.
@@ -154,8 +156,10 @@ The six tools of `baseline-v1`, all but `dig` unchanged, a `dig` for whole recta
 - `dig` orders the digging of a rectangle with signed lengths and answers with counts. The call to the game is `dig_area`. `baseline-v1` keeps its `dig` for one cell. To know:
   - **It does for each tile what a drag of the player's dig tool does**, as traced in the installed game: it asks whether the tile is revealed and then has the game's own dig action mark it. A drag gives
     no order for unrevealed tiles, so there is none here either. They are only counted in `unrevealed`, and nothing else is read about them.
-  - It does not move a real box, for three reasons. The box only reaches the world on the screen. It would give orders that are there already the new priority. And with the filter that the tool starts with, it marks plants for uprooting.
-    **So plants stay as they are, which differs from a drag by hand.** The design has no count for them. The natural background behind open tiles stays too, as with the tool's own default.
+  - It does not move a real box, because that only reaches the world on the screen.
+  - **An order that is there already gets the priority of the call**, also the 5 that holds without one. It keeps its ID and counts as `already_marked`.
+  - **Plants are marked for uprooting**, as with the filters that the tool starts with. One revealed tile of a plant in the rectangle is enough. As with the tool, the order keeps the priority of the plant. The answer has no count for them:
+    the design only proposes `uproot_marked`. `get_orders` shows them. The natural background behind open tiles stays, as with the tool's own default.
   - `undiggable` are built tiles and those with a hardness of 255. The game lets the tool mark the latter, and the marker takes itself back at once.
   - `insufficient_skill` counts the new orders on which the game itself shows that nobody in that world has the skill. A new order starts one frame after it was placed, also while the game is paused, and shows this from then on. If
     one has not started after 30 frames, the value is null.
@@ -166,9 +170,13 @@ The six tools of `baseline-v1`, all but `dig` unchanged, a `dig` for whole recta
     So the default materials, the check of the place, replacements, connections and the order are the game's own. Nothing here chooses a material, a place or a way around something.
   - The default materials are what the menu selects: the last choice for this building in this world while there is enough of it, otherwise by the game's rule for the stock, which keeps a few materials for last. The menu remembers each
     choice, also one of `build`. A material that is named and short is refused, never replaced.
-  - **Only the world that the game shows can be built in.** The menu, its stock and its tool belong to that world, and the helper never switches it. Another one gives an error.
-  - The game's tool only asks whether the tile at the mouse is revealed, and then its answer tells of the others. So a place is refused, or left out of a drag, unless all tiles of the building and those that the game checks for its support
-    are revealed. By hand a building can be placed partly in the fog.
+  - **It builds in every world that the player can view.** The menu, its stock and its tool belong to the world that the game shows. So for another one the helper shows that world while the game is paused, waits until the game has
+    counted the stock there, builds, and shows the first one again, also after a refusal or a fault. If it cannot go back, the run ends. The game itself keeps the place and zoom of its camera for each world. The view of `get_map` is
+    something of the agent side and does not change. `contract.ps1` checks that nothing else switches worlds. **This switch has not been tried live.**
+  - **In the fog it does what the tool does by hand.** The tool only asks whether the tile at the mouse is revealed. The rest of the building can be hidden, and the reason of a refusal is the one on the card at the mouse, which can
+    then come from a hidden tile. Nothing beyond that card is told: `canceled_with_blueprint` and the counts leave out what only the fog hides.
+  - `canceled_with_blueprint` has the digs and uproots under the new blueprints that somebody ordered before, if the player can see them. They stay in force. The game removes what is left of them when the blueprint is cancelled or done, also an
+    uproot under a wire or pipe. What the blueprint ordered for itself is not in it. A dig under a blueprint takes the priority of the blueprint, an uproot keeps its own.
   - `x`, `y` is the bottom-left tile of the building as it will stand. The points of `path` are where the mouse is, which is the tile that the game counts from. A drag starts there, so its spacing is that of a player.
   - A drag is a click on each tile for buildings and tiles, because that is what the tool does. All clicks of about half a second go into one frame, since the menu can take the tool away between two frames. That happens if the
     material has run out or if there can only be one of the building. The rest counts as `skipped` then, with a `reason` for the first case. Within one frame the game would put the next building over one that can be turned and has not
@@ -195,7 +203,7 @@ The six tools of `baseline-v1`, all but `dig` unchanged, a `dig` for whole recta
   - **The filters are those of the installed game:** `buildings`, `power_wires`, `liquid_pipes`, `gas_pipes`, `conveyors`, `automation` and `background`. The design also proposed `tiles`, but the menu of the deconstruct tool has no such filter.
     Tiles and ladders are on the layer of buildings there. So `tiles` is an error that says so. The game itself tells the layer of each building, see `contract.ps1`.
   - A few buildings are on a layer that no filter has: the oil well, the reef generator and the drill of an underwater vent. As with "All" in the game, they are only taken without filters, or by ID.
-  - **Blueprints are not touched.** The tool of the game does not mark them either, but it gives them the priority of the drag. This does not, and it does not change the priority of a building that was marked before.
+  - **Blueprints are not touched.** The tool of the game does not mark them either, but it gives them the priority of the drag. This does not. **It also differs for a building that was marked before:** the tool gives it the new priority, and here it keeps its own, as the design says.
   - The tool of the game also orders the demolition of ruins and takes down a few things that are no buildings, such as landers and clothes hangers. Here a ruin that is a building counts as `not_deconstructable`, and the rest is left out,
     because `get_orders` does not know such orders.
   - The game decides what can be taken down. Neither the Printing Pod nor a Mini-Pod can. A building that a blueprint is going to replace gets no order, without a word from the game. It counts as `not_deconstructable` too.
@@ -214,10 +222,10 @@ The six tools of `baseline-v1`, all but `dig` unchanged, a `dig` for whole recta
   - If the game fails after something may have been changed, the run ends, as with the orders.
 - `harvest` sets whether plants are harvested when they are ripe, in a rectangle by the rules of `dig` or by their IDs. The calls to the game are `harvest_area` and `harvest_ids`. To know:
   - It works on every plant that has the setting in the game, wild or farmed, ripe or not, and on trunks. Plants without a harvest are skipped, or `not_harvestable` with `ids`.
-  - **It does two things less than the player's tool**, see `contract.ps1`. The tool also gives every plant the priority that was chosen last. And when it switches the setting off, it sends the plant the event that cancels everything, which also takes back an uprooting.
-    Here the priority only changes if the request has one, and an uprooting stays. A farm plot and its plant share one priority, as with `set_priority`.
+  - **As with the player's tool, every chosen plant gets the priority**, whether the setting is switched on or off or was so before. Without one in the request that is 5. A farm plot and its plant share one priority, as with `set_priority`, and only the plant is counted.
+  - **Switching it off also takes back an uproot that waits at the plant**, as with the tool, which sends the event that cancels everything. The numbers do not tell. A trunk without a harvest of its own does not listen to that event for its uproot, so there it stays, as in the game.
   - Switching it on orders a ripe plant at once. `get_orders` lists that, also if the setting was on before and the harvest was an automatic one. That alone counts as `unchanged`. What gets ripe later is automatic, also at the same plant.
-  - Switching it off cancels a waiting harvest. This counts as `changed`, also if only the harvest was left.
+  - Switching it off cancels a waiting harvest. This counts as `changed`, also if only the harvest was left. So does a new priority alone.
   - A trunk passes the setting on to its branches, also to ones that were not chosen. The answer only counts the chosen ones. A harvest that waits at a branch stays until the branch is chosen.
   - `harvest_when_ready` in the answer is the setting that was asked for, `true` or `false`.
   - If the game fails after something may have been changed, the run ends, as with the orders.
@@ -242,7 +250,7 @@ The six tools of `baseline-v1`, all but `dig` unchanged, a `dig` for whole recta
     but in this game a duplicant turns it.
   - Two additions to the design: the error `not_fully_applied`, for a fault of the game after the first change, and `"incomplete":true` in `get_configure`, when a control could not be
     read. `faults` in `server.jsonl` names the reason for the operator.
-  - An option is named as in the game. Options with the same name also have what tells them apart: the ingredients of a recipe, otherwise the internal name.
+  - An option is named as in the game. Options with the same name also have what tells them apart: the ingredients of a recipe, a place on the star map, otherwise a number that stays the same for the run. A name that the game leaves empty is `unnamed`. The game's own keys are never shown.
 - **The options `pause` and `zoom` of the Automated Notifier** can be set, but only `advance` will give them their full meaning. Until then, with `wait`:
   - `pause` stops the game as it does for a player. The bridge then ends the stretch early, and `wait` treats that as a failure, so **the run ends**. The setting says so to the agent.
   - `zoom` has no effect. The game does not move its own camera either, because that can change the active world, on which the runner depends. `Mod.cs` keeps this out, only with the readings of `map-v1`.
@@ -253,7 +261,7 @@ The six tools of `baseline-v1`, all but `dig` unchanged, a `dig` for whole recta
 - The inspection tools only read. `contract.ps1` checks that `InspectReader.cs` calls nothing that changes the game. To know:
   - `inspect_cell` and `inspect_id` return the same record for the same object. An object on several of the tiles comes once. `errors` lists what could not be returned, and the rest is still there.
   - There is no limit on targets, statuses, stored stacks or loose stacks. `answer_tokens` below limits the answer, and the time for a large request has not been measured in the game.
-  - `type` is the compact name of `get_map` and `name` is the one that the game shows. The design's example has the shown name under `type`.
+  - `type` is the name of the kind, as in `get_map`, and `name` is the one of this very thing, such as that of a duplicant or a building with a name of its own.
   - Stored stacks have no ID. A loose stack has one for as long as the game keeps the same object. After a split or merge, the game decides which object that is.
   - `configuration` has the values that hold now, in the terms of `configure`. While a request waits, `pending_configuration` has the requested value under the same `building_id`. It goes away once the
     errand is done.

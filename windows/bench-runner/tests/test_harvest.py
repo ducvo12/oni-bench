@@ -1,7 +1,7 @@
 """harvest of map-v1 offline: the real server on game/HarvestOrder.cs, compiled with the stand-ins of stub/, then the whole runner. ONI is not touched.
 
 The stand-in plants (stub/Inspect.cs, Game.cs and Harvest.cs) work as traced in the installed game: the setting orders the harvest of a ripe plant at once, does not take
-a waiting one back by itself, has nothing to do with the priority, and passes from a trunk to its branches. game/contract.ps1 checks that the installed game does so.
+a waiting one back by itself, has nothing to do with the priority, and passes from a trunk to its branches. The button that switches it off also cancels an uproot. game/contract.ps1 checks that the installed game does so.
 Real harvests need a live run.
 """
 import json
@@ -180,12 +180,31 @@ class HarvestTest(unittest.TestCase):
         self.assertEqual(s.harvest(bean), done(True, 1, 0, 1))
         self.assertEqual(s.harvests(), dict(Bean=5))
 
-    def test_uprooting_is_separate(self):
-        s = self.open(steps=[crop('Bean', 5, 27), 'mark=uproot,Bean', 'ripe=Bean'])
+    def test_uprooting(self):
+        """Switching the harvest off cancels an uproot too, also if nothing else changes. Switching it on does not."""
+        for ripe in 0, 1:
+            for given in dict(x=5, y=27), dict(ids=True):
+                s = self.open(steps=[crop('Bean', 5, 27), 'mark=uproot,Bean', crop('Reed', 6, 27), 'mark=uproot,Reed', *['ripe=Bean'] * ripe])
+                if 'ids' in given:
+                    given = dict(ids=[s.plant(5, 27)])
+                order, other = s.order('uproot', 5, 27), s.order('uproot', 6, 27)
+                self.assertEqual(s.ask('harvest', **given), done(True, 0, 1, ripe))
+                self.assertEqual(s.order('uproot', 5, 27), order)
+                self.assertEqual(s.ask('harvest', **given, enable=False), done(False, 1, 0, ripe))
+                self.assertTrue(s.gone(order))
+                self.assertEqual(s.order('uproot', 6, 27), other, 'only at the chosen plant')
+                self.assertEqual(s.harvests(), {})
+                s.then('mark=uproot,Bean')
+                order = s.order('uproot', 5, 27)
+                self.assertEqual(s.ask('harvest', **given, enable=False), done(False, 0, 1, ripe), 'neither the setting nor the priority')
+                self.assertTrue(s.gone(order))
+
+    def test_a_trunk_keeps_its_uproot(self):
+        """As in the game, where only a plant with a harvest of its own hears of it"""
+        s = self.open(steps=[crop('Left', 4, 27), 'mark=uproot,Left', 'trunk=Trunk,5,27,Left', 'mark=uproot,Trunk'])
         order = s.order('uproot', 5, 27)
-        for on in False, True, False:
-            self.assertEqual(s.harvest(x=5, y=27, enable=on)['changed'], 1)
-            self.assertEqual(s.order('uproot', 5, 27), order)
+        self.assertEqual(s.harvest(x=4, y=27, w=2, enable=False), done(False, 2))
+        self.assertEqual([r['id'] for r in s.list(actions=['uproot']) if r['target'] in ('Left', 'Trunk')], [order])
 
     def test_a_trunk_and_its_branches(self):
         """They get the setting from it, but a harvest that waits there stays until the branch itself is asked for."""
@@ -204,25 +223,42 @@ class HarvestTest(unittest.TestCase):
 
     # ---- the priority
 
-    def test_the_priority_stays(self):
+    def test_leaving_out_the_priority_is_5(self):
+        """In both directions, whatever the plant had, like an explicit 5, also in a script"""
         for level in 8, '!':
-            s = self.open(steps=[crop('Bean', 5, 27), 'ripe=Bean'])
-            s.rank(level, s.plant(5, 27))
-            for on in False, True, True, False, True:
-                s.harvest(x=5, y=27, enable=on)
-                self.assertEqual(s.levels('Bean'), [level], on)
-            self.assertEqual(s.harvests(), dict(Bean=level))
+            for on in True, False:
+                for before in True, False:
+                    got = []
+                    for given in {}, dict(priority=5):
+                        s = self.open(steps=[crop('Bean', 5, 27), 'ripe=Bean', *([] if before else ['spare=Bean'])])
+                        s.rank(level, s.plant(5, 27))
+                        self.assertEqual(s.harvest(x=5, y=27, enable=on, **given), done(on, 1, 0, 1), 'the priority alone counts too')
+                        self.assertEqual((s.levels('Bean'), s.harvests()), ([5], dict(Bean=5) if on else {}))
+                        self.assertEqual(s.harvest(x=5, y=27, enable=on, **given), done(on, 0, 1, 1))
+                        s.rank(level, s.plant(5, 27))
+                        bad, body = s.call('run_script', dict(code=f'raise ValueError(harvest(x=5, y=27, enable={on}, **{given})["changed"])'))
+                        self.assertEqual((bad, body['message'], body['completed'], s.levels('Bean')), (True, '1', dict(harvest=1), [5]))
+                        got.append(s.asked)
+                    self.assertEqual(*got)
+        self.assertEqual(harvest.TOOL['inputSchema']['properties']['priority']['default'], 5)
 
-    def test_a_farm_keeps_its_priority(self):
-        """A farm plot at 8, whose plant shares its priority, wild or not, before and after a load"""
+    def test_a_farm_at_8(self):
+        """A farm plot whose plant shares its priority, ripe or not. After a load the game only passes that of the plot on to the plant, and the tool of the game sets that of the plant."""
         for loaded in '', ',loaded':
             for ripe in [], ['ripe=Bean']:
                 s = self.open(steps=[piece('Plot', 5, 26), crop('Bean', 5, 27, 2), 'prio=Plot,8', 'prio=Bean,8', f'potted=Plot,Bean{loaded}', *ripe])
                 bean = s.plant(5, 27)
                 for on in False, True, False, True:
-                    self.assertEqual(s.harvest(bean, enable=on), done(on, 1, 0, len(ripe)))
+                    self.assertEqual(s.harvest(bean, enable=on, priority=8), done(on, 1, 0, len(ripe)))
                     self.assertEqual(s.levels('Plot', 'Bean'), [8, 8])
                 self.assertEqual(s.harvests(), dict(Bean=8) if ripe else {})
+                for on in False, True:
+                    self.assertEqual(s.harvest(bean, enable=on), done(on, 1, 0, len(ripe)))
+                    self.assertEqual(s.levels('Plot', 'Bean'), [8 if loaded else 5, 5], 'if it is left out')
+                    self.assertEqual(s.harvest(bean, enable=on, priority=7), done(on, 1, 0, len(ripe)))
+                    self.assertEqual(s.levels('Plot', 'Bean'), [8 if loaded else 7, 7])
+                    s.rank(8, s.at(5, 26))
+                    s.harvest(bean, enable=on, priority=8)
 
     def test_a_new_priority_for_a_farm(self):
         s = self.open(steps=[piece('Plot', 5, 26), crop('Bean', 5, 27), 'potted=Plot,Bean'])
@@ -243,7 +279,8 @@ class HarvestTest(unittest.TestCase):
         self.assertEqual(s.harvest(**row, priority=7), done(True, 0, 4, 1))
         self.assertEqual(s.harvest(**row, enable=False, priority=2), done(False, 4, 0, 1))
         self.assertEqual(s.levels('Bean', 'Reed', 'Pepper', 'Lily'), [2] * 4)
-        self.assertEqual(s.harvest(**row, enable=False), done(False, 0, 4, 1))
+        self.assertEqual(s.harvest(**row, enable=False, priority=2), done(False, 0, 4, 1))
+        self.assertEqual(s.harvest(**row, enable=False), done(False, 4, 0, 1), 'they get 5')
 
     def test_yellow_alert(self):
         """In both directions. The game stores a 1 with it."""
@@ -349,13 +386,13 @@ class HarvestTest(unittest.TestCase):
         area, ids = form('harvest_area'), form('harvest_ids')
         for given in dict(x=0, y=0), dict(x=-HUGE, y=HUGE, w=3 * HUGE, h=-3 * HUGE, enable=False, priority='!'), dict(x=5, y=5, w=0, world=9999, priority=9):
             self.assertRegex(harvest.call(harvest.settle(given), 1, {}), rf'\A{area}\Z')
-        self.assertEqual(harvest.call(harvest.settle({"x": 100, "y": 98, "w": 10, "h": -3}), 1, {}), 'harvest_area|1|100|96|109|98|1|-')
+        self.assertEqual(harvest.call(harvest.settle({"x": 100, "y": 98, "w": 10, "h": -3}), 1, {}), 'harvest_area|1|100|96|109|98|1|5')
         self.assertEqual(harvest.call(harvest.settle({"x": 100, "y": 98, "enable": False, "priority": 8}), 1, {}), 'harvest_area|1|100|98|100|98|0|8')
         known = {'o123': 1, 'o-5g2:h:77': 2, 'o9': 3}
-        self.assertEqual(harvest.call(harvest.settle(dict(ids=[3, 1, 2, 9, 3])), 1, known), 'harvest_ids|o9;o123;o-5g2:h:77|1|-')
+        self.assertEqual(harvest.call(harvest.settle(dict(ids=[3, 1, 2, 9, 3])), 1, known), 'harvest_ids|o9;o123;o-5g2:h:77|1|5')
         for given in dict(ids=[3, 1, 2]), dict(ids=[1], enable=False, priority='!'):
             self.assertRegex(harvest.call(harvest.settle(given), 1, known), rf'\A{ids}\Z')
-        for line in 'harvest_area|1|1|1|1|1|1', 'harvest_area|1|1|1|1|1|2|-', 'harvest_area|1|1|1|1|1|1|0', 'harvest_ids||1|-', 'harvest_ids|o1|-', 'harvest_ids|o1;|1|-', 'harvest_ids|o1|1|10':
+        for line in 'harvest_area|1|1|1|1|1|1', 'harvest_area|1|1|1|1|1|2|5', 'harvest_area|1|1|1|1|1|1|0', 'harvest_area|1|1|1|1|1|1|-', 'harvest_ids||1|5', 'harvest_ids|o1|5', 'harvest_ids|o1;|1|5', 'harvest_ids|o1|1|-', 'harvest_ids|o1|1|10':
             self.assertNotRegex(line, rf'\A({area}|{ids})\Z')
 
     def test_the_game_answers_something_else(self):
@@ -379,7 +416,7 @@ again = harvest(x=5, y=27, w=2, enable=False)
 stale = harvest(ids=[999])
 on = harvest(x=5, y=27, w=2, priority=8)
 raise ValueError([off, again["unchanged"], stale["errors"]["rows"], on["changed"], [o[-1] for o in get_orders(actions=["harvest"])["orders"]["rows"] if "Mealwood" not in o]])'''))
-        self.assertEqual((bad, body['completed']), (True, dict(harvest=2)), 'a call that changed nothing is not counted')
+        self.assertEqual((bad, body['completed']), (True, dict(harvest=3)), 'the second one may have cancelled an uproot, and the one with the stale ID did nothing')
         self.assertEqual(body['message'], str([done(False, 2, 0, 1), 2, [[999, GONE]], 2, [8]]))
         direct = self.open(steps=steps)
         self.assertEqual(direct.harvest(x=5, y=27, w=2, enable=False), done(False, 2, 0, 1), 'as without a script')
@@ -412,9 +449,9 @@ class RunnerTest(test_run.RunTest):
         self.assertEqual(said[:4], [done(True, 0, 1, 1), done(False, 1, 0, 1), done(True, 2, 0, 1), done(False, errors=dict(fields=['id', 'reason'], rows=[[9999, GONE]]))])
         self.assertEqual(said[4], dict(error='World unavailable'))
         self.assertTrue('either' in said[5]['error'] and 'enable' in said[6]['error'], said[5:7])
-        self.assertEqual(said[7], [done(False, 1), done(False, 0, 1)])
+        self.assertEqual(said[7], [done(False, 1), done(False, 1)], 'from 9 to 5')
         log = (self.folder / 'calls.log').read_text(encoding='utf-8-sig')
-        self.assertIn('harvest_area|1|100|-1|103|210|0|-', log)
+        self.assertIn('harvest_area|1|100|-1|103|210|0|5', log)
 
 
 if __name__ == '__main__':

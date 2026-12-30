@@ -6,6 +6,7 @@ chooses the rows and rounds the amounts as the screen does. A row has no ID and 
 from decimal import Decimal
 
 from map_boards import Refused, shown_mass, shown_plain
+from orders import plain
 
 FIELDS = ['category', 'type', 'available', 'unit']
 
@@ -17,7 +18,7 @@ DESCRIPTION = '\n\n'.join([
     'what is reserved is usually taken off the resource only.',
     'Supply `categories` for those categories with all their resources, `resources` for single resources, or both for everything that either names. For example, '
     '{"categories":["Agriculture"],"resources":["Oxygen","Fertilizer"]} returns the Agriculture row and its resources, and Oxygen. No row is returned twice. Use the names of '
-    'the panel. Upper and lower case make no difference. A name that is not in the panel, such as a resource that has not been discovered yet, makes the whole call an error.',
+    'the panel. Upper and lower case and spaces make no difference. A name that is not in the panel, such as a resource that has not been discovered yet, makes the whole call an error.',
     '`available` is what lies around or is stored in this world and is not reserved for an errand. It is not what is in the ground, in the air or in a liquid pool: Oxygen counts '
     'only in canisters, so it can be 0 in a colony that breathes well. A discovered resource without stock is listed with 0. Materials are in kg with the precision of the '
     'panel, so 20.7 t is 20700 kg. Food is in kcal. Everything else is counted in units. `available` is null while the game has not counted the items of a world yet.',
@@ -69,10 +70,10 @@ def shown(amount, unit):
 def render(categories, resources, seen):
     """The rows that a filter names, or all, in the order of the panel."""
     everything = categories is None and resources is None
-    wanted = [{n.strip().casefold(): n for n in chosen or []} for chosen in (categories, resources)]
+    wanted = [{plain(n): n for n in chosen or []} for chosen in (categories, resources)]
     rows, there = [], (set(), set())
     for category, resource, amount, unit in seen['rows']:
-        group, single = category.casefold(), (resource or '').casefold()
+        group, single = plain(category), plain(resource or '')
         there[0].add(group)
         if resource is not None:
             there[1].add(single)

@@ -143,7 +143,7 @@ class CancelTest(unittest.TestCase):
             with self.subTest(given):
                 s = self.open()
                 before = s.all()
-                pump, = [n for n, r in before.items() if r['target'] == 'LiquidPump' and r['x'] == 21]
+                pump, = [n for n, r in before.items() if r['target'] == 'Liquid Pump' and r['x'] == 21]
                 self.assertEqual((before[pump]['w'], before[pump]['h']), (2, 2))
                 self.assertEqual(s.cancel(**given, actions=['build']), done(build=1))
                 self.left(s, before, pump)
@@ -455,7 +455,7 @@ class CancelTest(unittest.TestCase):
     def test_only_the_revealed_part_is_hit(self):
         """The second colony reaches one or two columns into the fog."""
         s = self.open()
-        pump, = [r for r in s.list(actions=['build']) if r['target'] == 'LiquidPump' and r['x'] == 29]
+        pump, = [r for r in s.list(actions=['build']) if r['target'] == 'Liquid Pump' and r['x'] == 29]
         self.assertEqual(s.cancel(x=30, y=17, w=5, h=2), NONE)
         self.assertEqual(s.cancel(x=29, y=17, w=5, actions=['build']), done(build=1))
         self.assertTrue(s.gone(pump['id']))

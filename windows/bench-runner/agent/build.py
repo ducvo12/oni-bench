@@ -6,12 +6,13 @@ a single blueprint the ID that get_orders uses.
 """
 import base64
 
+import dig
 from map_boards import Refused
 
 EDGE = 1000000          # further right and up than any world. All worlds are at 0 or more
 MOST = 10               # more ingredients than any building has
 WAYS = ['neutral', 'rotated_90', 'rotated_180', 'rotated_270', 'flipped_horizontally', 'flipped_vertically']
-HIDDEN = 'Not all tiles that this place depends on are revealed.'
+HIDDEN = 'The tile where the tool of the game would click is not revealed.'
 OUTSIDE = 'The building would not be wholly inside the world.'
 UNCLEAR = 'The game gave no blueprint and no reason.'
 
@@ -30,12 +31,14 @@ DESCRIPTION = '\n\n'.join([
     '`materials` names one material for each ingredient, in the order of the `ingredient` numbers that get_buildable shows with "details":true, for example ["Copper Ore","Reed Fiber"]. It also shows what is in '
     'stock. If you omit `materials`, the construction menu chooses as for a player: what you chose last for this building in this world if there is enough of it, otherwise by its own rule for the stock. '
     'A material that you name is never replaced by another. The answer always has the materials of the blueprints. There must be enough for one blueprint. A drag goes on beyond that, and the rest waits for material.',
-    '`orientation` is one that get_buildable lists for the type. The default is the first one there. `priority` is 1–9 or "!" for the yellow alert, and 5 if you omit it. Both, and the materials, hold for a whole drag.',
+    '`orientation` is one that get_buildable lists for the type. The default is the first one there. `priority` is 5 if you omit it, and the digs that a blueprint needs follow it. Both, and the materials, hold for a whole drag.',
     'The game decides about each place as for a player: free tiles, walls, what can be replaced, stock and research. A tile or a wire, for example, can replace one of another material, and the old one stays until '
-    'then. If the game refuses, the answer is {"accepted":false,"reason":...} and nothing is placed. The same happens if a tile of the building, or one that the game would check for its support, is not revealed.',
+    'then. If the game refuses, the answer is {"accepted":false,"reason":...} and nothing is placed. As by hand, only the tile that the game counts from must be revealed: the rest of a building can be in the fog, and then the reason of a refusal can come from there too.',
     'Some blueprints wait although the game accepts them: nobody can reach them, natural tiles have to be dug first, or a floor is missing. `warnings` is only there if the game shows one of these on a '
     'blueprint: that no duplicant has the skill for it, or that its place is invalid as it is now.',
-    'Rocket modules are not placed with this tool. `world` can only be the world that the game itself shows, because the construction menu only works there. An invalid request, a type that is not unlocked, a path '
+    '`canceled_with_blueprint` lists earlier orders to dig or uproot that the new blueprints cover and that you gave for themselves, by ID. It is only there if there are any. They stay in force, but whatever is still left of them goes away when the blueprint on them is '
+    'cancelled or done. For example, {"accepted":true,"id":142,"materials":["Sandstone"],"canceled_with_blueprint":[42]}. The digs and uproots that a blueprint orders for itself are not listed.',
+    'Rocket modules are not placed with this tool. `world` is any viewable world, or the one that get_map shows if you omit it. Its own rules and stock count, and your map view does not change. An invalid request, a type that is not unlocked, a path '
     'that leaves the world or an unavailable world returns an error and places nothing.'])
 
 TOOL = dict(name='build', description=DESCRIPTION, inputSchema=dict(type='object', additionalProperties=False, required=['type'], properties=dict(
@@ -45,7 +48,7 @@ TOOL = dict(name='build', description=DESCRIPTION, inputSchema=dict(type='object
               description='Instead of x and y: the [x,y] points of a drag, each in the same row or column as the one before.'),
     materials=dict(type='array', minItems=1, items=dict(type='string'), description='One material for each ingredient, in order. Omit it for the choice of the construction menu.'),
     orientation=dict(enum=WAYS, description='One of the orientations that get_buildable lists for the type. Default: the first.'),
-    priority=dict(enum=[*range(1, 10), '!'], description='1–9, or "!" for the yellow alert. Default 5.'),
+    priority=dig.PRIORITY,
     world=dict(type='integer', minimum=1, description='The ID of a viewable world, from get_status. Omit it for the world that get_map shows.'))))
 
 
@@ -134,16 +137,23 @@ def refusal(wanted, error, more):
         ambiguous='Several buildings in the construction menu have this name.',
         module='Rocket modules are not in the construction menu. They are added at a Rocket Platform.',
         outside=OUTSIDE,
-        path='The path leaves the world.',
-        world='The game shows another world now, and its construction menu only works there.')[error])
+        path='The path leaves the world.')[error])
 
 
-def drawn(seen):
+def covered(seen, ids):
+    """What a blueprint takes with it later, for the answer. Orders that nobody has asked for yet get their IDs here."""
+    if not all(isinstance(key, str) for key in seen['covers']):
+        raise ValueError('the game side answered something else')
+    ids.give(seen['covers'])
+    return dict(canceled_with_blueprint=sorted({ids.known[key] for key in seen['covers']})) if seen['covers'] else {}
+
+
+def drawn(seen, ids):
     """The summary of a drag"""
     counts = {k: seen[k] for k in ('placed', 'joined_existing', 'skipped')}
     if not all(type(n) is int and n >= 0 for n in counts.values()) or not all(isinstance(m, str) for m in seen['materials']) or bool(seen['materials']) != (counts['placed'] > 0):
         raise ValueError('the game side answered something else')
-    body = dict(counts, materials=seen['materials'])
+    body = dict(counts, materials=seen['materials'], **covered(seen, ids))
     if seen['warnings']:
         body['warnings'] = seen['warnings']
     why = dict(hidden=HIDDEN, outside=OUTSIDE)[seen['code']] if seen['code'] else seen['reason']
@@ -153,17 +163,17 @@ def drawn(seen):
 
 
 def render(wanted, seen, ids):
-    """seen: what the game side answered. ids gets the new order of a single blueprint."""
+    """seen: what the game side answered. ids gets the new order of a single blueprint and what canceled_with_blueprint names."""
     if 'error' in seen:
         raise refusal(wanted, seen['error'], seen['more'])
     if wanted['path'] is not None:
-        return drawn(seen)
+        return drawn(seen, ids)
     if not seen['accepted']:
         return dict(accepted=False, reason=HIDDEN if seen.get('hidden') else seen['reason'] or UNCLEAR)
     if not seen['materials'] or not all(isinstance(m, str) for m in seen['materials']):
         raise ValueError('the game side answered something else')
     ids.give([seen['key']])
-    body = dict(accepted=True, id=ids[seen], materials=seen['materials'])
+    body = dict(accepted=True, id=ids[seen], materials=seen['materials'], **covered(seen, ids))
     if seen['warnings']:
         body['warnings'] = seen['warnings']
     return body

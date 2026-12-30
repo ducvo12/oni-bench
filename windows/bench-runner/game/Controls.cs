@@ -64,8 +64,8 @@ namespace BenchRun {
         static Chore Toggling(Toggleable switches,int index){return ((List<KeyValuePair<IToggleHandler,Chore>>)Peek<Toggleable>(switches,"targets"))[index].Value;}
         static double D(float v){return Math.Abs(v)<1e20f?(double)(decimal)v:v;}       // 0.1 stays 0.1
         static string Clean(string s){return MapReader.Clean(s);}
-        static string Called(Tag t){string n=Clean(t.ProperName());return n==""?t.Name:n;}
-        static string Called(GameObject o){return Clean(o.GetProperName());}
+        static string Called(Tag t){return MapReader.Called(t);}
+        static string Called(GameObject o){return MapReader.Label(o.GetProperName());}
         static bool Known(Tag t){return DiscoveredResources.Instance.IsDiscovered(t);}
 
         Setting Add(string name,string kind,Func<object> get,Action<object> set,string note=null){
@@ -109,10 +109,18 @@ namespace BenchRun {
             return s;
         }
 
-        // Names that differ, in the order of the alphabet. Things with the same name also get the game's own ID.
-        static List<Option> Named<T>(IEnumerable<T> all,Func<T,string> name,Func<T,string> id,Action<Option,T> more=null){
-            return all.GroupBy(name,StringComparer.OrdinalIgnoreCase).SelectMany(g=>g.Select(v=>{
-                var o=new Option{Name=g.Skip(1).Any()?g.Key+" ("+id(v)+")":g.Key,Value=v};
+        // Names that differ, in the order of the alphabet. Things with the same name are told apart by a number that each keeps for the run, never by the game's
+        // own ID. shown: id is something that the player sees, such as a place on the star map, and stands there instead of the number.
+        static readonly Dictionary<string,List<string>> twins=new Dictionary<string,List<string>>(StringComparer.OrdinalIgnoreCase);
+        static int Number(string name,string id){
+            List<string> known;
+            if(!twins.TryGetValue(name,out known))twins.Add(name,known=new List<string>());
+            if(!known.Contains(id))known.Add(id);
+            return known.IndexOf(id)+1;
+        }
+        static List<Option> Named<T>(IEnumerable<T> all,Func<T,string> name,Func<T,string> id,Action<Option,T> more=null,bool shown=false){
+            return all.GroupBy(v=>MapReader.Label(name(v)),StringComparer.OrdinalIgnoreCase).SelectMany(g=>g.OrderBy(id,StringComparer.Ordinal).Select(v=>{
+                var o=new Option{Name=g.Skip(1).Any()?g.Key+" ("+(shown?id(v):Number(g.Key,id(v)).ToString())+")":g.Key,Value=v};
                 if(more!=null)more(o,v);
                 return o;
             })).OrderBy(o=>o.Name,StringComparer.OrdinalIgnoreCase).ToList();
@@ -190,8 +198,9 @@ namespace BenchRun {
             if(few!=null){
                 string kind=few.GetType().Name;
                 Func<FewOptionSideScreen.IFewOptionSideScreen.Option,string> name=o=>Clean(o.labelText)==""?Called(o.tag):Clean(o.labelText);
-                Pick(kind=="IceMachine"?"product":kind=="WaterCooler"?"beverage":kind=="DehydratedManager"?"food":"option",()=>Named(few.GetOptions(),name,o=>o.tag.Name),
-                    ()=>few.GetOptions().Where(o=>o.tag==few.GetSelectedOption()).Select(name).FirstOrDefault(),o=>few.OnOptionSelected((FewOptionSideScreen.IFewOptionSideScreen.Option)o.Value),false);
+                Func<List<Option>> offered=()=>Named(few.GetOptions(),name,o=>o.tag.Name);
+                Pick(kind=="IceMachine"?"product":kind=="WaterCooler"?"beverage":kind=="DehydratedManager"?"food":"option",offered,
+                    ()=>NameOf<FewOptionSideScreen.IFewOptionSideScreen.Option>(offered(),o=>o.tag==few.GetSelectedOption()),o=>few.OnOptionSelected((FewOptionSideScreen.IFewOptionSideScreen.Option)o.Value),false);
             }
         }
         void Deliveries(){
@@ -483,8 +492,9 @@ namespace BenchRun {
             else if(mill!=null && DlcManager.FeatureRadiationEnabled())Flag(mutants,()=>mill.AllowMutantSeeds,v=>{if(v!=mill.AllowMutantSeeds)mill.ToggleMutantSeedFetches(v);},seeds);
             else if(feeder!=null && spaced)Flag(mutants,()=>!feeder.ForbidMutantSeeds,v=>feeder.ForbidMutantSeeds=!v,seeds);
             var consumer=Part<IConfigurableConsumer>();
-            if(consumer!=null)Pick("spice",()=>Named(consumer.GetSettingOptions(),o=>Clean(o.GetName()),o=>o.GetID().Name),
-                ()=>consumer.GetSelectedOption()==null?null:Clean(consumer.GetSelectedOption().GetName()),o=>consumer.SetSelectedOption((IConfigurableConsumerOption)o.Value),false);
+            Func<List<Option>> spices=()=>Named(consumer.GetSettingOptions(),o=>o.GetName(),o=>o.GetID().Name);
+            if(consumer!=null)Pick("spice",spices,
+                ()=>consumer.GetSelectedOption()==null?null:NameOf<IConfigurableConsumerOption>(spices(),o=>o.GetID()==consumer.GetSelectedOption().GetID()),o=>consumer.SetSelectedOption((IConfigurableConsumerOption)o.Value),false);
         }
 
         sealed class Sort {public Tag Tag,Kind;public string Name;public float Amount;public bool Usable;}       // Kind: the mutation of a seed
@@ -603,7 +613,7 @@ namespace BenchRun {
             s.Clear=true;
             s.Options=()=>Named(ClusterGrid.Instance.cellContents.Keys.SelectMany(at=>ClusterGrid.Instance.GetVisibleEntitiesAtCell(at)).Where(e=>e && e.gameObject!=from.gameObject
                 && e.GetComponent<KSelectable>() && e.GetComponent<KSelectable>().IsSelectable && Reach(from,e.Location)!=null),e=>Called(e.gameObject),e=>e.Location.Q+", "+e.Location.R,
-                (o,e)=>o.More=(Dictionary<string,object>)Spot(e.Location));
+                (o,e)=>o.More=(Dictionary<string,object>)Spot(e.Location),true);
             return s;
         }
         void Targets(){
@@ -636,18 +646,20 @@ namespace BenchRun {
             var dish=DlcManager.IsExpansion1Active()?null:go.GetSMI<CometDetector.Instance>();
             var meteors=ClusterCometDetector.Instance.ClusterCometDetectorState.MeteorShower;
             var ballistic=ClusterCometDetector.Instance.ClusterCometDetectorState.BallisticObject;
+            Func<List<Option>> rockets=()=>Named(Components.Clustercrafts.Items.Where(c=>c),c=>c.Name,c=>c.GetInstanceID().ToString());
             if(radar!=null)Pick("detect",()=>new[]{new Option{Name="meteors",Value=meteors},new Option{Name="ballistic_objects",Value=ballistic}}
-                .Concat(Named(Components.Clustercrafts.Items.Where(c=>c),c=>Clean(c.Name),c=>c.GetInstanceID().ToString())).ToList(),()=>{
+                .Concat(rockets()).ToList(),()=>{
                     var now=radar.GetDetectorState();
                     var ship=radar.GetClustercraftTarget();
-                    return now==meteors?"meteors":now==ballistic?"ballistic_objects":ship?Clean(ship.Name):null;
+                    return now==meteors?"meteors":now==ballistic?"ballistic_objects":ship?NameOf<Clustercraft>(rockets(),c=>c==ship):null;
                 },o=>{
                     var ship=o.Value as Clustercraft;
                     radar.SetDetectorState(ship?ClusterCometDetector.Instance.ClusterCometDetectorState.Rocket:(ClusterCometDetector.Instance.ClusterCometDetectorState)o.Value);
                     radar.SetClustercraftTarget(ship);
                 },false,note);
-            if(dish!=null)Pick("detect",()=>new[]{new Option{Name="meteors"}}.Concat(Named(SpacecraftManager.instance.GetSpacecraft(),c=>Clean(c.GetRocketName()),c=>c.id.ToString(),(o,c)=>o.Value=c.launchConditions)).ToList(),
-                ()=>dish.GetTargetCraft()?SpacecraftManager.instance.GetSpacecraft().Where(c=>c.launchConditions==dish.GetTargetCraft()).Select(c=>Clean(c.GetRocketName())).FirstOrDefault():"meteors",
+            Func<List<Option>> crafts=()=>Named(SpacecraftManager.instance.GetSpacecraft(),c=>c.GetRocketName(),c=>c.id.ToString(),(o,c)=>o.Value=c.launchConditions);
+            if(dish!=null)Pick("detect",()=>new[]{new Option{Name="meteors"}}.Concat(crafts()).ToList(),
+                ()=>dish.GetTargetCraft()?NameOf<LaunchConditionManager>(crafts(),c=>c==dish.GetTargetCraft()):"meteors",
                 o=>dish.SetTargetCraft((LaunchConditionManager)o.Value),false,note);
         }
         void Flights(){
@@ -657,7 +669,7 @@ namespace BenchRun {
             var modules=craft.ModuleInterface.ClusterModules.Select(m=>m.Get()).Where(m=>m && m.gameObject.GetSMI<IEmptyableCargo>()!=null).ToList();
             Func<RocketModuleCluster,IEmptyableCargo> cargo=m=>m.gameObject.GetSMI<IEmptyableCargo>();
             // By name, with the position in the rocket behind it if there are several.
-            Func<Func<IEmptyableCargo,bool>,List<Option>> with=test=>Named(modules,m=>Called(m.gameObject),m=>(modules.IndexOf(m)+1).ToString(),(o,m)=>o.Value=cargo(m)).Where(o=>test((IEmptyableCargo)o.Value)).ToList();
+            Func<Func<IEmptyableCargo,bool>,List<Option>> with=test=>Named(modules,m=>Called(m.gameObject),m=>(modules.IndexOf(m)+1).ToString(),(o,m)=>o.Value=cargo(m),true).Where(o=>test((IEmptyableCargo)o.Value)).ToList();
             if(modules.Any(m=>cargo(m).CanAutoDeploy))
                 Table("auto_deploy",()=>with(c=>c.CanAutoDeploy),new Setting{Kind="boolean"},(o,v)=>((IEmptyableCargo)o.Value).AutoDeploy=(bool)v,"By cargo module: deploy at every destination.")
                     .Now=()=>with(c=>c.CanAutoDeploy).ToDictionary(o=>o.Name,o=>(object)((IEmptyableCargo)o.Value).AutoDeploy);
@@ -776,8 +788,8 @@ namespace BenchRun {
             var monument=Part<MonumentPart>();
             if(monument){
                 Func<List<Database.MonumentPartResource>> parts=()=>Db.GetMonumentParts().GetParts(monument.part);
-                Pick("monument_part",()=>Named(parts(),p=>Clean(p.Name),p=>p.Id),()=>parts().Where(p=>p.State==(string)Peek<MonumentPart>(monument,"chosenState") || p.Id==(string)Peek<MonumentPart>(monument,"chosenState"))
-                    .Select(p=>Clean(p.Name)).FirstOrDefault(),o=>monument.SetState(((Database.MonumentPartResource)o.Value).Id),false);
+                Func<List<Option>> shapes=()=>Named(parts(),p=>p.Name,p=>p.Id);
+                Pick("monument_part",shapes,()=>NameOf<Database.MonumentPartResource>(shapes(),p=>p.State==(string)Peek<MonumentPart>(monument,"chosenState") || p.Id==(string)Peek<MonumentPart>(monument,"chosenState")),o=>monument.SetState(((Database.MonumentPartResource)o.Value).Id),false);
             }
             var facade=Part<BuildingFacade>();
             var built=Part<Building>();

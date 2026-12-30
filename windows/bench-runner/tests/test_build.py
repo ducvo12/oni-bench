@@ -36,7 +36,7 @@ class Builds(Orders):
         self.asked.clear()
 
     def answer(self, line):
-        name = {'place': 'place', 'drag': 'place', 'get_buildable': 'buildable'}.get(line.split('|')[0])
+        name = {'place': 'place', 'drag': 'place', 'get_buildable': 'buildable', 'dig_area': 'dig', 'cancel_ids': 'cancel', 'cancel_area': 'cancel'}.get(line.split('|')[0])
         if not name:
             return super().answer(line)
         self.asked.append(line)
@@ -51,13 +51,13 @@ class Builds(Orders):
     def build(self, kind, x, y, **more):
         bad, body = self.call('build', dict(type=kind, x=x, y=y, **more))
         assert not bad and type(body['accepted']) is bool, body
-        assert list(body)[:3] == ['accepted', 'id', 'materials'] if body['accepted'] else list(body) == ['accepted', 'reason'] and body['reason'], body
+        assert list(body)[:3] == ['accepted', 'id', 'materials'] and set(body) <= {'accepted', 'id', 'materials', 'canceled_with_blueprint', 'warnings'} if body['accepted'] else list(body) == ['accepted', 'reason'] and body['reason'], body
         return body
 
     def drag(self, kind, *path, **more):
         """placed, joined_existing, skipped, and all of the answer"""
         bad, body = self.call('build', dict(type=kind, path=[list(p) for p in path], **more))
-        assert not bad and list(body)[:4] == ['placed', 'joined_existing', 'skipped', 'materials'] and set(body) <= {'placed', 'joined_existing', 'skipped', 'materials', 'warnings', 'reason'}, body
+        assert not bad and list(body)[:4] == ['placed', 'joined_existing', 'skipped', 'materials'] and set(body) <= {'placed', 'joined_existing', 'skipped', 'materials', 'canceled_with_blueprint', 'warnings', 'reason'}, body
         assert bool(body['placed']) == bool(body['materials']), body
         return (*list(body.values())[:3], body)
 
@@ -78,6 +78,15 @@ class Builds(Orders):
         assert bad and set(body) == {'error'}, body
         assert self.desk()['clicks'] == clicks
         return body['error']
+
+    def order(self, action, x, y):
+        """The ID of that order at this tile, or None"""
+        return next((r['id'] for r in self.list(actions=[action]) if r['x'] <= x < r['x'] + r['w'] and r['y'] <= y < r['y'] + r['h']), None)
+
+    def dig(self, x, y, **more):
+        bad, body = self.call('dig', dict(x=x, y=y, **more))
+        assert not bad and body['marked'], body
+        return self.order('dig', x, y)
 
     def plans(self, **given):
         """The new blueprints by ID"""
@@ -155,7 +164,7 @@ class BuildTest(unittest.TestCase):
         """Never another material than the one asked for, and no order that the menu would not give."""
         s = self.open()
         self.assertEqual(s.build('Battery', 5, 30, materials=['Wolframite']), dict(accepted=False, reason='Not enough Wolframite'))
-        self.assertEqual(s.build('CoalGenerator', 5, 30, materials=['Aluminum Ore']), dict(accepted=False, reason='Not enough Aluminum Ore'))
+        self.assertEqual(s.build('Coal Generator', 5, 30, materials=['Aluminum Ore']), dict(accepted=False, reason='Not enough Aluminum Ore'))
         self.assertEqual((s.plans(), s.desk()['clicks']), ({}, 0))
         self.assertEqual(s.build('Battery', 5, 30)['materials'], ['Copper Ore'], 'the refused one is not remembered')
         s = self.open('have=0,Reed,9')
@@ -177,9 +186,9 @@ class BuildTest(unittest.TestCase):
 
     def test_the_bottom_left_tile(self):
         """Of the building as it stands, for every way to turn it, whatever tile the game counts from."""
-        for kind, way, w, h in (('CoalGenerator', None, 3, 3), ('Battery', None, 1, 2), ('WireBridge', None, 3, 1), ('WireBridge', 'neutral', 3, 1), ('WireBridge', 'rotated_90', 1, 3), ('WireBridge', 'rotated_180', 3, 1),
-                                ('WireBridge', 'rotated_270', 1, 3), ('Selector', None, 3, 2), ('Selector', 'rotated_90', 2, 3), ('RibbonReader', None, 2, 1), ('RibbonReader', 'neutral', 2, 1), ('RibbonReader', 'rotated_90', 1, 2),
-                                ('RibbonReader', 'rotated_180', 2, 1), ('RibbonReader', 'rotated_270', 1, 2), ('Shelf', 'flipped_horizontally', 2, 1), ('MemoryToggle', None, 2, 2), ('MemoryToggle', 'rotated_270', 2, 2)):
+        for kind, way, w, h in (('Coal Generator', None, 3, 3), ('Battery', None, 1, 2), ('Wire Bridge', None, 3, 1), ('Wire Bridge', 'neutral', 3, 1), ('Wire Bridge', 'rotated_90', 1, 3), ('Wire Bridge', 'rotated_180', 3, 1),
+                                ('Wire Bridge', 'rotated_270', 1, 3), ('Selector', None, 3, 2), ('Selector', 'rotated_90', 2, 3), ('Ribbon Reader', None, 2, 1), ('Ribbon Reader', 'neutral', 2, 1), ('Ribbon Reader', 'rotated_90', 1, 2),
+                                ('Ribbon Reader', 'rotated_180', 2, 1), ('Ribbon Reader', 'rotated_270', 1, 2), ('Shelf', 'flipped_horizontally', 2, 1), ('Memory Toggle', None, 2, 2), ('Memory Toggle', 'rotated_270', 2, 2)):
             with self.subTest(kind=kind, way=way):
                 s = self.open('more=on', 'learn=Memory')
                 got = s.build(kind, 10, 30, **dict(orientation=way) if way else {})
@@ -187,7 +196,7 @@ class BuildTest(unittest.TestCase):
 
     def test_the_native_direction_is_the_default(self):
         s = self.open()
-        for n, (kind, first, other) in enumerate((('RibbonReader', 'rotated_180', 'neutral'), ('WireBridge', 'neutral', 'rotated_270'))):
+        for n, (kind, first, other) in enumerate((('Ribbon Reader', 'rotated_180', 'neutral'), ('Wire Bridge', 'neutral', 'rotated_270'))):
             for m, (given, way) in enumerate(((None, first), (first, first), (other, other), (None, first))):
                 got = s.build(kind, 3 + 4 * m, 30 + 15 * n, **dict(orientation=given) if given else {})
                 self.assertIn(f'"{way}"', json.dumps(s.ids(got['id'])), (kind, given))
@@ -203,22 +212,22 @@ class BuildTest(unittest.TestCase):
     def test_world_edges(self):
         s = self.open('reveal=0,0,64,60')
         out = 'The building would not be wholly inside the world.'
-        for kind, x, y in ('CoalGenerator', -1, 30), ('CoalGenerator', 62, 30), ('CoalGenerator', 10, 58), ('CoalGenerator', 10, -1), ('Ladder', 64, 30), ('Ladder', 10, 60), ('Ladder', 104, 5), ('Ladder', 10 ** 30, 5), \
-                ('Ladder', 5, -10 ** 30), ('CoalGenerator', 63, 59):
+        for kind, x, y in ('Coal Generator', -1, 30), ('Coal Generator', 62, 30), ('Coal Generator', 10, 58), ('Coal Generator', 10, -1), ('Ladder', 64, 30), ('Ladder', 10, 60), ('Ladder', 104, 5), ('Ladder', 10 ** 30, 5), \
+                ('Ladder', 5, -10 ** 30), ('Coal Generator', 63, 59):
             self.assertEqual(s.refused(kind, x, y), out, (kind, x, y))
-        self.assertEqual(s.refused('WireBridge', 63, 58, orientation='rotated_90'), out, 'only when turned')
-        for kind, x, y, more in ('CoalGenerator', 0, 25, {}), ('CoalGenerator', 61, 57, {}), ('WireBridge', 63, 52, dict(orientation='rotated_90')), ('WireBridge', 61, 50, {}), ('Ladder', 0, 0, {}), ('Ladder', 63, 0, {}):
+        self.assertEqual(s.refused('Wire Bridge', 63, 58, orientation='rotated_90'), out, 'only when turned')
+        for kind, x, y, more in ('Coal Generator', 0, 25, {}), ('Coal Generator', 61, 57, {}), ('Wire Bridge', 63, 52, dict(orientation='rotated_90')), ('Wire Bridge', 61, 50, {}), ('Ladder', 0, 0, {}), ('Ladder', 63, 0, {}):
             self.assertTrue(s.build(kind, x, y, **more)['accepted'], (kind, x, y))
 
     def test_the_native_rules_for_the_place(self):
         s = self.open('neutronium=5,30', 'wall=7,30', 'wall=11,31', 'wall=11,32')
-        self.assertTrue(s.build('CoalGenerator', 5, 4)['accepted'], 'in natural tiles, which are dug first')
+        self.assertTrue(s.build('Coal Generator', 5, 4)['accepted'], 'in natural tiles, which are dug first')
         self.assertEqual([s.build('Ladder', x, 30) for x in (5, 7)], [TAKEN] * 2)
         wall = dict(accepted=False, reason='Must be built against a wall')
-        self.assertEqual(s.build('WallPrinter', 10, 31), wall, 'its wall is to the left')
-        self.assertEqual(s.build('WallPrinter', 10, 32, orientation='flipped_horizontally'), wall, 'the wall has to be as high')
-        self.assertTrue(s.build('WallPrinter', 10, 31, orientation='flipped_horizontally')['accepted'])
-        self.assertTrue(s.build('WallPrinter', 12, 31)['accepted'])
+        self.assertEqual(s.build('Wall Printer', 10, 31), wall, 'its wall is to the left')
+        self.assertEqual(s.build('Wall Printer', 10, 32, orientation='flipped_horizontally'), wall, 'the wall has to be as high')
+        self.assertTrue(s.build('Wall Printer', 10, 31, orientation='flipped_horizontally')['accepted'])
+        self.assertTrue(s.build('Wall Printer', 12, 31)['accepted'])
 
     def test_warnings(self):
         s = self.open('more=on', 'lacks=Battery')
@@ -230,10 +239,10 @@ class BuildTest(unittest.TestCase):
 
     def test_duplicates(self):
         s = self.open()
-        first = s.build('CoalGenerator', 5, 30)
-        for kind, x, y in ('CoalGenerator', 5, 30), ('CoalGenerator', 7, 32), ('Battery', 6, 31):
+        first = s.build('Coal Generator', 5, 30)
+        for kind, x, y in ('Coal Generator', 5, 30), ('Coal Generator', 7, 32), ('Battery', 6, 31):
             self.assertEqual(s.build(kind, x, y, priority=9), TAKEN)
-        self.assertEqual(s.plans(), {first['id']: ('CoalGenerator', 5, 30, 3, 3, 5)}, 'the first order stays as it is')
+        self.assertEqual(s.plans(), {first['id']: ('Coal Generator', 5, 30, 3, 3, 5)}, 'the first order stays as it is')
 
     def test_replacement(self):
         """The old tile stays until the new one is built, and has its own ID."""
@@ -266,7 +275,7 @@ class BuildTest(unittest.TestCase):
 
     def test_a_row_of_tiles_and_of_farm_tiles(self):
         """Farm tiles can be flipped, so the game has them on the grid only a frame later."""
-        for kind, name, more in ('Tile', 'Tile', {}), ('Farm Tile', 'FarmTile', {}), ('Farm Tile', 'FarmTile', dict(orientation='flipped_vertically')):
+        for kind, name, more in ('Tile', 'Tile', {}), ('Farm Tile', 'Farm Tile', {}), ('Farm Tile', 'Farm Tile', dict(orientation='flipped_vertically')):
             for path in [(3, 30), (19, 30)], [(19, 30), (3, 30)], [(3, 30), (4, 30), (4, 30), (19, 30)]:
                 s = self.open('more=on')
                 self.assertEqual(s.drag(kind, *path, priority=7, **more)[3], dict(placed=17, joined_existing=0, skipped=0, materials=['Sandstone']))
@@ -278,9 +287,9 @@ class BuildTest(unittest.TestCase):
                 ('Cot', [(3, 30), (19, 30)], {}, 9, [(x, 30) for x in range(3, 20, 2)]), ('Cot', [(19, 30), (3, 30)], {}, 9, [(x, 30) for x in range(3, 20, 2)]),
                 ('Cot', [(5, 30), (5, 37)], {}, 4, [(5, y) for y in range(30, 37, 2)]), ('Cot', [(3, 30), (8, 30), (8, 33)], {}, 4, [(3, 30), (5, 30), (7, 30), (8, 32)]),
                 ('Press', [(3, 46), (11, 46)], {}, 3, [(2, 46), (5, 46), (8, 46)]),
-                ('WireBridge', [(4, 46), (12, 46)], {}, 3, [(3, 46), (6, 46), (9, 46)]), ('WireBridge', [(4, 46), (12, 46)], dict(orientation='rotated_90'), 9, [(x, 45) for x in range(4, 13)]),
-                ('WireBridge', [(4, 46), (4, 54)], dict(orientation='rotated_90'), 3, [(4, 45), (4, 48), (4, 51)]),
-                ('Selector', [(5, 46), (5, 51)], dict(orientation='rotated_90'), 2, [(5, 45), (5, 48)]), ('RibbonReader', [(10, 46), (15, 46)], {}, 3, [(9, 46), (11, 46), (13, 46)]), ('Cot', [(7, 30)], {}, 1, [(7, 30)])):
+                ('Wire Bridge', [(4, 46), (12, 46)], {}, 3, [(3, 46), (6, 46), (9, 46)]), ('Wire Bridge', [(4, 46), (12, 46)], dict(orientation='rotated_90'), 9, [(x, 45) for x in range(4, 13)]),
+                ('Wire Bridge', [(4, 46), (4, 54)], dict(orientation='rotated_90'), 3, [(4, 45), (4, 48), (4, 51)]),
+                ('Selector', [(5, 46), (5, 51)], dict(orientation='rotated_90'), 2, [(5, 45), (5, 48)]), ('Ribbon Reader', [(10, 46), (15, 46)], {}, 3, [(9, 46), (11, 46), (13, 46)]), ('Cot', [(7, 30)], {}, 1, [(7, 30)])):
             with self.subTest(kind=kind, path=path):
                 s = self.open('more=on')
                 got = s.drag(kind, *path, **more)
@@ -362,8 +371,8 @@ class BuildTest(unittest.TestCase):
             got.append([s.drag(k, *p)[3] for k, *p in (('Tile', (26, 30), (34, 30)), ('Tile', (34, 33), (26, 33)), ('Wire', (26, 36), (34, 36)), ('Wire', (34, 39), (26, 39)), ('Cot', (24, 47), (33, 47)), ('Cot', (29, 45)),
                                                        ('Tile', (31, 20), (35, 20)), ('Wire', (30, 36), (31, 36)))] + [s.plans(), s.saved()['last'], [s.joints(29, y) for y in (36, 39)]])
         self.assertEqual(*got)
-        self.assertEqual([(b['placed'], b['joined_existing'], b['skipped']) for b in got[0][:8]], [(4, 0, 5), (4, 0, 5), (4, 0, 5), (4, 0, 5), (3, 0, 4), (0, 0, 1), (0, 0, 5), (0, 0, 2)])
-        self.assertEqual([b.get('reason') for b in got[0][:8]], [None] * 5 + [build.HIDDEN] * 3)
+        self.assertEqual([(b['placed'], b['joined_existing'], b['skipped']) for b in got[0][:8]], [(4, 0, 5), (4, 0, 5), (4, 0, 5), (4, 0, 5), (3, 0, 4), (1, 0, 0), (0, 0, 5), (0, 0, 2)])
+        self.assertEqual([b.get('reason') for b in got[0][:8]], [None] * 6 + [build.HIDDEN] * 2, 'the last Cot reaches into the fog')
         self.assertEqual(got[0][-1], [[1], [1]])
 
     def test_a_hidden_corner(self):
@@ -403,7 +412,7 @@ class BuildTest(unittest.TestCase):
 
     def test_a_long_drag(self):
         """Over many frames it is the same as in one."""
-        for kind, n in ('Tile', 20), ('Farm Tile', 20), ('Cot', 10), ('WireBridge', 7):
+        for kind, n in ('Tile', 20), ('Farm Tile', 20), ('Cot', 10), ('Wire Bridge', 7):
             got = []
             for steps in [], ['late=on']:
                 s = self.open('more=on', *steps)
@@ -438,8 +447,6 @@ class BuildTest(unittest.TestCase):
             s = self.open('more=on', step)
             self.assertEqual(s.call('build', dict(type='Wire', path=[[5, 30], [9, 30]])), (True, FAILED), step)
             self.assertFalse(s.fault['began'])
-        s = self.open('more=on', 'discover=5')
-        self.assertIn('The game shows another world', s.refused('Wire', path=[[110, 10]], world=2))
 
     def test_a_drag_gives_no_id(self):
         s = self.open('more=on')
@@ -451,25 +458,52 @@ class BuildTest(unittest.TestCase):
     # ---- the fog
 
     def test_the_fog_says_nothing(self):
-        """Two worlds with the same revealed tiles. What is behind the fog differs in ground, buildings and blueprints."""
+        """Two worlds with the same revealed tiles, where the game answers the player the same. What is behind the fog differs in ground, buildings, plants, digs and blueprints, also under the new ones."""
         got = []
-        for colony, steps in ('seen', []), ('hidden', ['wall=30,30', 'wall=30,31', 'neutronium=31,20', 'plan=Bed,38,25', 'fill=30,29,3,1,Obsidian,9', 'wall=30,35']):
+        for colony, steps in ('seen', []), ('hidden', ['neutronium=31,20', 'plan=Bed,38,25', 'fill=30,49,2,5,Obsidian,9', 'dig=30,50', 'dig=30,51', 'crop=Bean,30,52,1', 'mark=uproot,Bean', 'wall=30,35', 'wall=30,30', 'wall=30,31']):
             s = self.open('more=on', *steps, colony=colony)
-            got.append([s.build('CoalGenerator', 28, 40), s.build('Ladder', 30, 30), s.build('Ladder', 31, 20), s.build('Ladder', 38, 25), s.build('WallPrinter', 29, 30, orientation='flipped_horizontally'),
-                        s.build('Press', 27, 30), s.build('Ladder', 29, 35), s.build('Ladder', 45, 5, materials=['Granite']), s.plans(), s.saved()['last']])
+            got.append([s.build('Ladder', 30, 30), s.build('Ladder', 31, 20), s.build('Ladder', 38, 25), s.build('Ladder', 45, 5, materials=['Granite']),
+                        s.build('Coal Generator', 28, 50), s.build('Cot', 29, 45), s.build('Ladder', 29, 35), s.build('Press', 24, 30)])
+            ids = [r['id'] for r in got[-1] if r['accepted']]
+            got[-1] += [s.plans(), s.list(), s.ids(*ids), s.call('get_map', dict(x=25, y=30, w=15, h=30, overlays=['structures', 'orders', 'priorities'])), s.call('cancel', dict(ids=ids)), s.list(), s.saved()['last']]
         self.assertEqual(*got)
-        self.assertEqual(got[0][:5] + got[0][7:8], [HIDDEN] * 6)
-        self.assertTrue(got[0][5]['accepted'] and got[0][6]['accepted'])
-        self.assertNotIn('warnings', got[0][5], 'not all tiles around it are revealed, so the warning could tell about them')
+        self.assertEqual(got[0][:4], [HIDDEN] * 4)
+        self.assertEqual([(r['accepted'], 'canceled_with_blueprint' in r) for r in got[0][4:8]], [(True, False)] * 4, 'the first two reach into the fog')
+
+    def test_the_answer_of_the_game_at_the_fog(self):
+        """If only the tile at the mouse is revealed, the player still sees whether the place is taken and what the card there says, and nothing more."""
+        wall, space = 'Must be built against a wall', SPACE
+        for steps, ok, why in ([], True, None), (['wall=30,50'], False, space), (['neutronium=30,52'], False, space), (['plan=Bed,30,51'], False, space):
+            s = self.open(*steps)
+            got = s.build('Coal Generator', 28, 50)
+            self.assertEqual((got['accepted'], got.get('reason')), (ok, why), steps)
+            self.assertEqual((s.desk()['clicks'], len(s.plans())), (1, int(ok)), 'the game has looked at a click')
+            if not ok:
+                self.assertEqual(set(got), {'accepted', 'reason'}, 'not where or what')
+        for steps, ok in ([], False), (['wall=30,30', 'wall=30,31'], True):
+            got = self.open(*steps).build('Wall Printer', 29, 30, orientation='flipped_horizontally')
+            self.assertEqual((got['accepted'], got.get('reason')), (ok, None if ok else wall))
+        for steps, warned in ([], True), (['fill=27,29,5,1,Obsidian,9'], False):
+            got = self.open('more=on', *steps).build('Press', 28, 30)
+            self.assertEqual((got['accepted'], got.get('warnings')), (True, ['Invalid building location'] if warned else None), 'the game shows it at the blueprint')
+
+    def test_only_the_tile_at_the_mouse_must_be_revealed(self):
+        """It is the one that the game turns the building around, not the lower left one that was asked for."""
+        for shown, ok in ((6, 30), True), ((5, 30), False), ((7, 32), False):
+            s = self.open('fog=5,30,3,3', f'reveal={shown[0]},{shown[1]},1,1')
+            got = s.build('Coal Generator', 5, 30)
+            self.assertEqual(got['accepted'], ok, shown)
+            if not ok:
+                self.assertEqual((got, s.desk()['clicks']), (HIDDEN, 0))
 
     def test_a_hidden_place_is_not_tried(self):
         s = self.open()
         self.assertIn("'Nonsense'", s.refused('Nonsense', 45, 5))
         self.assertIn('cannot be chosen', s.refused('Ladder', 45, 5, materials=['Nonsense']))
-        self.assertEqual(s.build('CoalGenerator', 45, 5, materials=['Wolframite']), HIDDEN)
+        self.assertEqual(s.build('Coal Generator', 45, 5, materials=['Wolframite']), HIDDEN)
         self.assertEqual((s.desk()['clicks'], s.desk()['frames']), (0, 0), 'the game was not even asked')
         s.then('reveal=45,5,3,3')
-        self.assertTrue(s.build('CoalGenerator', 45, 5)['accepted'])
+        self.assertTrue(s.build('Coal Generator', 45, 5)['accepted'])
         self.assertEqual(len(s.plans()), 1)
 
     # ---- types and worlds
@@ -477,29 +511,119 @@ class BuildTest(unittest.TestCase):
     def test_types(self):
         s = self.open('more=on')
         self.assertTrue(s.build('coal GENERATOR', 5, 30)['accepted'], 'as in get_buildable')
-        for name in 'MemoryToggle', 'WindowTile', 'SecretTile', 'OldTile', 'Nonsense', 'Tile|1', '', '  ', 'ü€', 'x' * 9000:
+        for name in 'Memory Toggle', 'Window Tile', 'Secret Tile', 'Old Tile', 'Nonsense', 'Tile|1', '', '  ', 'ü€', 'x' * 9000:
             self.assertEqual(s.refused(name, 5, 35), f'{name[:60]!r} {OTHER}', 'locked, hidden or unknown')
             self.assertEqual(s.call('get_buildable', dict(buildings=[name])), (True, dict(error=f'{name[:60]!r} {OTHER}')))
         self.assertTrue(s.build('Wire', 5, 35)['accepted'], 'a line of one tile')
         s.then('learn=Memory', 'twin=on')
-        self.assertTrue(s.build('MemoryToggle', 5, 35)['accepted'])
+        self.assertTrue(s.build('Memory Toggle', 5, 35)['accepted'])
         self.assertIn('Several buildings', s.refused('Ladder', 5, 40))
-        self.assertIn('Rocket Platform', self.open('learn=LaunchPad').refused('BasicNosecone', 5, 30))
+        self.assertIn('Rocket Platform', self.open('learn=LaunchPad').refused('Basic Nosecone', 5, 30))
 
     def test_worlds(self):
+        """Whatever world the game shows. It shows the other one meanwhile, and then the first again."""
         steps = 'discover=5', 'reveal=104,0,20,21', 'have=5,SandStone,300', 'have=5,Granite,200'
-        s = self.open(*steps)
-        self.assertIn('The game shows another world', s.refused('Ladder', 110, 10, world=2))
-        for bad in 0, 3, 99, 10 ** 9, -1:
-            self.assertEqual(s.refused('Ladder', 5, 30, world=bad), 'World unavailable')
-        self.assertEqual(s.build('Ladder', 5, 30, world=1)['materials'], ['Sandstone'])
-        s = self.open(*steps, 'shows=5')
-        self.assertIn('The game shows another world', s.refused('Ladder', 5, 30))
-        self.assertEqual([s.build('Ladder', x, 10, world=2, materials=['Granite'])['accepted'] for x in (110, 111)], [True, True])
-        self.assertEqual(s.build('Ladder', 112, 10, world=2, materials=['Granite']), dict(accepted=False, reason='Not enough Granite'), 'the stock of that world')
-        self.assertEqual(s.server.state()['world'], 1, 'the view did not move')
-        s.call('get_map', dict(world=2))
-        self.assertEqual(s.build('Ladder', 113, 10)['materials'], ['Sandstone'], 'the default is the world of the map')
+        for shown in 0, 5:
+            s = self.open(*steps, f'shows={shown}')
+            here = s.call('get_map', dict(x=9, y=28, w=9, h=7))[1]
+            for bad in 0, 3, 99, 10 ** 9, -1:
+                self.assertEqual(s.refused('Ladder', 5, 30, world=bad), 'World unavailable')
+            self.assertEqual([s.build('Ladder', x, 10, world=2, materials=['Granite'])['accepted'] for x in (110, 111)], [True, True])
+            visits = [5, 0] if shown == 0 else []
+            self.assertEqual((s.desk()['shows'], s.desk()['visits']), (shown, visits))
+            self.assertEqual(s.build('Ladder', 112, 10, world=2, materials=['Granite']), dict(accepted=False, reason='Not enough Granite'), 'the stock of that world')
+            self.assertEqual((s.desk()['shows'], s.desk()['visits']), (shown, visits))
+            self.assertEqual(s.build('Ladder', 5, 30)['materials'], ['Sandstone'], 'the default is the world of the map')
+            self.assertEqual((s.desk()['shows'], s.desk()['visits']), (shown, [0, 5] if shown == 5 else []))
+            self.assertEqual({p[1:3] for p in s.plans(world=2).values()}, {(110, 10), (111, 10)})
+            self.assertEqual(s.server.state()['world'], 1)
+            after = s.call('get_map', {})[1]
+            self.assertEqual([after[k] for k in ('world', 'x', 'y', 'w', 'h', 'anchor') if k in after], [here[k] for k in ('world', 'x', 'y', 'w', 'h', 'anchor') if k in here], 'the view did not move')
+            s.call('get_map', dict(world=2))
+            self.assertEqual(s.build('Ladder', 113, 10)['materials'], ['Sandstone'])
+
+    def test_a_path_in_another_world(self):
+        s = self.open('more=on', 'discover=5', 'reveal=104,0,20,21', 'have=5,Cuprite,3000', 'have=5,SandStone,3000', 'recount=60')
+        self.assertEqual(s.drag('Wire', (106, 15), (110, 15), (110, 18), world=2)[:3], (8, 0, 0))
+        self.assertGreater(s.desk()['frames'], 60, 'after the game has counted what is there')
+        self.assertEqual(s.drag('Tile', (106, 13), (110, 13), world=2, materials=['Sandstone'], priority=8)[:3], (5, 0, 0))
+        desk = s.desk()
+        self.assertEqual((desk['shows'], desk['visits'], desk['priority'], desk['select'], desk['building']), (0, [5, 0], '5', True, False))
+        self.assertEqual(s.drag('Wire', (5, 40), (7, 40))[:3], (3, 0, 0))
+        self.assertLess(s.desk()['frames'], 40, 'the world on the screen is counted already')
+        self.assertIn('leaves the world', s.refused('Wire', path=[[103, 15], [106, 15]], world=2))
+        self.assertEqual(s.desk()['visits'], [], 'nothing to look at')
+
+    def test_the_world_is_back_whatever_happens(self):
+        for steps, given, began in ((['crash=on'], {}, True), (['never=on'], {}, True), (['ticks=on'], {}, False), (['uncounted=5'], {}, False), (['recount=5000'], {}, False), (['free=on'], {}, False), (['crash=on'], dict(path=[[106, 15], [110, 15]]), True)):
+            s = self.open('more=on', 'discover=5', 'reveal=104,0,20,21', 'have=5,Cuprite,3000', *steps)
+            here = s.call('get_map', dict(x=9, y=28, w=9, h=7))[1]
+            self.assertEqual(s.call('build', dict(given or dict(x=106, y=15), type='Wire', world=2, priority='!')), (True, FAILED), steps)
+            desk = s.desk()
+            self.assertEqual((s.fault['began'], desk['shows'], desk['visits'] in ([], [5, 0]), desk['select'], desk['building'], desk['priority']), (began, 0, True, True, False, '5'), steps)
+            self.assertEqual(s.call('get_map', {})[1]['grid' if 'grid' in here else 'boards'], here['grid' if 'grid' in here else 'boards'])
+        s = self.open('more=on', 'discover=5', 'reveal=104,0,20,21')
+        self.assertEqual(s.build('Wire', 106, 15, world=2), dict(accepted=False, reason='Not enough resources: • Metal Ore: 25'))
+        self.assertEqual((s.desk()['shows'], s.desk()['visits']), (0, [5, 0]))
+
+    # ---- what goes away with a blueprint
+
+    def test_canceled_with_blueprint(self):
+        s = self.open()
+        dig = s.dig(5, 8, priority=9)
+        got = s.build('Ladder', 5, 8)
+        self.assertEqual(got, dict(accepted=True, id=got['id'], materials=['Sandstone'], canceled_with_blueprint=[dig]))
+        self.assertEqual(s.order('dig', 5, 8), dig, 'it stays in force')
+        self.assertNotIn('errors', s.ids(dig))
+        self.assertEqual(s.call('cancel', dict(ids=[got['id']])), (False, dict(cancelled=1, actions=dict(build=1))), 'only what was chosen is counted')
+        self.assertTrue(s.gone(dig))
+        dig = s.dig(5, 8)
+        self.assertEqual(s.build('Ladder', 5, 8)['canceled_with_blueprint'], [dig])
+        s.then('erected=5,8')
+        self.assertTrue(s.gone(dig), 'also when it is done')
+
+    def test_uproots_go_too(self):
+        s = self.open('crop=Bean,5,30,2', 'mark=uproot,Bean', 'crop=Reed,6,30,1')
+        root = s.order('uproot', 5, 30)
+        first = s.build('Ladder', 5, 30)
+        self.assertEqual(first['canceled_with_blueprint'], [root])
+        self.assertNotIn('canceled_with_blueprint', s.build('Ladder', 6, 30), 'the blueprint orders this one itself')
+        self.assertIsNotNone(s.order('uproot', 6, 30))
+        self.assertNotIn('canceled_with_blueprint', s.build('Ladder', 5, 31), 'the first blueprint needs it already')
+        s.call('cancel', dict(ids=[first['id']]))
+        self.assertTrue(s.gone(root))
+
+    def test_what_is_listed(self):
+        """Each order once, and only those that the player sees, that nobody else needs and that are under what was placed"""
+        s = self.open('more=on')
+        digs = [s.dig(x, 8) for x in (6, 8, 11)]
+        self.assertEqual(s.drag('Ladder', (5, 8), (9, 8), (9, 7), (8, 7), (8, 8))[3], dict(placed=7, joined_existing=0, skipped=0, materials=['Sandstone'], canceled_with_blueprint=digs[:2]))
+        self.assertNotIn('canceled_with_blueprint', s.drag('Ladder', (5, 8), (9, 8))[3], 'nothing was placed')
+        self.assertNotIn('canceled_with_blueprint', s.drag('Wire', (5, 8), (9, 8))[3], 'the ladders need them now')
+        big = [s.dig(x, y) for x, y in ((14, 6), (15, 7), (16, 7))]
+        self.assertEqual(s.build('Cot', 14, 6)['canceled_with_blueprint'], big[:2])
+        self.assertEqual(s.drag('Wire', (16, 7), (17, 7))[3]['canceled_with_blueprint'], big[2:], 'under a wire too')
+        self.assertEqual(s.build('Cot', 16, 6)['accepted'], True)
+        s = self.open('fog=5,8,1,1', 'dig=5,8', 'dig=5,9')
+        got = s.build('Battery', 5, 8)
+        self.assertEqual(got, HIDDEN)
+        s = self.open('dig=5,8', 'dig=5,9', 'fog=5,9,1,1')
+        got = s.build('Battery', 5, 8)
+        self.assertEqual(got['canceled_with_blueprint'], [s.order('dig', 5, 8)], 'not the hidden one')
+
+    # ---- names
+
+    def test_a_name_works_everywhere(self):
+        """What one tool answers is taken by the others, and neither case nor spaces matter."""
+        s = self.open()
+        bad, menu = s.call('get_buildable', dict(buildings=['coalGENERATOR']))
+        shown, = [r[menu['buildings']['fields'].index('type')] for r in menu['buildings']['rows']]
+        self.assertEqual((bad, shown), (False, 'Coal Generator'))
+        for n, name in enumerate((shown, 'coalgenerator', ' COAL  Generator ')):
+            got = s.build(name, 2 + 5 * n, 30, materials=['copperORE'])
+            self.assertTrue(got['accepted'], got)
+            self.assertEqual(got['materials'], ['Copper Ore'])
+            self.assertEqual(s.plans(targets=[name])[got['id']][0], shown)
 
     # ---- the order
 
@@ -510,6 +634,10 @@ class BuildTest(unittest.TestCase):
             self.assertEqual(s.plans(priorities=[p])[got['id']][5], p)
         got = s.build('Ladder', 15, 30)
         self.assertEqual(s.plans()[got['id']][5], 5, 'the default, not the one before')
+        given = s.build('Ladder', 16, 30, priority=5)
+        s.drag('Ladder', (17, 30), (18, 30))
+        self.assertEqual({p[5] for p in s.plans().values() if p[1] >= 15}, {5}, 'as an explicit 5')
+        self.assertEqual(s.plans()[given['id']][5], 5)
         self.assertEqual(s.desk()['priority'], '5', 'what stood in the menu is back')
 
     def test_the_id_is_that_of_the_order(self):
@@ -580,16 +708,17 @@ class BuildTest(unittest.TestCase):
 
     def test_the_game_answers_something_else(self):
         wanted = build.settle(dict(type='Cot', x=1, y=1))
-        for seen in dict(accepted=True, key='o1', materials=[], warnings=[]), dict(accepted=True, key='o1', materials=[None], warnings=[]), dict(error='nonsense', more=None), dict(accepted=True), {}:
+        for seen in dict(accepted=True, key='o1', materials=[], warnings=[], covers=[]), dict(accepted=True, key='o1', materials=[None], warnings=[], covers=[]), dict(accepted=True, key='o1', materials=['Granite'], warnings=[]), dict(accepted=True, key='o1', materials=['Granite'], warnings=[], covers=[5]), dict(error='nonsense', more=None), dict(accepted=True), {}:
             with self.assertRaises((ValueError, KeyError)):
                 build.render(wanted, seen, Ids({}, 0))
         self.assertEqual(build.render(wanted, dict(accepted=False, reason=None), Ids({}, 0)), dict(accepted=False, reason=build.UNCLEAR))
-        path, good = build.settle(dict(type='Cot', path=[[1, 1]])), dict(placed=1, joined_existing=0, skipped=0, materials=['Granite'], warnings=[], reason=None, code=None)
-        self.assertEqual(build.render(path, good, None), dict(placed=1, joined_existing=0, skipped=0, materials=['Granite']))
-        self.assertEqual(build.render(path, dict(good, placed=0, skipped=1, materials=[]), None)['reason'], build.UNCLEAR)
-        for wrong in dict(placed=None), dict(placed=-1), dict(skipped=True), dict(materials=[]), dict(materials=[None]), dict(code='nonsense'):
+        path, good = build.settle(dict(type='Cot', path=[[1, 1]])), dict(placed=1, joined_existing=0, skipped=0, materials=['Granite'], warnings=[], reason=None, code=None, covers=[])
+        self.assertEqual(build.render(path, good, Ids({}, 0)), dict(placed=1, joined_existing=0, skipped=0, materials=['Granite']))
+        self.assertEqual(build.render(path, dict(good, covers=['o9', 'o3', 'o9']), Ids({'o3': 4}, 7))['canceled_with_blueprint'], [4, 8], 'one that had no ID gets one')
+        self.assertEqual(build.render(path, dict(good, placed=0, skipped=1, materials=[]), Ids({}, 0))['reason'], build.UNCLEAR)
+        for wrong in dict(placed=None), dict(placed=-1), dict(skipped=True), dict(materials=[]), dict(materials=[None]), dict(code='nonsense'), dict(covers=[None]):
             with self.assertRaises((ValueError, KeyError)):
-                build.render(path, dict(good, **wrong), None)
+                build.render(path, dict(good, **wrong), Ids({}, 0))
 
     def test_in_a_script(self):
         s = self.open()
@@ -617,7 +746,7 @@ raise ValueError([[r["placed"], r["joined_existing"], r["skipped"]] for r in (fi
         self.assertEqual((set(tool['inputSchema']['properties']), tool['inputSchema']['required'], tool['inputSchema']['additionalProperties']),
                          ({'type', 'x', 'y', 'path', 'materials', 'orientation', 'priority', 'world'}, ['type'], False))
         self.assertFalse([t for t in self.open().server.session.tools if t['name'] == 'build_path'])
-        for word in 'get_buildable', 'get_orders', 'bottom-left', 'warnings', '{"type":"Cot","x":100,"y":98}', '"path":[[100,98],[110,98],[110,105]]', 'joined_existing':
+        for word in 'get_buildable', 'get_orders', 'bottom-left', 'warnings', '{"type":"Cot","x":100,"y":98}', '"path":[[100,98],[110,98],[110,105]]', 'joined_existing', 'canceled_with_blueprint':
             self.assertIn(word, tool['description'])
 
     def test_profiles(self):

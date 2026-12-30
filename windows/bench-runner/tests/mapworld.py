@@ -212,7 +212,7 @@ def worked():
         1: world.entity('Duplicant', 'Ada', 102, 50), 3: world.entity('Duplicant', 'Ren', 102, 50), 2: world.entity('Duplicant', 'Bo', 109, 50),
         10: world.entity('Hatch', None, 110, 50),
         13: world.order('build', 'Cot', area(105, 50, 2, 2), symbol='F'), 14: world.order('build', 'Cot', area(107, 50, 2, 2), symbol='F'),
-        15: world.order('build', 'InsulatedTile', [(109, 49)], 7, 'I')}
+        15: world.order('build', 'Insulated Tile', [(109, 49)], 7, 'I')}
     for element, x, kg in ('SandStone', 102, 400.0), ('SandStone', 109, 150.0), ('Cuprite', 109, 50.0), ('SandStone', 109, 50.0):
         world.debris(element, x, 50, kg)
     return world, {thing['key']: number for number, thing in things.items()}

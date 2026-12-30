@@ -136,6 +136,15 @@ public sealed class HarvestDesignatable:KMonoBehaviour {
         BenchRun.Identity.Harvested(this,on);
     }
     void OnClickHarvestWhenReady(){BenchRun.Identity.Harvesting=true;try{SetHarvestWhenReady(true);}finally{BenchRun.Identity.Harvesting=false;}}
+    // The event of the cancel tool, which everything on the plant hears, but only if it has a harvest of its own
+    void OnClickCancelHarvestWhenReady(){
+        BenchRun.Identity.Harvesting=true;
+        try{
+            var h=GetComponent<Harvestable>();var root=GetComponent<Uprootable>();
+            if(h){h.ForceCancelHarvest(null);if(root && root.IsMarkedForUproot)root.ForceCancelUproot(null);}
+            SetHarvestWhenReady(false);
+        }finally{BenchRun.Identity.Harvesting=false;}
+    }
     public void Ask(){OnClickHarvestWhenReady();}
     public void Ripen(){var h=GetComponent<Harvestable>();h.CanBeHarvested=true;if(HarvestWhenReady)h.OnMarkedForHarvest();}
 }
@@ -250,7 +259,7 @@ public static partial class Program {
             new StatusItemGroup.Entry{item=new StatusItem{Id="Comfort"},text="Comfortable"}}};
         // A planted, mutated Mealwood
         var plant=Thing("BasicSingleHarvestPlant","Wild Name",13,34,Box(1,2));
-        plant.Add(new OccupyArea{OccupiedCellsOffsets=Box(1,2)});plant.Add(new Growing{grown=.4567f,growing=false});plant.Add(new ReceptacleMonitor{Replanted=true});plant.Add(new Harvestable());plant.Add(new HarvestDesignatable());
+        plant.Add(new OccupyArea{OccupiedCellsOffsets=Box(1,2)});plant.Add(new Growing{grown=.4567f,growing=false});plant.Add(new ReceptacleMonitor{Replanted=true});plant.Add(new Harvestable());plant.Add(new HarvestDesignatable());plant.Add(new Prioritizable());
         plant.Add(new Crop());plant.Add(new MutantPlant{more="Bountiful"});plant.Add(new WiltCondition{wilting=true,causes="Too cold\n    \u2022 <b>No water</b>"});plant.Add(new TemperatureVulnerable());
         var air=plant.Add(new PressureVulnerable());air.safe_atmospheres.Add(ElementLoader.All[SimHashes.Oxygen]);air.currentAtmoElement=ElementLoader.All[SimHashes.Oxygen];plant.Add(new IlluminationVulnerable());
         plant.machines.Add(new IrrigationMonitor.Instance{dry=true,def=new IrrigationMonitor.Def{consumedElements=new[]{new PlantElementAbsorber.ConsumeInfo{tag="Water",massConsumptionRate=1/30f}}}});

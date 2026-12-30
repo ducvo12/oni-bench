@@ -361,6 +361,18 @@ alert = set_priority(x=5, y=27, priority="!")
 raise ValueError([first["changed"], again["unchanged"], stale["errors"]["rows"], alert["priority"]])'''))
         self.assertEqual((bad, body['message'], body['completed']), (True, "[2, 2, [[999, 'object_unavailable']], '!']", dict(set_priority=2)), 'a call that changed nothing is not counted')
 
+    def test_one_convention_for_all(self):
+        """The orders with a priority share its words and its default, in the schema too. Here it must be given."""
+        said = 'Accepts integers 1–9 or `"!"` for Yellow Alert. Omitting priority applies 5, overwriting existing priorities wherever the native action sets priority.'
+        self.assertIn(said, (test_run.ROOT.parent / 'research/mcp-design.md').read_text(encoding='utf-8'))
+        tools = {t['name']: t['inputSchema'] for t in self.open().server.session.tools}
+        for name in 'dig', 'build', 'deconstruct', 'harvest':
+            field = tools[name]['properties']['priority']
+            self.assertEqual((field['enum'], field['default'], field['description'][:len(said)]), ([*range(1, 10), '!'], 5, said), name)
+            self.assertNotIn('priority', tools[name].get('required', []), name)
+        self.assertNotIn('default', tools['set_priority']['properties']['priority'])
+        self.assertIn('priority', tools['set_priority']['required'])
+
     def test_tool_description(self):
         tool, = [t for t in self.open().server.session.tools if t['name'] == 'set_priority']
         self.assertEqual(tool, priority.TOOL)

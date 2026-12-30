@@ -53,7 +53,7 @@ FIELDS = dict(
 PERSON = ['id', 'name', *PLACE, 'activity', 'status', 'chore', 'destination', 'destination_id', 'destination_x', 'destination_y', 'stress_pct', 'health', 'max_health', 'health_state',
           'calories_kcal', 'max_calories_kcal', 'breath_pct', 'bladder_pct', 'stamina_pct', 'body_temperature_c', 'morale', 'required_morale', 'skill_points', 'skills', 'interests',
           'traits', 'schedule', 'schedule_block']
-CIRCUIT = dict(I='idle', A='active', S='strained', X='overloaded')
+CIRCUIT = dict(I='Inactive', A='Safe', S='Strained', X='Overloaded')
 PLACED = 'environment', 'room'      # without an owner. They stay in the order of the request
 
 COMMON = [

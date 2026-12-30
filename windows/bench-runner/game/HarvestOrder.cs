@@ -6,8 +6,8 @@ using UnityEngine;
 
 // Whether plants are harvested when they are ripe, for the harvest of map-v1. MapReader.Look finds the plants by the rules of the map, so nothing here tells about the fog.
 // The harvest tool of the player and the button of a plant switch this setting (HarvestDesignatable). Switching it on orders the harvest of a ripe plant at once, and
-// switching it off takes a waiting harvest back. Two things are left out here on purpose: the tool of the game also gives every plant the priority that was chosen last,
-// and both send a plant the event that cancels everything, so they would take back that it is to be uprooted.
+// switching it off takes a waiting harvest back. As with the tool, every plant then has the priority of the call, whether it was switched on or off, and switching it off
+// also takes back that the plant is to be uprooted: both send it the event that cancels everything.
 //
 // It takes several frames if there is a lot, and Host.cs asks for the next step in each of them. A step gives null while the call goes on, and then the answer.
 namespace BenchRun {
@@ -26,17 +26,17 @@ namespace BenchRun {
             public HarvestDesignatable Setting;
             public Harvestable Fruit;                                   // null for a plant that only passes its setting on, such as the trunk of a tree
             public Prioritizable Rank;
-            public bool Ripe,Switch,Raise;
+            public bool Ripe,Switch,Raise;                              // Raise: it has another priority now
         }
 
-        // <session>|harvest_area|<world>|<left>|<bottom>|<right>|<top>|<1 for on, 0 for off>|<1 to 9, ! or ->, both ends included. It is empty if an end is before its start.
-        // <session>|harvest_ids|<key>;<key>...|<1 or 0>|<1 to 9, ! or ->
+        // <session>|harvest_area|<world>|<left>|<bottom>|<right>|<top>|<1 for on, 0 for off>|<1 to 9 or !>, both ends included. It is empty if an end is before its start.
+        // <session>|harvest_ids|<key>;<key>...|<1 or 0>|<1 to 9 or !>
         public IEnumerator<string> Start(string[] q){
             Began=false;
             Ready();
             string last=q[q.Length-1];
-            bool on=q[q.Length-2]=="1",ranked=last!="-";
-            var priority=last=="!"?new PrioritySetting(PriorityScreen.PriorityClass.topPriority,1):new PrioritySetting(PriorityScreen.PriorityClass.basic,ranked?Int32.Parse(last):5);
+            bool on=q[q.Length-2]=="1";
+            var priority=last=="!"?new PrioritySetting(PriorityScreen.PriorityClass.topPriority,1):new PrioritySetting(PriorityScreen.PriorityClass.basic,Int32.Parse(last));
             var refused=new List<string[]>();                           // [key, why]
             var chosen=new List<GameObject>();
             var faults=new List<string>();
@@ -67,27 +67,24 @@ namespace BenchRun {
             // All of them are compared before the first change, because a trunk passes its setting on to its branches.
             var plants=chosen.Select(go=>{
                 var p=new Plant{Setting=go.GetComponent<HarvestDesignatable>(),Fruit=go.GetComponent<Harvestable>(),Rank=go.GetComponent<Prioritizable>()};
-                if(ranked && !p.Rank)throw new InvalidOperationException("a plant without a priority");
+                if(!p.Rank)throw new InvalidOperationException("a plant without a priority");
                 p.Ripe=p.Fruit && p.Fruit.CanBeHarvested;
                 p.Switch=p.Setting.HarvestWhenReady!=on || !on && Waits(p);
-                p.Raise=ranked && !Has(p.Rank,priority);
+                p.Raise=!Has(p.Rank,priority);
                 return p;
             }).ToList();
             int changed=0;
             double began=now();
             foreach(var p in plants){
                 if(p.Switch || p.Raise)changed++;
-                if(!p.Switch && !p.Raise && !(on && p.Ripe))continue;
+                if(on && !p.Switch && !p.Raise && !p.Ripe)continue;
                 if(now()-began>Slice){yield return null;Ready();began=now();}
                 Began=true;
                 // Also for a ripe plant that has the setting: its harvest then is one that somebody ordered. See Identity.Harvested.
                 if(on && (p.Switch || p.Ripe))Controls.Press<HarvestDesignatable>(p.Setting,"OnClickHarvestWhenReady");
-                if(!on && p.Switch){
-                    if(p.Fruit)p.Fruit.ForceCancelHarvest(null);
-                    p.Setting.SetHarvestWhenReady(false);
-                }
-                if(p.Raise)p.Rank.SetMasterPriority(priority);
-                if(p.Setting.HarvestWhenReady!=on || !on && Waits(p) || ranked && !Has(p.Rank,priority))throw new InvalidOperationException("the game kept a setting");
+                if(!on)Controls.Press<HarvestDesignatable>(p.Setting,"OnClickCancelHarvestWhenReady");
+                p.Rank.SetMasterPriority(priority);
+                if(p.Setting.HarvestWhenReady!=on || !on && Waits(p) || !Has(p.Rank,priority))throw new InvalidOperationException("the game kept a setting");
             }
             yield return JsonConvert.SerializeObject(new{changed,unchanged=plants.Count-changed,ready_now=plants.Count(p=>p.Ripe),refused,faults});
         }

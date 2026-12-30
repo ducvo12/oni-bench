@@ -12,11 +12,9 @@ from orders import plain
 
 SCOPES = ['current', 'open', 'locked', 'completed', 'all']
 SELECTORS = dict(branches='research branch', technologies='technology', unlocks='thing that a technology unlocks')
-# The columns by the game's own keys for the types of research. The installed game has no type called Materials Study. Its Materials Study Terminal makes
-# Applied Sciences Research, so the approved materials_ columns stay null. The two types that the approved table does not have get columns of their own
-# after it, in a colony where a technology needs them, so that no cost is hidden or under a wrong name.
-TYPES = dict(basic='novice', advanced='advanced', materials='materials', nuclear='applied')
-MORE = dict(space='interstellar', orbital='data_analysis')
+# The columns by the game's own keys for the types of research. Those of MORE are there in a colony where any technology needs the type, whatever is chosen.
+TYPES = dict(basic='novice', advanced='advanced', nuclear='applied')
+MORE = dict(orbital='data_analysis', space='interstellar')
 FIELDS = ['name', 'category', 'tier', 'state', 'requires', 'unlocks', *(f'{t}_{side}' for t in TYPES.values() for side in ('required', 'completed'))]
 LONGEST = 200           # characters of a name
 
@@ -25,10 +23,10 @@ DESCRIPTION = '\n\n'.join([
     '`current` is the technology that is being researched or null, and `queue` lists everything that is queued in the order of the work, with the current one first. `missing_research_building` is a building that the '
     'current one needs and the colony does not have, or null. These three never depend on the filters.',
     '`technologies` has one row per technology: `name`, `category` (the research branch), `tier`, `state` (open, locked behind an unfinished prerequisite, or completed), `requires` (its direct prerequisites) and `unlocks`. '
-    'A building is there by its name, such as "Manual Generator". Without the spaces that is its `type` in get_buildable.',
-    'Then come the research points that it needs and has, as a pair of columns for each type of research: novice_, advanced_, materials_ and applied_, each with required and completed. A pair is null when the technology does not need '
-    'that type. novice_ is Novice Research, advanced_ is Advanced Research and applied_ is Applied Sciences Research, which the Materials Study Terminal makes. This game has no type of its own for materials_, so that pair is always '
-    'null. In a colony whose technologies need Data Analysis Research or Interstellar Research, there are also data_analysis_ or interstellar_ columns at the end.',
+    'A building is there by its name, such as "Manual Generator", which is its `type` in get_buildable.',
+    'Then come the research points that it needs and has, as a pair of columns for each type of research: novice_, advanced_ and applied_, each with required and completed. A pair is null when the technology does not need '
+    'that type. novice_ is Novice Research, advanced_ is Advanced Research and applied_ is Applied Sciences Research, which the Materials Study Terminal makes. '
+    'In a colony whose technologies need Data Analysis Research or Interstellar Research, there are also data_analysis_ or interstellar_ columns at the end. The columns do not depend on the filters.',
     'By default, the table has what is queued, in that order. `scope` changes that: open, locked, completed or all, from branch to branch and by tier. A technology in the queue is also open or locked, so current overlaps with these.',
     '`branches`, `technologies` and `unlocks` choose rows by exact names. A technology that any of them names is included, once. For example, {"branches":["Food"],"unlocks":["Electrolyzer"]}. With any of them the whole tree is searched, '
     'unless you also set `scope`, which then restricts all of them. An unknown name makes the whole call an error. The table is left out when it has no rows.',

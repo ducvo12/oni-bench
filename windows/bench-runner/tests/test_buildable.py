@@ -16,8 +16,8 @@ from test_reader import build
 import buildable        # noqa: E402  from agent/, which test_run added
 
 # What a new colony has. In the plan the ladder comes before the printer, and the outlet before everything else.
-START = [['Base', 'WallPrinter'], ['Base', 'Mini-Pod'], ['Base', 'Ladder'], ['Base', 'Tile'], ['Oxygen', 'Deodorizer'], ['Power', 'Battery'], ['Power', 'CoalGenerator'], ['Power', 'WireBridge'],
-         ['Power', 'Outlet'], ['Automation', 'RibbonBridge'], ['Automation', 'RibbonReader'], ['Automation', 'Selector']]
+START = [['Base', 'Wall Printer'], ['Base', 'Mini-Pod'], ['Base', 'Ladder'], ['Base', 'Tile'], ['Oxygen', 'Deodorizer'], ['Power', 'Battery'], ['Power', 'Coal Generator'], ['Power', 'Wire Bridge'],
+         ['Power', 'Outlet'], ['Automation', 'Ribbon Bridge'], ['Automation', 'Ribbon Reader'], ['Automation', 'Selector']]
 ORES = 'know=Metal,Aluminum,Cobaltite,Wolframite,IronOre,Cuprite'
 GONE = dict(error='World unavailable')
 
@@ -99,16 +99,16 @@ class BuildableTest(unittest.TestCase):
         before = s.list()
         s.steps += 'learn=Electrolyzer', 'learn=GlassTile', 'learn=Memory'
         after = s.list()
-        self.assertEqual([r for r in after if r not in before], [['Base', 'WindowTile'], ['Oxygen', 'Electrolyzer'], ['Automation', 'MemoryToggle']])
+        self.assertEqual([r for r in after if r not in before], [['Base', 'Window Tile'], ['Oxygen', 'Electrolyzer'], ['Automation', 'Memory Toggle']])
         self.assertEqual([r for r in after if r in before], before)
-        self.assertEqual(after[3:7], [['Base', 'Tile'], ['Base', 'WindowTile'], ['Oxygen', 'Deodorizer'], ['Oxygen', 'Electrolyzer']])
+        self.assertEqual(after[3:7], [['Base', 'Tile'], ['Base', 'Window Tile'], ['Oxygen', 'Deodorizer'], ['Oxygen', 'Electrolyzer']])
         s.steps += 'forget=Electrolyzer',
         self.assertNotIn(['Oxygen', 'Electrolyzer'], s.list(), 'nothing is remembered')
 
     def test_what_is_not_there(self):
         """Not unlocked, hidden, removed from the game and invented names give the same answer, with and without details, and the reading does not have them."""
         s = self.open()
-        for name in 'Electrolyzer', 'SecretTile', 'OldTile', 'RocketPlatform', 'BasicNosecone', 'CarbonDioxideEngine', 'Invented':
+        for name in 'Electrolyzer', 'Secret Tile', 'Old Tile', 'Rocket Platform', 'Basic Nosecone', 'Carbon Dioxide Engine', 'Invented':
             for more in {}, dict(details=True), dict(material_details=True), dict(categories=['Base']):
                 self.assertEqual(s.no(dict(buildings=['Tile', name], **more)), dict(error=f'{name!r} is not a building in the construction menu now.'))
                 self.assertNotIn(name, s.reading)
@@ -123,17 +123,17 @@ class BuildableTest(unittest.TestCase):
         s = self.open('learn=CO2Engine')
         self.assertEqual(s.list(), START)
         s.steps += 'learn=LaunchPad',
-        self.assertEqual(s.list()[len(START):], [['Rocketry', 'RocketPlatform'], ['Modules', 'CarbonDioxideEngine'], ['Modules', 'SoloSpacefarerNosecone'], ['Modules', 'BasicNosecone']])
+        self.assertEqual(s.list()[len(START):], [['Rocketry', 'Rocket Platform'], ['Modules', 'Carbon Dioxide Engine'], ['Modules', 'Solo Spacefarer Nosecone'], ['Modules', 'Basic Nosecone']])
         self.assertNotIn('Cartographic', s.reading, 'not unlocked')
         body = s.ask(categories=['modules'], details=True)
-        self.assertEqual(body['rocket_modules']['rows'], [['CarbonDioxideEngine', 'bottom', True, 3, 23, .03, 10], ['SoloSpacefarerNosecone', 'top', True, 3, 0, 0, None],
-                                                          ['BasicNosecone', None, False, 2, 0, 0, None]])
+        self.assertEqual(body['rocket_modules']['rows'], [['Carbon Dioxide Engine', 'bottom', True, 3, 23, .03, 10], ['Solo Spacefarer Nosecone', 'top', True, 3, 0, 0, None],
+                                                          ['Basic Nosecone', None, False, 2, 0, 0, None]])
         self.assertEqual([r[2] for r in body['buildings']['rows']], [None] * 3)
         self.assertEqual(body['buildings']['rows'][0][9], ['Must be built overlapping a RocketModule'])
 
     def test_dlc(self):
         s = self.open('learn=Reflector')
-        self.assertIn(['Radiation', 'RadboltReflector'], s.list())
+        self.assertIn(['Radiation', 'Radbolt Reflector'], s.list())
         s.steps += 'dlc=off',
         self.assertEqual(s.list(), [r for r in START if r[1] != 'Mini-Pod'])
 
@@ -141,7 +141,7 @@ class BuildableTest(unittest.TestCase):
         """The game itself unlocks everything then, but not what it hides or has removed."""
         s = self.open('sandbox=on')
         rows = s.list()
-        self.assertEqual((len(rows), rows[-1]), (22, ['Modules', 'CartographicModule']))
+        self.assertEqual((len(rows), rows[-1]), (22, ['Modules', 'Cartographic Module']))
         self.assertNotIn('Secret', s.reading)
         self.assertEqual([r['material'] for r in s.table('materials', 'Ladder')], ['Sandstone', 'Granite'], 'also what is not discovered')
 
@@ -154,7 +154,7 @@ class BuildableTest(unittest.TestCase):
         both = s.list(categories=['Oxygen'], buildings=['Tile', 'Electrolyzer'])
         self.assertEqual(both, [['Base', 'Tile'], ['Oxygen', 'Deodorizer'], ['Oxygen', 'Electrolyzer']], 'once each')
         self.assertEqual(s.list(categories=['oxygen', 'Oxygen', 'OXYGEN'], buildings=['tile', 'Tile', 'electrolyzer']), both)
-        self.assertEqual(s.list(buildings=['coal generator', 'Wire Bridge']), [['Power', 'CoalGenerator'], ['Power', 'WireBridge']])
+        self.assertEqual(s.list(buildings=['coal generator', 'Wire Bridge']), [['Power', 'Coal Generator'], ['Power', 'Wire Bridge']])
         self.assertEqual([r[:2] for r in s.ask(categories=['Oxygen'], buildings=['Tile'], details=True)['buildings']['rows']], both)
         self.assertEqual(s.no(dict(categories=['Tile'])), dict(error="'Tile' is not a category in the construction menu now."))
         self.assertEqual(s.no(dict(buildings=['Oxygen'])), dict(error="'Oxygen' is not a building in the construction menu now."))
@@ -182,7 +182,7 @@ class BuildableTest(unittest.TestCase):
 
     def test_power_heat_and_rules(self):
         s = self.open()
-        rows = {r['name']: r for r in s.table('buildings', 'WallPrinter', 'Mini-Pod', 'Battery', 'CoalGenerator', 'WireBridge', 'Ladder')}
+        rows = {r['name']: r for r in s.table('buildings', 'Wall Printer', 'Mini-Pod', 'Battery', 'Coal Generator', 'Wire Bridge', 'Ladder')}
         self.assertEqual([rows['Coal Generator'][k] for k in ('power_use_w', 'power_generation_w', 'heat_dtu_per_s')], [None, 1200, None], 'the menu shows no cooling here')
         self.assertEqual([rows['Battery'][k] for k in ('power_generation_w', 'heat_dtu_per_s')], [None, 250])
         self.assertEqual((rows['Wall Printer']['placement'], rows['Wall Printer']['orientations']), (['Wall'], ['neutral', 'flipped_horizontally']))
@@ -198,18 +198,18 @@ class BuildableTest(unittest.TestCase):
             return [tuple(p.values()) for p in s.table('ports', kind)]
         self.assertEqual(ports('Electrolyzer'), [('power', 'input', 1, 0, None, None), ('liquid', 'input', 0, 0, None, None), ('gas', 'output', 1, 1, None, None),
                                                  ('automation', 'input', 0, 1, False, 'Enable/Disable')])
-        self.assertEqual(ports('CoalGenerator'), [('power', 'output', 2, 0, None, None)], 'the origin is in the middle')
+        self.assertEqual(ports('Coal Generator'), [('power', 'output', 2, 0, None, None)], 'the origin is in the middle')
         self.assertEqual(ports('Battery'), [('power', 'bidirectional', 0, 0, None, None)])
         self.assertEqual(ports('Transformer'), [('power', 'input', 0, 1, None, None), ('power', 'output', 1, 0, None, None)])
-        self.assertEqual(ports('WireBridge'), [('power', 'bidirectional', 0, 0, None, None), ('power', 'bidirectional', 2, 0, None, None)])
-        self.assertEqual(ports('RibbonBridge'), [('automation', 'bidirectional', 0, 0, True, None), ('automation', 'bidirectional', 2, 0, True, None)])
-        self.assertEqual(ports('RadboltReflector'), [('conveyor', 'input', 0, 0, None, None), ('radbolt', 'input', 0, 1, None, None), ('radbolt', 'output', 0, 1, None, None)])
+        self.assertEqual(ports('Wire Bridge'), [('power', 'bidirectional', 0, 0, None, None), ('power', 'bidirectional', 2, 0, None, None)])
+        self.assertEqual(ports('Ribbon Bridge'), [('automation', 'bidirectional', 0, 0, True, None), ('automation', 'bidirectional', 2, 0, True, None)])
+        self.assertEqual(ports('Radbolt Reflector'), [('conveyor', 'input', 0, 0, None, None), ('radbolt', 'input', 0, 1, None, None), ('radbolt', 'output', 0, 1, None, None)])
         self.assertEqual(ports('Selector'), [('automation', 'input', 0, 0, False, None), ('automation', 'input', 0, 1, False, None), ('automation', 'input', 1, 0, False, 'Control'),
                                              ('automation', 'output', 2, 1, False, None)])
         # These start turned: the first orientation says so, and the ports are turned with it.
-        self.assertEqual(ports('MemoryToggle'), [('automation', 'input', 0, 1, False, 'Set Port'), ('automation', 'input', 0, 0, False, 'Reset Port'), ('automation', 'output', 1, 1, False, 'Read Port')])
-        self.assertEqual(ports('RibbonReader'), [('automation', 'input', 1, 0, True, 'Ribbon Input'), ('automation', 'output', 0, 0, False, 'Output')])
-        self.assertEqual([r['orientations'][0] for r in s.table('buildings', 'MemoryToggle', 'RibbonReader')], ['rotated_180', 'rotated_90'])
+        self.assertEqual(ports('Memory Toggle'), [('automation', 'input', 0, 1, False, 'Set Port'), ('automation', 'input', 0, 0, False, 'Reset Port'), ('automation', 'output', 1, 1, False, 'Read Port')])
+        self.assertEqual(ports('Ribbon Reader'), [('automation', 'input', 1, 0, True, 'Ribbon Input'), ('automation', 'output', 0, 0, False, 'Output')])
+        self.assertEqual([r['orientations'][0] for r in s.table('buildings', 'Memory Toggle', 'Ribbon Reader')], ['rotated_180', 'rotated_90'])
         self.assertIsNone(s.table('ports', 'Tile'))
 
     # ---- materials
@@ -227,7 +227,7 @@ class BuildableTest(unittest.TestCase):
         self.assertEqual([tuple(r.values()) for r in s.table('materials', 'Mini-Pod')], [(1, 'Metal Ore', 'Copper Ore', 400, 1, 'kg'), (2, 'Fiber', 'Reed Fiber', 10, 3, 'units')])
         s.steps += 'learn=Transformer', 'know=BuildableRaw,Granite', 'learn=GlassTile'
         self.assertEqual([tuple(r.values()) for r in s.table('materials', 'Transformer')], [(1, 'Metal Ore or Raw Mineral', 'Copper Ore', 100, 1, 'kg'), (1, 'Metal Ore or Raw Mineral', 'Granite', 100, 0, 'kg')])
-        self.assertEqual(s.table('materials', 'WindowTile')[0]['required'], .25)
+        self.assertEqual(s.table('materials', 'Window Tile')[0]['required'], .25)
 
     def test_undiscovered(self):
         s = self.open('know=Metal,Cuprite', 'have=0,IronOre,500')
@@ -326,9 +326,9 @@ class RunnerTest(test_run.RunTest):
         self.assertEqual(some['buildings']['rows'][0][4], 'Holds "|" €')
         self.assertEqual(some['material_details']['rows'][0], ['Copper Ore', None, 4.5, .386, None, 10])
         self.assertEqual(gone, GONE)
-        self.assertEqual(bad, dict(error="'SteelDoor' is not a building in the construction menu now."))
+        self.assertEqual(bad, dict(error="'Steel Door' is not a building in the construction menu now."))
         self.assertEqual(old, dict(error="Unknown parameter 'include_locked'."))
-        self.assertEqual(script, [['Größe'], {'Iron Ore': 0}, dict(error="'SteelDoor' is not a building in the construction menu now.")])
+        self.assertEqual(script, [['Größe'], {'Iron Ore': 0}, dict(error="'Steel Door' is not a building in the construction menu now.")])
         log = (self.folder / 'calls.log').read_text(encoding='utf-8-sig')
         self.assertIn('get_buildable|1|0|buildable.2', log)
         self.assertEqual([log.count(f'get_buildable|{n}|') for n in ('1|0', '2|2', '3|0', '1|1')], [3, 1, 1, 2])

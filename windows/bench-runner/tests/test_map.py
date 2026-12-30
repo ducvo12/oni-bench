@@ -22,6 +22,10 @@ import server           # noqa: E402
 RESEARCH = HERE.parents[2] / 'research'
 DESIGN = (RESEARCH / 'mcp-design.md').read_text(encoding='utf-8')
 WORKED = json.loads(re.search(r'### Worked First Night example.*?```json\n(.*?)```', DESIGN, re.S).group(1))
+# The rest of the document asks for the names of the game as the player reads them. The legends of this example still have small letters.
+for i, symbol in (1, 'o'), (1, 'c'), (3, 'i'):
+    legend = WORKED['boards'][i]['legend']
+    legend[symbol] = dict(o='Oxygen', c='Carbon Dioxide', i='planned Insulated Tile')[symbol]
 EVERY = map_boards.boards_available(True)
 
 
@@ -519,7 +523,7 @@ class MapTest(unittest.TestCase):
                 ('decor', 'decor', [0.4, 1.0, -1.0, 29.6, 60.0, 90.0, 120.0, -30.0, -120.0], '0AaBCDEbe'),
                 ('radiation', 'radiation', [0, 0.004, 0.2, 24.4, 24.6, 50, 100, 200, 500, 1000, 2000, 5000, 10000], '001123456789A'),
                 ('oxygen', 'air', list('3210.'), '3210.'),
-                ('rooms', 'room', ['Barracks', 'Private Bedroom', 'Neutral', None, 'MachineShop', 'Farm'], 'BP..@F')):
+                ('rooms', 'room', ['Barracks', 'Private Bedroom', 'Neutral', None, 'MachineShop', 'Farm', 'NewRoom'], 'BP..TF@')):
             with self.subTest(board):
                 for n, value in enumerate(values):
                     world.set([(10 + n, 20)], **{field: value})
@@ -536,7 +540,7 @@ class MapTest(unittest.TestCase):
         world.building('Drywall', 'U', [(10, 21), (11, 21)], backwall=True)
         world.plant('Mealwood', 'BasicSingleHarvestPlant', [(11, 21)])
         world.plant('Newcomer', 'NewPlant', [(12, 21)])
-        world.segment('liquid', 'LiquidConduit', 'LiquidPipe', 13, 21, 0)
+        world.segment('liquid', 'LiquidConduit', 'Liquid Pipe', 13, 21, 0)
         got = s('structures')['structures']
         self.assertEqual(rows(got)[2:], ['Um@...', '122998'])
         self.assertEqual([r['type'] for r in table(got, 'buildings')], ['Drywall'], 'pipes have their own boards')
@@ -562,7 +566,8 @@ class MapTest(unittest.TestCase):
         metal, mineral, gas = s('materials.metal', 'materials.mineral', 'materials.gas').values()
         self.assertEqual(rows(metal)[3], '*@1.*.')
         self.assertEqual(metal['materials']['rows'], [
-            [10, 20, 'building', 'Cuprite'], [10, 20, 'debris', 'Cuprite'], [11, 20, 'terrain', 'Mystery'], [14, 20, 'terrain', 'Mystery'], [14, 20, 'debris', 'Cuprite']])
+            [10, 20, 'building', 'Copper Ore'], [10, 20, 'debris', 'Copper Ore'], [11, 20, 'terrain', 'Mystery Ore'], [14, 20, 'terrain', 'Mystery Ore'], [14, 20, 'debris', 'Copper Ore']], 'names, as get_resources and find have them')
+        self.assertNotIn('Cuprite', json.dumps(metal))
         self.assertEqual(rows(mineral)[3], f'.@.{letters["mineral"]["SandStone"]}@.', 'a tile and its solid cell are one source')
         self.assertEqual(rows(gas)[3][2], letters['gas']['CopperGas'])
         self.assertEqual(metal['legend']['1'], 'Copper Gas')
@@ -588,13 +593,13 @@ class MapTest(unittest.TestCase):
     def test_priorities(self):
         world, s = self.small()
         world.order('build', 'Tile', [(10, 20)], 5, 'T')
-        world.segment('liquid', 'LiquidConduit', 'LiquidPipe', 10, 20, 0, planned=True, priority=7)
+        world.segment('liquid', 'LiquidConduit', 'Liquid Pipe', 10, 20, 0, planned=True, priority=7)
         world.segment('power', 'Wire', 'Wire', 10, 20, 0, planned=True, priority=9)
         world.order('dig', 'Sandstone', [(11, 20)], '!')
         world.building('Cot', 'F', [(12, 20)], priority=3)
         got = s('priorities.orders')['priorities.orders']
         self.assertEqual(rows(got)[3], '*!....')
-        self.assertEqual([(r['target'], r['priority']) for r in table(got, 'orders')], [('Tile', 5), ('LiquidPipe', 7), ('Wire', 9)])
+        self.assertEqual([(r['target'], r['priority']) for r in table(got, 'orders')], [('Tile', 5), ('Liquid Pipe', 7), ('Wire', 9)])
         self.assertEqual(rows(s('orders')['orders'])[3], 'tX....')
         self.assertEqual(rows(s('priorities.buildings')['priorities.buildings'])[3], '..3...')
 
@@ -602,20 +607,20 @@ class MapTest(unittest.TestCase):
         """Corners, crossings and ends, bridges with one or both ends in view, ports with and without a line."""
         world, s = self.small()
         water = dict(element='Water')
-        world.segment('liquid', 'LiquidConduit', 'LiquidPipe', 10, 21, 2, reading=water)
-        world.segment('liquid', 'LiquidConduit', 'LiquidPipe', 11, 21, 11, reading=water)
-        world.segment('liquid', 'InsulatedLiquidConduit', 'InsulatedLiquidPipe', 12, 21, 1)
-        world.segment('liquid', 'LiquidConduit', 'LiquidPipe', 11, 20, 4, reading=dict(element='Milk'))
-        world.segment('liquid', 'LiquidConduitRadiant', 'RadiantLiquidPipe', 14, 21, 0)
-        pump = world.building('LiquidPump', 'W', area(14, 20, 2, 2))
+        world.segment('liquid', 'LiquidConduit', 'Liquid Pipe', 10, 21, 2, reading=water)
+        world.segment('liquid', 'LiquidConduit', 'Liquid Pipe', 11, 21, 11, reading=water)
+        world.segment('liquid', 'InsulatedLiquidConduit', 'Insulated Liquid Pipe', 12, 21, 1)
+        world.segment('liquid', 'LiquidConduit', 'Liquid Pipe', 11, 20, 4, reading=dict(element='Milk'))
+        world.segment('liquid', 'LiquidConduitRadiant', 'Radiant Liquid Pipe', 14, 21, 0)
+        pump = world.building('Liquid Pump', 'W', area(14, 20, 2, 2))
         world.port(pump, 'liquid', 'output', 14, 21)
         world.port(pump, 'liquid', 'input', 15, 20)
         world.port(pump, 'power', 'input', 14, 20)
-        world.bridge('liquid', 'LiquidBridge', (12, 23), (14, 23), 0)
+        world.bridge('liquid', 'Liquid Bridge', (12, 23), (14, 23), 0)
         got = s('liquid')
         pipes = got['liquid.pipes']
         self.assertEqual(rows(pipes), ['..▷.▶.', '......', '╶┬╸.●.', '.╵...○'])
-        self.assertEqual((pipes['legend']['┬'], pipes['legend']['╸']), ('pipe', 'insulated pipe'))
+        self.assertEqual((pipes['legend']['┬'], pipes['legend']['╸']), ('Liquid Pipe', 'Insulated Liquid Pipe'))
         self.assertEqual([(r['x'], r['links']) for r in table(pipes, 'segments')], [(10, 'R'), (11, 'LRD'), (12, 'L'), (14, ''), (11, 'U')])
         self.assertEqual([(r['role'], r['other_x']) for r in table(pipes, 'bridges')], [('input', 14), ('output', 12)])
         self.assertEqual([(r['role'], r['segment'] is None) for r in table(pipes, 'ports')], [('output', False), ('input', True)])
@@ -628,7 +633,7 @@ class MapTest(unittest.TestCase):
     def test_utility_orders(self):
         world, s = self.small()
         world.segment('power', 'Wire', 'Wire', 10, 20, 2, planned=True)
-        world.segment('power', 'WireRefined', 'ConductiveWire', 11, 20, 1, planned=True)
+        world.segment('power', 'WireRefined', 'Conductive Wire', 11, 20, 1, planned=True)
         old = world.segment('power', 'Wire', 'Wire', 11, 20, 0)
         world.order('deconstruct', 'Wire', [(11, 20)], utility=True, net='power', key=old['key'] + ':d1')
         lamp = world.order('build', 'Lamp', [(13, 20)], symbol='F')
@@ -656,7 +661,7 @@ class MapTest(unittest.TestCase):
         self.assertEqual([r['action'] for r in table(board, 'orders')], ['configure'] * 2 + ['wrangle', 'attack', 'disinfect', 'empty_pipe', 'configure'])
         # On a line they are on the board of its orders
         for x, action in (10, 'empty_pipe'), (11, 'disinfect'), (12, 'configure'), (13, 'empty_pipe'), (13, 'disinfect'):
-            world.order(action, 'GasPipe', [(x, 22)], utility=True, net='gas')
+            world.order(action, 'Gas Pipe', [(x, 22)], utility=True, net='gas')
         got = s('gas.orders', 'orders', 'priorities.orders')
         self.assertEqual((rows(got['gas.orders'])[1], rows(got['orders'])[1]), ('EIC*..', '......'))
         self.assertEqual(got['gas.orders']['legend'], {'.': 'none', 'E': 'empty pipe', 'I': 'disinfect', 'C': 'configure', '*': 'multiple, see the tables'})
@@ -681,14 +686,14 @@ class MapTest(unittest.TestCase):
         numbers = [list(r.values())[1:] for r in table(got, 'circuits')]
         self.assertEqual((numbers[0], numbers[-1]), ([None] * 6, [1200, 2400, 1000, 1200, 1600, 12.3]))
         self.assertEqual([(r['stored_kj'], r['capacity_kj']) for r in table(got, 'batteries')], [(10, 10)])
-        world.bridge('power', 'WireBridge', (10, 22), (12, 22), 0)
+        world.bridge('power', 'Wire Bridge', (10, 22), (12, 22), 0)
         self.assertEqual(len(table(s('power.load')['power.load'], 'circuits')), 4, 'a bridge with both ends in view joins')
         self.assertEqual(rows(s('power.wires')['power.wires'])[1], '◆.◆...')
 
     def test_rails_and_signals(self):
         world, s = self.small()
-        world.segment('conveyor', 'SolidConduit', 'ConveyorRail', 10, 20, 0, reading=dict(symbol='r', type='Copper Ore'))
-        world.segment('conveyor', 'SolidConduit', 'ConveyorRail', 11, 20, 0)
+        world.segment('conveyor', 'SolidConduit', 'Conveyor Rail', 10, 20, 0, reading=dict(symbol='r', type='Copper Ore'))
+        world.segment('conveyor', 'SolidConduit', 'Conveyor Rail', 11, 20, 0)
         for x, ribbon, value in (10, False, 1), (11, False, 0), (12, True, 11):
             world.segment('automation', 'LogicRibbon' if ribbon else 'LogicWire', 'Line', x, 21, 0, reading=dict(ribbon=ribbon, value=value))
         got = s('conveyor.contents', 'automation.signals')

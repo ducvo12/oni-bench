@@ -77,11 +77,11 @@ class FindTest(unittest.TestCase):
         s = self.open(steps=['relic=Old Desk,20,54,2,1', 'vent=Volcano,24,54,3,2'])
         want = dict(
             debris=[dict(type='Copper Ore', x=17, y=34, kg=300, count=None), dict(type='Copper Ore', x=17, y=34, kg=.0123, count=None), dict(type='Hatchling Egg', x=18, y=34, kg=2, count=1)],
-            building=[dict(type='StorageBin', x=1, y=40, w=1, h=1), dict(type='Workbench', x=3, y=34, w=2, h=2), dict(type='Cot', x=20, y=11, w=2, h=2), dict(type='Heavi-WattJointPlate', x=9, y=34, w=1, h=1)],
-            utility=[dict(type='Wire', x=20, y=13, w=1, h=1), dict(type='LiquidBridge', x=20, y=15, w=3, h=1), dict(type='ConveyorRail', x=7, y=34, w=1, h=1), dict(type='Heavi-WattJointPlate', x=9, y=34, w=1, h=1)],
+            building=[dict(type='Storage Bin', x=1, y=40, w=1, h=1), dict(type='Workbench', x=3, y=34, w=2, h=2), dict(type='Cot', x=20, y=11, w=2, h=2), dict(type='Heavi-Watt Joint Plate', x=9, y=34, w=1, h=1)],
+            utility=[dict(type='Wire', x=20, y=13, w=1, h=1), dict(type='Liquid Bridge', x=20, y=15, w=3, h=1), dict(type='Conveyor Rail', x=7, y=34, w=1, h=1), dict(type='Heavi-Watt Joint Plate', x=9, y=34, w=1, h=1)],
             plant=[dict(type='Mealwood', x=20, y=20, w=1, h=2), dict(type='Buried Muckroot', x=21, y=20, w=1, h=1)],
             critter=[dict(type='Stone Hatch', name=None, x=22, y=22), dict(type='Hatch', name=None, x=15, y=34)],
-            geyser=[dict(type='Volcano', x=24, y=54, w=3, h=2)], feature=[dict(type='OldDesk', x=20, y=54, w=2, h=1)], duplicant=[dict(type='Duplicant', name='Ada', x=22, y=20)])
+            geyser=[dict(type='Volcano', x=24, y=54, w=3, h=2)], feature=[dict(type='Old Desk', x=20, y=54, w=2, h=1)], duplicant=[dict(type='Duplicant', name='Ada', x=22, y=20)])
         self.assertEqual(list(want), OBJECTS)
         seen = {}
         for kind, some in want.items():
@@ -98,8 +98,8 @@ class FindTest(unittest.TestCase):
                 got = {r['id']: (r['x'], r['y']) for table in (s.dupe if kind == 'duplicant' else s.ids)(*seen[kind]).values() for r in table if 'id' in r and 'x' in r}
                 self.assertEqual(got, {r['id']: (r['x'], r['y']) for r in rows})
         self.assertEqual({(a, b) for a in seen for b in seen if a < b and seen[a] & seen[b]}, {('building', 'utility')})
-        self.assertEqual({r['type'] for r in s.find('building') if r['id'] in seen['utility']}, {'Heavi-WattJointPlate'}, 'a joint plate is both')
-        self.assertFalse({'LiquidPump', 'InsulatedTile', 'MetalTile'} & set(s.types('building')), 'no orders')
+        self.assertEqual({r['type'] for r in s.find('building') if r['id'] in seen['utility']}, {'Heavi-Watt Joint Plate'}, 'a joint plate is both')
+        self.assertFalse({'Liquid Pump', 'Insulated Tile', 'Metal Tile'} & set(s.types('building')), 'no orders')
 
     def test_elements(self):
         s = self.open(steps=['fill=5,55,3,1,Water,900.04', 'fill=6,55,1,1,Cuprite,1.23456'])
@@ -118,7 +118,7 @@ class FindTest(unittest.TestCase):
         s = self.open()
         rows = s.find('stored')
         holder, = {r['building_id'] for r in rows if r['type'] == 'Meal Lice'}
-        self.assertEqual(s.ids(holder)['buildings'][0]['type'], 'StorageBin')
+        self.assertEqual(s.ids(holder)['buildings'][0]['type'], 'Storage Bin')
         mine = [r for r in rows if r['building_id'] == holder]
         self.assertEqual(mine, [dict(building_id=holder, type=t['type'], x=1, y=40, kg=t['kg'], count=t['count']) for t in s.ids(holder)['storage']], 'what the inspection says, in its order')
         self.assertEqual(len(mine), 32)
@@ -146,14 +146,36 @@ class FindTest(unittest.TestCase):
         self.assertEqual({r['type'] for r in both}, {'Workbench', 'Cot'})
         self.assertEqual(s.find('building', 'Cot', 'cot', ' C o t ', 'Workbench', 'Nothing'), both, 'a repeated name adds nothing')
         self.assertEqual(s.find('building', 'GRÖSSE "2" €'), [r for r in both if r['type'] == 'Workbench'], 'the name that the player gave')
-        self.assertEqual(s.types('building', 'Storage Bin'), ['StorageBin'])
-        self.assertEqual(s.types('building', 'StorageBin'), ['StorageBin'])
+        self.assertEqual(s.types('building', 'Storage Bin'), ['Storage Bin'])
+        self.assertEqual(s.types('building', 'StorageBin'), ['Storage Bin'])
         self.assertEqual((s.types('building', 'Storage'), s.types('building', 'Wire'), s.types('utility', 'Cot'), s.types('critter', 'Hatc.*')), ([], [], [], []))
         self.assertEqual([r['name'] for r in s.find('duplicant', 'ADA')], ['Ada'])
         bitey, = s.find('critter', 'bitey')
         self.assertIn(bitey, s.find('critter', bitey['type']))
 
     # ---- order
+
+    def test_only_names_that_the_player_sees(self):
+        """Things of the same name share it, and one without a name says so. The game's own key for a thing is in no answer."""
+        s = self.open(steps=['piece=SecretOne,Twin Lamp,5,27,1,1,1', 'piece=SecretTwo,Twin Lamp,7,27,1,1,1', 'piece=SecretThree,,9,27,1,1,1'])
+        both = s.find('building', 'twin  LAMP')
+        self.assertEqual([(r['type'], r['x']) for r in both], [('Twin Lamp', 5), ('Twin Lamp', 7)])
+        self.assertEqual(len({r['id'] for r in both}), 2)
+        nameless, = s.find('building', 'unnamed')
+        self.assertEqual((nameless['type'], nameless['x']), ('unnamed', 9))
+        self.assertEqual(s.find('building', 'SecretThree') + s.find('building', 'SecretOne'), [])
+        bad, board = s.call('get_map', dict(x=5, y=27, w=5, h=1, anchor='bottom_left', overlays=['structures', 'materials.metal']))
+        self.assertFalse(bad, board)
+        for text in json.dumps(board), json.dumps(s.ids(nameless['id'], both[0]['id'])), json.dumps(s.call('get_configure', dict(ids=[nameless['id']]))):
+            self.assertNotIn('Secret', text)
+            self.assertTrue('unnamed' in text or 'error' in text, text)
+
+    def test_radiation_has_its_own_letter(self):
+        s = self.open(steps=['menu=on', 'piece=Reflector,Radbolt Reflector,5,27,1,1,1', 'piece=Odd,Odd Thing,6,27,1,1,1'])
+        bad, body = s.call('get_map', dict(x=5, y=27, w=2, h=1, anchor='bottom_left', overlays=['structures']))
+        self.assertFalse(bad, body)
+        board, = body['boards']
+        self.assertEqual((board['grid'][1].split()[-1], board['legend']['Y'], board['legend']['Z']), ('YZ', 'radiation', 'uncategorized'))
 
     def test_reading_order(self):
         s = self.open(steps=[HALL, 'place=Hut,2,55,1,1', 'place=Mast,1,53,1,4', 'fog=1,56,1,1'])
@@ -269,7 +291,7 @@ class FindTest(unittest.TestCase):
     def test_buried_features(self):
         """The ground covers the buried part of a ruin, as on the map."""
         s = self.open(steps=['relic=Old Desk,20,53,2,2', 'relic=Buried Desk,24,53,1,1', 'fill=20,53,2,1,SandStone,1000', 'fill=24,53,1,1,SandStone,1000'])
-        self.assertEqual(s.types('feature', 'Old Desk', 'Buried Desk'), ['OldDesk'])
+        self.assertEqual(s.types('feature', 'Old Desk', 'Buried Desk'), ['Old Desk'])
         s.view(x=0, y=50, w=30, h=4)
         self.assertEqual(s.find('feature', 'Old Desk', viewport_only=True), [], 'only the buried part is in view')
         self.assertEqual(len(s.find('element', 'Sandstone', viewport_only=True)), 3)

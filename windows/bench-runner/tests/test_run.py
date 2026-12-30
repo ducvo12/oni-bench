@@ -50,7 +50,7 @@ except ToolError as error:
 BUILD = """kinds = [r[1] for r in get_buildable(categories=['Oxygen'])['buildings']['rows']]
 short = {r[3]: r[5] for r in get_buildable(buildings=kinds, details=True)['materials']['rows'] if r[5] < r[4]}
 try:
-    get_buildable(buildings=['SteelDoor'])
+    get_buildable(buildings=['Steel Door'])
 except ToolError as error:
     return [kinds, short, error.error]
 """
@@ -107,7 +107,7 @@ MOVES = dict(
     resources=[[call('get_resources')], [call('get_resources', categories=['agriculture'], resources=['Oxygen', 'Fertilizer'], world=2)], [call('get_resources', world=3)],
                [call('get_resources', resources=['Steel'])], [call('run_script', code=STOCK)], [call('submit')]],
     buildable=[[call('get_buildable')], [call('get_buildable', categories=['oxygen'], buildings=['Tile3', 'größe'], world=2, material_details=True)], [call('get_buildable', world=3)],
-               [call('get_buildable', buildings=['SteelDoor'], details=True)], [call('get_buildable', include_locked=True)], [call('run_script', code=BUILD)], [call('submit')]],
+               [call('get_buildable', buildings=['Steel Door'], details=True)], [call('get_buildable', include_locked=True)], [call('run_script', code=BUILD)], [call('submit')]],
     orders=[[call('get_orders', actions=['build'], targets=['cot'])], [call('get_orders', priorities=[7, '!'])], [call('get_orders', world=2)], [call('get_orders', world=3)],
             [call('get_map', overlays=['orders'])], [call('run_script', code=ORDERS)], [call('submit')]],
     find=[*([call('find', kind=k, **(dict(query=['Oxygen']) if k == 'element' else {}))] for k in ('element', 'debris', 'building', 'utility', 'plant', 'critter', 'geyser', 'feature', 'duplicant', 'stored')),

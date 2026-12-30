@@ -18,7 +18,7 @@ from test_reader import build
 import research         # noqa: E402  from agent/, which test_run added
 
 FIELDS = ['name', 'category', 'tier', 'state', 'requires', 'unlocks', 'novice_required', 'novice_completed', 'advanced_required', 'advanced_completed',
-          'materials_required', 'materials_completed', 'applied_required', 'applied_completed']
+          'applied_required', 'applied_completed']
 TREE = ['Basic Farming', 'Ranching', 'Meal Preparation', 'Power Regulation', 'Advanced Research', 'Employment', 'Celestial Detection']    # branches from the top, then by tier and from the top
 NEEDS = ['Advanced Research', 'Basic Farming', 'Meal Preparation', 'Employment']            # what Employment queues, by tier
 
@@ -63,7 +63,7 @@ class Lab(Session):
         self.body = body
         table = body.get('technologies', dict(fields=FIELDS, rows=[]))
         assert 'technologies' not in body or table['rows'], 'an empty table is left out'
-        assert table['fields'][:14] == FIELDS
+        assert table['fields'][:12] == FIELDS
         rows = [dict(zip(table['fields'], row, strict=True)) for row in table['rows']]
         assert len({r['name'] for r in rows}) == len(rows), 'each once'
         return {r['name']: r for r in rows}
@@ -132,7 +132,8 @@ class ResearchTest(unittest.TestCase):
             'Advanced Research': dict(novice=(20, 0)), 'Employment': dict(novice=(50, 7), advanced=(40, 39)),
             'Celestial Detection': dict(novice=(70, 0), advanced=(50, 0), applied=(30, 0), data_analysis=(12.5, 2.25))})
         self.assertNotIn('interstellar_required', rows['Employment'])
-        self.assertEqual({(r['materials_required'], r['materials_completed']) for r in rows.values()}, {(None, None)})
+        self.assertEqual(s.body['technologies']['fields'], [*FIELDS, 'data_analysis_required', 'data_analysis_completed'])
+        self.assertEqual((s.get(technologies=['Employment']) and s.body['technologies']['fields'][12:]), ['data_analysis_required', 'data_analysis_completed'], 'the same columns whatever is chosen')
 
     def test_types_of_the_base_game(self):
         """Its fourth type of research has a column of its own too, in every answer of that colony."""
@@ -302,10 +303,10 @@ class ResearchTest(unittest.TestCase):
         there = menu()
         for name, steps in ('Basic Farming', ['finish=now']), ('Power Regulation', ['learned=Power Regulation']), ('Advanced Research', ['learned=Advanced Research']):
             new, *_ = s.get(technologies=[name])[name]['unlocks']
-            self.assertNotIn(new.replace(' ', ''), there)
+            self.assertNotIn(new, there)
             s.then(*steps)
             now = menu()
-            self.assertEqual(now - there, {new.replace(' ', '')}, name)
+            self.assertEqual(now - there, {new}, name)
             self.assertEqual(s.get(unlocks=[*(now - there)])[name]['state'], 'completed', 'the type in the menu is a name here')
             there = now
 
@@ -352,7 +353,7 @@ class RunnerTest(test_run.RunTest):
         self.assertEqual(taken, dict(accepted=True))
         self.assertEqual((queue['current'], queue['queue'], queue['missing_research_building']), ('Farming', ['Farming', 'Größe'], 'Research Station'))
         self.assertEqual(queue['technologies'], dict(fields=FIELDS, rows=[
-            ['Farming', 'Food', 1, 'open', [], ['Mealwood "|" €'], 20, 4.5, *[None] * 6], ['Größe', 'Food', 2, 'locked', ['Farming'], ['Mealwood "|" €'], 20, 4.5, *[None] * 6]]))
+            ['Farming', 'Food', 1, 'open', [], ['Mealwood "|" €'], 20, 4.5, *[None] * 4], ['Größe', 'Food', 2, 'locked', ['Farming'], ['Mealwood "|" €'], 20, 4.5, *[None] * 4]]))
         self.assertEqual([r[0] for r in free['technologies']['rows']], ['Farming'])
         self.assertIn('Magic', magic['error'])
         self.assertIn('name', empty['error'])

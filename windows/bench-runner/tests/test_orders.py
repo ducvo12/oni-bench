@@ -108,8 +108,8 @@ class OrdersTest(unittest.TestCase):
         found = {(r['action'], r['target'], r['x'], r['y'], r['w'], r['h'], r['priority']) for r in rows}
         self.assertLessEqual({
             ('wrangle', 'Stone Hatch', 22, 22, 1, 1, 8), ('attack', 'Stone Hatch', 22, 22, 1, 1, 8), ('disinfect', 'Door', 3, 42, 1, 1, 5), ('deconstruct', 'Door', 3, 42, 1, 1, 5),
-            ('empty_pipe', 'LiquidPipe', 21, 13, 1, 1, 5), ('empty_pipe', 'LongRail', 2, 50, 1, 1, 5), ('sweep', 'Ore Four', 4, 48, 1, 1, None), ('uproot', 'Buried Muckroot', 21, 20, 1, 1, None),
-            ('build', 'LiquidPump', 21, 17, 2, 2, 5), ('build', 'LiquidPipe', 22, 13, 1, 1, 5), ('dig', 'Sandstone', 22, 9, 1, 1, None), ('deconstruct', 'Cot', 20, 11, 2, 2, 5)}, found)
+            ('empty_pipe', 'Liquid Pipe', 21, 13, 1, 1, 5), ('empty_pipe', 'Long Rail', 2, 50, 1, 1, 5), ('sweep', 'Ore Four', 4, 48, 1, 1, None), ('uproot', 'Buried Muckroot', 21, 20, 1, 1, None),
+            ('build', 'Liquid Pump', 21, 17, 2, 2, 5), ('build', 'Liquid Pipe', 22, 13, 1, 1, 5), ('dig', 'Sandstone', 22, 9, 1, 1, None), ('deconstruct', 'Cot', 20, 11, 2, 2, 5)}, found)
         self.assertEqual(len(rows), len({r['id'] for r in rows}))
         self.assertEqual([r['id'] for r in rows], list(range(2, len(rows) + 2)), 'new IDs in reading order')
         self.assertEqual(s.list(), rows)
@@ -183,7 +183,7 @@ class OrdersTest(unittest.TestCase):
         def those(test):
             return [r for r in everything if test(r)]
         self.assertEqual(s.list(targets=['stonehatch']), hatch)
-        self.assertEqual(s.list(targets=['Liquid Pipe', ' LIQUIDPUMP']), those(lambda r: r['target'] in ('LiquidPipe', 'LiquidPump')))
+        self.assertEqual(s.list(targets=['Liquid Pipe', ' LIQUIDPUMP']), those(lambda r: r['target'] in ('Liquid Pipe', 'Liquid Pump')))
         self.assertEqual(s.list(priorities=[8]), hatch)
         self.assertEqual(s.list(priorities=[None]), those(lambda r: r['priority'] is None))
         self.assertEqual(s.list(priorities=[8, 5]), those(lambda r: r['priority'] in (5, 8)))
@@ -253,7 +253,7 @@ class OrdersTest(unittest.TestCase):
         s.set('Command Capsule', crew=[2])
         self.assertEqual(s.set('Command Capsule', summon_crew=True), dict(pending=dict(summon_crew=True)))
         call = s.one(actions=['configure'])
-        self.assertEqual((call['target'], call['priority']), ('CommandCapsule', None))
+        self.assertEqual((call['target'], call['priority']), ('Command Capsule', None))
         self.assertEqual(s.ids(call['id'])['orders'][0]['building_id'], 1)
         s.then('that=boarded')
         self.assertEqual((s.list(actions=['configure']), s.gone(call['id'])), ([], True))

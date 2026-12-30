@@ -149,18 +149,57 @@ class DigTest(unittest.TestCase):
         before = s.digs()
         got = s.dig(0, 4, 8, 1)
         self.assertEqual(got, dict(marked=2, already_marked=1, not_solid=2, undiggable=2, occupied=1, unrevealed=0, insufficient_skill=1))
-        self.assertEqual(s.digs(), {**before, (0, 4): 5, (7, 4): 5})
+        self.assertEqual(s.digs(), {**before, (0, 4): 5, (1, 4): 5, (7, 4): 5}, 'also the one that was there')
         self.assertEqual(s.dig(8, 40), counts(not_solid=1), 'a blueprint in the open is no ground')
 
-    def test_existing_orders_keep_their_priority(self):
+    def test_existing_orders_get_the_priority(self):
         s = self.open()
         self.assertEqual(s.dig(10, 5, 2, priority=8), counts(marked=2))
         ids = {(r['x'], r['y']): r['id'] for r in s.list(actions=['dig'])}
         self.assertEqual(s.dig(9, 5, 4, priority='!'), counts(marked=2, already_marked=2))
         self.assertEqual(s.dig(9, 5, 4, priority=1), counts(already_marked=4))
         now = {(r['x'], r['y']): (r['id'], r['priority']) for r in s.list(actions=['dig'])}
-        self.assertEqual([now[x, 5][1] for x in range(9, 13)], ['!', 8, 8, '!'])
+        self.assertEqual([now[x, 5][1] for x in range(9, 13)], [1] * 4)
         self.assertEqual({at: now[at][0] for at in ids}, ids, 'the same orders')
+
+    def test_leaving_out_the_priority_is_5(self):
+        """Over orders of priority 9, new and old ones in one call, as a drag of the native tool and as an explicit 5"""
+        got = []
+        for given in {}, dict(priority=5):
+            s = self.open()
+            s.dig(10, 5, 2, 2, priority=9)
+            before = {(r['x'], r['y']): r['id'] for r in s.list(actions=['dig'])}
+            self.assertEqual(s.dig(10, 6, 3, -2, **given), counts(marked=2, already_marked=4))
+            after = {(r['x'], r['y']): r['id'] for r in s.list(actions=['dig'])}
+            self.assertEqual({at: after[at] for at in before}, before)
+            self.assertEqual({at: p for at, p in s.digs().items() if at[0] < 15}, {(x, y): 5 for x in (10, 11, 12) for y in (5, 6)})
+            ok, text = s.server.inner('dig', dict(x=10, y=5, priority=9))
+            self.assertEqual((ok, json.loads(text), s.digs()[10, 5]), (True, counts(already_marked=1), 9))
+            bad, body = s.call('run_script', dict(code=f'raise ValueError(dig(x=10, y=5, **{given})["already_marked"])'))
+            self.assertEqual((bad, body['message'], body['completed'], s.digs()[10, 5]), (True, '1', dict(dig=1), 5), 'a script too')
+            got.append([s.asked, s.digs()])
+        self.assertEqual(*got)
+        self.assertEqual(dig.TOOL['inputSchema']['properties']['priority']['default'], 5)
+
+    def test_plants_are_uprooted(self):
+        """As with the tool of the game: one mark for each plant, which keeps its own priority, and nothing about it in the numbers"""
+        steps = ['crop=Bean,5,26,3', 'prio=Bean,7', 'crop=Reed,6,26,1', 'weed=Fern,7,26', 'crop=Rock,8,26,1', 'rooted=Rock', 'crop=Moss,9,26,1']
+        s = self.open(*steps)
+        self.assertEqual(s.list(actions=['uproot'], targets=['Bean', 'Reed', 'Fern', 'Rock', 'Moss']), [])
+        self.assertEqual(s.dig(5, 27, priority='!'), counts(not_solid=1), 'one tile of it is enough')
+        first, = s.list(actions=['uproot'], targets=['Bean'])
+        self.assertEqual((first['x'], first['y'], first['h'], first['priority']), (5, 26, 3, 7))
+        self.assertEqual(s.dig(5, 26, 4, 3), counts(not_solid=12))
+        marked = {r['target']: r for r in s.list(actions=['uproot']) if r['target'] != 'Buried Muckroot'}
+        self.assertEqual(set(marked), {'Bean', 'Reed', 'Fern'}, 'not what cannot be uprooted or is outside')
+        self.assertEqual(marked['Bean'], first, 'the same order, with its priority')
+        got = []
+        for fogged in [], ['fog=5,26,1,3']:                             # hidden plants, and none at all
+            s = self.open(*steps[:2] if fogged else (), *fogged, *([] if fogged else ['fog=5,26,1,3']))
+            got.append([s.dig(5, 26, 1, 3), s.list(), s.saved()['last']])
+        self.assertEqual(*got)
+        s.then('reveal=5,26,1,3')
+        self.assertEqual(s.list(actions=['uproot'], targets=['Bean']), [], 'and it was not marked')
 
     def test_priorities(self):
         s = self.open()
@@ -283,13 +322,13 @@ got = [dig(x=x, w=2, **row)["marked"] for x in (1, 1, 10)]
 dig(x=1, y=1, w=0)
 found = [r for r in get_orders(actions=["dig"])["orders"]["rows"] if r[4] == 6]
 raise ValueError([got, len(found)])'''))
-        self.assertEqual((bad, body['message'], body['completed']), (True, '[[4, 0, 4], 4]', dict(dig=2)), 'a call that placed nothing changed nothing')
+        self.assertEqual((bad, body['message'], body['completed']), (True, '[[4, 0, 4], 4]', dict(dig=3)), 'the second one may have given them another priority, and the empty one did nothing')
 
     def test_tool_description(self):
         tool, = [t for t in self.open().server.session.tools if t['name'] == 'dig']
         self.assertEqual(tool, dig.TOOL)
         self.assertEqual((set(tool['inputSchema']['properties']), tool['inputSchema']['required'], tool['inputSchema']['additionalProperties']), ({'x', 'y', 'w', 'h', 'world', 'priority'}, ['x', 'y'], False))
-        for word in [*dig.COUNTS, 'get_orders', 'uprooting']:
+        for word in [*dig.COUNTS, 'get_orders', 'uprooting', 'cancel']:
             self.assertIn(word, tool['description'])
 
     def test_profiles(self):

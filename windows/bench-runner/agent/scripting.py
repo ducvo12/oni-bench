@@ -71,6 +71,17 @@ def settle(given):
     return dict(code=given.get('code'), file=given.get('file'), args=given.get('args', {}))
 
 
+def idle(name, answer):
+    """Does the answer of a tool that changes something say that nothing changed? A dig can also mark plants or give a new priority, and a harvest that is switched off can cancel an uproot, which their numbers leave out."""
+    if name == 'dig':
+        return not any(n for k, n in json.loads(answer).items() if k not in ('unrevealed', 'insufficient_skill'))
+    if name == 'harvest':
+        body = json.loads(answer)
+        return not body['changed'] and (body['harvest_when_ready'] or not body['unchanged'])
+    # a technology that is completed already, a place that the game refuses, no new order or connection, nothing to cancel, or no other priority
+    return answer.startswith((b'{"accepted":false', b'{"marked":0,', b'{"placed":0,"joined_existing":0,', b'{"cancelled":0,', b'{"changed":0,'))
+
+
 def decoded(data):
     """JSON from a script. No numbers whose length would keep this side busy, and nothing that is not JSON."""
     def whole(text):
@@ -279,7 +290,7 @@ class Script:
         calls[name] = calls.get(name, 0) + 1
         self.facts['call_seconds'] = round(self.facts['call_seconds'] + time.monotonic() - began, 3)
         self.facts['observed'] += len(text)
-        if ok and name in CHANGING and not text.startswith((b'{"accepted":false', b'{"marked":0,', b'{"placed":0,"joined_existing":0,', b'{"cancelled":0,', b'{"changed":0,')):      # a technology that is completed already, a place that the game refuses, no new order or connection, nothing to cancel, or no other priority or harvest setting
+        if ok and name in CHANGING and not idle(name, text):
             self.completed[name] = self.completed.get(name, 0) + 1
         return dict(ok=ok), text
 

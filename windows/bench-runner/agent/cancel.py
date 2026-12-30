@@ -17,12 +17,12 @@ DESCRIPTION = '\n\n'.join([
     '`world` is a viewable world, or the one that get_map shows if you omit it. '
     f'`actions` leaves only orders with one of these actions. Without it every order in the rectangle is cancelled. The actions are those of get_orders: {", ".join(ACTIONS)}. An order over several tiles is cancelled as a whole if any revealed tile of it is inside.',
     '**IDs:** `ids` are IDs of orders from get_orders, get_map, inspect_cell, inspect_id or build, in any viewable worlds, for example {"ids":[42,57,83]}. The ID of a building or another object is no order ID, and its orders stay. Do not add other parameters.',
-    'The answer has the number of orders `cancelled` and that of each action, for example {"cancelled":2,"actions":{"dig":2}}. {"cancelled":0,"actions":{}} means that nothing was cancelled. With `ids` the others are cancelled even if some fail, and `errors` has a row for each one that failed:\n'
+    'The answer has the number of chosen orders `cancelled` and that of each action, for example {"cancelled":2,"actions":{"dig":2}}. {"cancelled":0,"actions":{}} means that nothing was cancelled. With `ids` the others are cancelled even if some fail, and `errors` has a row for each one that failed:\n'
     '- `object_unavailable`: there is no such order now. It is done, cancelled already, or not an order.\n'
     '- `not_cancellable`: the game has no way to take it back now, for example cleaning a toilet, defrosting a friend or a chosen work of art. This is also the reason for a harvest that the plant\'s own setting started.\n'
     '- `needed_for_build`: a blueprint needs this dig or uproot and would order it again. Cancel the blueprint, or both.\n'
     'With a rectangle such orders are only not counted, and get_orders still lists them.',
-    'Other orders on the same tile or thing stay. A blueprint takes the digs and uproots that it needs with it, and materials that were already delivered drop. A configure order goes back to what holds now: settings that were applied already are not undone, and nothing is deconstructed. '
+    'Other orders on the same tile or thing stay, with one exception: cancelling a blueprint clears all digs and uproots that still wait under it, also those that were ordered before it, and so does completing it. They are not in the numbers unless you chose them too. Materials that were already delivered to a blueprint drop. A configure order goes back to what holds now: settings that were applied already are not undone, and nothing is deconstructed. '
     'A cancelled harvest also turns off that the plant is harvested when it is ripe, as in the game. A cancelled order loses its ID, and a new order gets a new one. `incomplete` true means that some controls could not be read, so an order may have been missed. '
     'An invalid request or an unavailable world returns an error and cancels nothing.'])
 

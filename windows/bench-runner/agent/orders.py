@@ -12,7 +12,7 @@ DESCRIPTION = '\n\n'.join([
     'Lists the orders of one world that are still to be done, also those outside the view of get_map and those that are blocked or cannot be reached. Omit all parameters for every order in the world that get_map shows. '
     'Supply `world` for another viewable world. That does not change your map view.',
     f'`actions`, `targets` and `priorities` choose orders. A row matches if it has any of the values of each filter that you supply, for example {{"actions":["dig","sweep"],"priorities":[8,9]}}. The actions are {", ".join(ACTIONS)}. '
-    '`targets` are the names in the column target, such as "Sandstone" or "Tile". Upper and lower case and spaces make no difference. A target without an order gives no row. A priority is 1–9, "!" for the yellow alert or null for an order without one.',
+    '`targets` are the names in the column target, such as "Sandstone" or "Tile". Upper and lower case and spaces make no difference. A target without an order gives no row. A priority is 1–9, "!" for Yellow Alert or null for an order without one.',
     'The answer is one table with the columns of the orders in get_map: `id`, `action`, `target`, the bottom-left tile `x`, `y`, the size `w`, `h` and `priority`. Rows go from top to bottom and left to right. Several orders on one '
     'thing have a row and an ID each, and an order over several tiles has one row. {} means that no order matches.',
     'An order has an ID of its own, never that of its target. A finished building gets a new one, and so does an order that you give again after it was cancelled. Use `inspect_id` for the status, progress, materials and reachability.',

@@ -33,7 +33,7 @@ namespace BenchRun {
                 if(Grid.Visible[cell]==0)continue;
                 var e=Grid.Element[cell];
                 if(built.Contains(cell) && !e.IsGas && !e.IsLiquid && !e.IsVacuum)continue;
-                if(!place.TryGetValue(e,out n)){place[e]=n=names.Count;names.Add(MapReader.Clean(e.name));}
+                if(!place.TryGetValue(e,out n)){place[e]=n=names.Count;names.Add(MapReader.Label(e.name));}
                 cells.Add(new object[]{n,x,y,Grid.Mass[cell]});
             }
             return JsonConvert.SerializeObject(new{names,cells,faults=new string[0]});

@@ -8,26 +8,29 @@ from map_boards import Refused
 COUNTS = ['marked', 'already_marked', 'not_solid', 'undiggable', 'occupied', 'unrevealed', 'insufficient_skill']
 EDGE = 1000000          # further right and up than any world. All worlds are at 0 or more
 
+# The convention that every order with a priority shares, in the words of the contract. set_priority alone needs an explicit one.
+PRIORITY = dict(enum=[*range(1, 10), '!'], default=5, description='Accepts integers 1–9 or `"!"` for Yellow Alert. Omitting priority applies 5, overwriting existing priorities wherever the native action sets priority.')
+
 DESCRIPTION = '\n\n'.join([
-    'Orders the digging of all natural solid tiles in one rectangle. It starts at the tile `x`, `y`, and `w` and `h` are its signed width and height, both 1 if you omit them. The starting tile counts, a positive length goes right or up and a negative one left or down. '
+    'Orders the digging of all natural solid tiles in one rectangle, and the uprooting of the plants there, like a drag of the dig tool of the game. It starts at the tile `x`, `y`, and `w` and `h` are its signed width and height, both 1 if you omit them. The starting tile counts, a positive length goes right or up and a negative one left or down. '
     'For example, {"x":100,"y":98,"w":-3,"h":2,"priority":"!"} covers x 98–100 and y 98–99. If a length is 0, nothing is selected. There is no limit for the size, and your map view plays no part. Use several calls for other shapes, for example in a script.',
-    'The rectangle can start or end outside the world. Only its part inside the world counts. `world` is a viewable world, or the one that get_map shows if you omit it. `priority` is that of the new orders, 1–9 or "!" for the yellow alert. The default is 5.',
+    'The rectangle can start or end outside the world. Only its part inside the world counts. `world` is a viewable world, or the one that get_map shows if you omit it. `priority` is that of the whole drag. Dig orders that are there already get it too, also the 5 that holds if you omit it.',
     'The answer only has numbers of tiles. Each tile of the world in the rectangle is in one of these:\n'
     '- `marked`: got a dig order now.\n'
-    '- `already_marked`: had one. It stays as it is, with its priority.\n'
+    '- `already_marked`: had a dig order. It keeps its ID and gets the priority of this call.\n'
     '- `not_solid`: gas, liquid or vacuum.\n'
     '- `undiggable`: built tiles, and natural ones that nobody can dig, such as neutronium.\n'
     '- `occupied`: something is ordered to be built there, so the game takes no dig order.\n'
     '- `unrevealed`: not revealed yet, whatever is there. No order is placed.',
     '`insufficient_skill` says how many of the `marked` tiles no duplicant in that world has the skill for now. These orders stay and wait. It is null if the game does not show that yet. Orders that cannot be reached are placed too, without a warning.',
-    'Plants in the rectangle are not marked for uprooting. An invalid request or an unavailable world returns an error and places nothing. Use `get_orders` for the orders themselves.'])
+    'A plant that can be uprooted is marked for that if any revealed tile of it is in the rectangle. The numbers do not count this, and the order keeps the priority of the plant. `get_orders` lists it with the action uproot, and `cancel` takes it back. An invalid request or an unavailable world returns an error and places nothing. Use `get_orders` for the orders themselves.'])
 
 TOOL = dict(name='dig', description=DESCRIPTION, inputSchema=dict(type='object', additionalProperties=False, required=['x', 'y'], properties=dict(
     x=dict(type='integer', description='The column of the starting tile.'), y=dict(type='integer', description='The row of the starting tile. y increases upward.'),
     w=dict(type='integer', description='Signed width with the starting tile: 3 is that tile and two to the right, -3 two to the left. Default 1.'),
     h=dict(type='integer', description='Signed height with the starting tile: positive goes up, negative down. Default 1.'),
     world=dict(type='integer', minimum=1, description='The ID of a viewable world, from get_status. Omit it for the world that get_map shows.'),
-    priority=dict(enum=[*range(1, 10), '!'], description='1–9, or "!" for the yellow alert. Default 5.'))))
+    priority=PRIORITY)))
 
 
 def span(start, length):

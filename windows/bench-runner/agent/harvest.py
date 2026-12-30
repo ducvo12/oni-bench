@@ -14,15 +14,15 @@ REASONS = 'object_unavailable', 'not_harvestable'
 DESCRIPTION = '\n\n'.join([
     'Sets whether plants are harvested when they are ripe, for wild and farmed plants, chosen by a rectangle or by their IDs. Give either `x` and `y` or `ids`, never both.',
     '`enable` is true if you omit it. Then a ripe plant gets a harvest order at once, and any other is harvested by itself whenever it gets ripe. With `enable` false a waiting harvest is cancelled and the plant is left alone when it is ripe. '
-    'The setting stays until it is changed. An order to uproot the plant is something else and stays too.',
+    'The setting stays until it is changed. With `enable` false an uproot that waits at the plant is cancelled too, as with the harvest tool of the game.',
     '**Rectangle:** it starts at the tile `x`, `y`, and `w` and `h` are its signed width and height, both 1 if you omit them, as in `dig`. The starting tile counts, a positive length goes right or up and a negative one left or down. '
     'For example, {"x":100,"y":98,"w":10,"h":-3} covers x 100–109 and y 96–98. If a length is 0, nothing is selected. There is no limit for the size, only the part inside the world counts, and your map view plays no part. '
     '`world` is a viewable world, or the one that get_map shows if you omit it. A plant is taken as a whole if any revealed tile of it is inside. Everything else there is skipped, also plants without a harvest.',
     '**IDs:** `ids` are IDs of plants in any viewable worlds, from get_map, find, inspect_cell or inspect_id, for example {"ids":[42,57],"enable":false}. The ID of an order or a farm plot is no plant ID. Do not add `x`, `y`, `w`, `h` or `world`.',
-    '`priority` is 1–9 or "!" for the yellow alert. **If you omit it, every plant keeps the priority it has**, also with `enable` false. A farm plot and its plant share one, so the plot\'s other errands get a new one too.',
+    '`priority` goes to every chosen plant, also with `enable` false and if nothing else changes. **If you omit it, they get 5**, whatever they had. A farm plot and its plant share one, so the plot\'s other errands get it too.',
     'The answer counts each plant once:\n'
     '- `changed`: its setting or its priority is another one now, or a waiting harvest was cancelled.\n'
-    '- `unchanged`: all was already so.\n'
+    '- `unchanged`: all was already so, whether an uproot was cancelled or not.\n'
     '- `ready_now`: is ripe, whether something changed or not.\n'
     '`harvest_when_ready` is the setting that these plants have now, the same as `enable`. With `ids` the others are set even if some fail, and `errors` has a row for each one that failed: `object_unavailable` if there is no such object that you can see now, '
     '`not_harvestable` if it is no plant that can be harvested. These are in none of the counts.',
@@ -36,12 +36,12 @@ TOOL = dict(name='harvest', description=DESCRIPTION, inputSchema=dict(type='obje
     h=dict(type='integer', description='Signed height with the starting tile: positive goes up, negative down. Default 1.'),
     world=dict(type='integer', minimum=1, description='The ID of a viewable world, from get_status. Omit it for the world that get_map shows.'),
     ids=some(dict(type='integer'), 'IDs of plants, instead of a rectangle.'),
-    enable=dict(type='boolean', description='Harvest when ripe. False cancels a waiting harvest and leaves the plants alone. Default true.'),
-    priority=dict(enum=[*range(1, 10), '!'], description='1–9, or "!" for the yellow alert. Omit it to keep the priority of every plant.'))))
+    enable=dict(type='boolean', description='Harvest when ripe. False cancels a waiting harvest or uproot and leaves the plants alone. Default true.'),
+    priority=dig.PRIORITY)))
 
 
 def settle(given):
-    """dict(enable, priority or None, and ids without repeats, or world: that or None for the current one, and area: left, bottom, right, top)"""
+    """dict(enable, priority, and ids without repeats, or world: that or None for the current one, and area: left, bottom, right, top)"""
     if not isinstance(given, dict):
         raise Refused('The arguments must be an object.')
     unknown = sorted(set(given) - {*AREA, 'ids', 'enable', 'priority'})
@@ -59,13 +59,13 @@ def settle(given):
     elif not {'x', 'y'} <= set(given):
         raise Refused('Give x and y for a rectangle, or ids.')
     world, *area, priority = dig.settle(dict(dict(x=0, y=0), **{k: v for k, v in given.items() if k in (*AREA, 'priority')}))
-    more = dict(enable=enable, priority=priority if 'priority' in given else None)
+    more = dict(enable=enable, priority=priority)
     return dict(more, ids=list(dict.fromkeys(given['ids']))) if 'ids' in given else dict(more, world=world, area=area)
 
 
 def call(wanted, world, known):
     """The numbered call to the game side, or None if it cannot know any of the IDs. world is the current one, known the IDs of the run by key."""
-    end = f'{int(wanted["enable"])}|{wanted["priority"] or "-"}'
+    end = f'{int(wanted["enable"])}|{wanted["priority"]}'
     if 'ids' in wanted:
         keys = {number: key for key, number in known.items()}
         own = [keys[n] for n in wanted['ids'] if n in keys]

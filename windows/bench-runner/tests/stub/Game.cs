@@ -91,7 +91,7 @@ public sealed class StringEntry {public string String;}
 public static class Strings {
     public static readonly Dictionary<string,string> Menu=new Dictionary<string,string>();
     public static StringEntry Get(string key){return new StringEntry{String=Menu[key]};}
-    public static bool TryGet(string key,out StringEntry e){e=Menu.ContainsKey(key)?Get(key):key.EndsWith(".HATCHSPECIES")?new StringEntry{String="<link=\"HATCH\">Hatches</link>"}:null;return e!=null;}
+    public static bool TryGet(string key,out StringEntry e){const string hurt="STRINGS.MISC.STATUSITEMS.HEALTHSTATUS.";e=Menu.ContainsKey(key)?Get(key):key==hurt+"SCUFFED.NAME"?new StringEntry{String="Minor"}:key==hurt+"PERFECT.NAME"?new StringEntry{String="None"}:key.EndsWith(".HATCHSPECIES")?new StringEntry{String="<link=\"HATCH\">Hatches</link>"}:null;return e!=null;}
 }
 namespace STRINGS {public static partial class UI {public static class OVERLAYS {public static class OXYGEN {
     public static readonly LocString LEGEND1="1",LEGEND2="2",LEGEND3="3",LEGEND4="4";}}}}
@@ -255,6 +255,7 @@ public sealed partial class Deconstructable:Workable {public Tag[] constructionE
 public sealed class Uprootable:Workable {
     void OnRefreshUserMenu(object o){if(chore==null)Menued.Button("Uproot","Remove this plant",()=>Mark(1));else Menued.Button("Cancel Uproot","",()=>chore=null);}
     public void ForceCancelUproot(object o){chore=null;Did.It("cancel uproot");}
+    public bool canBeUprooted=true;
     Chore chore;public void Mark(int id){chore=new Chore{id=id};}public bool IsMarkedForUproot{get{return chore!=null;}}}
 public sealed class Harvestable:Workable {Chore chore;public void Mark(int id){chore=new Chore{id=id};}public void OnMarkedForHarvest(){chore=chore??new Chore();}public void Reaped(){chore=null;CanBeHarvested=false;}public void ForceCancelHarvest(object o){if(chore==null)return;chore=null;var d=GetComponent<HarvestDesignatable>();if(d)d.SetHarvestWhenReady(false);}public bool HasChore(){return chore!=null;}public bool CanBeHarvested;}
 public struct HandleVector<T> {public struct Handle {public int index;public bool IsValid(){return index!=0;}}}
@@ -566,7 +567,7 @@ public static partial class Program {
         string start=reader.Start();
         Console.WriteLine(start);
         foreach(var q in a.Skip(1)){
-            if(Ordering(worlds,reader,q) || Inspected(worlds,reader,q) || Configured(worlds,reader,q) || Worked(worlds,q) || Stocked(worlds,q) || Listed(worlds,q) || Researched(q) || Learned(worlds,reader,q) || Printed(worlds,q) || Dug(worlds,q) || Placing(worlds,q) || Taking(worlds,reader,q) || Removing(worlds,reader,q) || Ranking(worlds,reader,q) || Reaping(worlds,reader,q) || Happens(q))continue;
+            if(Ordering(worlds,reader,q) || Inspected(worlds,reader,q) || Configured(worlds,reader,q) || Worked(worlds,q) || Stocked(worlds,q) || Listed(worlds,q) || Researched(q) || Learned(worlds,reader,q) || Printed(worlds,q) || Dug(worlds,q) || Placing(worlds,reader,q) || Taking(worlds,reader,q) || Removing(worlds,reader,q) || Ranking(worlds,reader,q) || Reaping(worlds,reader,q) || Happens(q))continue;
             // <world>,<left>,<bottom>,<width>,<height> is a map, <world>:<sections> a status, and reports|<cycles>|<metrics>|<expand> the Daily Reports
             Watch.On=true;
             string text=q.StartsWith("reports|")?BenchRun.ReportReader.Read(("s|get_"+q).Split('|')):q.Contains(':')?colony.Read(("s|get_status|"+q.Replace(':','|')).Split('|')):reader.Read(("s|get_map|"+q.Replace(',','|')).Split('|'));

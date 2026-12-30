@@ -96,7 +96,7 @@ class ActionsTest(unittest.TestCase):
 
     def test_buttons_of_the_menu(self):
         s = self.open()
-        self.assertEqual(s.look('Gas Tank'), dict(id=s.id['Gas Tank'], type='GasTank', settings={}, actions=dict(empty_storage=dict(note='Drop everything that is stored'))))
+        self.assertEqual(s.look('Gas Tank'), dict(id=s.id['Gas Tank'], type='Gas Tank', settings={}, actions=dict(empty_storage=dict(note='Drop everything that is stored'))))
         self.assertEqual(s.did(), [], 'looking presses nothing')
         self.assertEqual(s.act('Gas Tank', 'empty_storage'), self.pending('empty_storage'))
         self.assertEqual(s.actions('Gas Tank'), dict(cancel_empty=dict(note='Take back the order')))
@@ -244,7 +244,7 @@ class ActionsTest(unittest.TestCase):
     def test_effective_and_pending_values(self):
         """Both inspection tools, from the request until the errand is done."""
         s = self.inspect('Valve', 'Door', 'Storage Tile', 'Canvas', 'Full Dock')
-        for number, settings in (1, dict(flow_rate=2500)), (2, dict(door_state='locked')), (3, dict(stored_item='Iron Ore')), (4, dict(artwork='Portrait (Good2)')):
+        for number, settings in (1, dict(flow_rate=2500)), (2, dict(door_state='locked')), (3, dict(stored_item='Iron Ore')), (4, dict(artwork='Portrait (1)')):
             self.assertEqual(s.call('configure', dict(id=number, settings=settings)), (False, dict(id=number, pending=settings)))
 
         def both():
@@ -255,10 +255,10 @@ class ActionsTest(unittest.TestCase):
         now, wanted = both()
         self.assertEqual((now[1]['flow_rate'], now[1]['flow_rate_unit'], now[2]['door_state'], now[3]['stored_item']), (10000, 'g/s', 'auto', 'Copper Ore'))
         self.assertEqual(now[4], {}, 'the old picture is gone, and there is no new one')
-        self.assertEqual(wanted, {1: dict(flow_rate=2500), 2: dict(door_state='locked'), 3: dict(stored_item='Iron Ore'), 4: dict(artwork='Portrait (Good2)')})
+        self.assertEqual(wanted, {1: dict(flow_rate=2500), 2: dict(door_state='locked'), 3: dict(stored_item='Iron Ore'), 4: dict(artwork='Portrait (1)')})
         s.then('that=turned', 'that=opened', 'that=painted')
         now, wanted = both()
-        self.assertEqual((now[1]['flow_rate'], now[2]['door_state'], now[4]), (2500, 'locked', dict(artwork='Portrait (Good2)')))
+        self.assertEqual((now[1]['flow_rate'], now[2]['door_state'], now[4]), (2500, 'locked', dict(artwork='Portrait (1)')))
         self.assertEqual(wanted, {3: dict(stored_item='Iron Ore')}, 'what is done is not pending any more')
 
     # ---- rockets and the star map
@@ -400,12 +400,12 @@ class ActionsTest(unittest.TestCase):
 
     def test_artwork(self):
         s = self.open()
-        self.assertEqual(s.look('Canvas', True)['settings']['artwork']['options'], ['Portrait (Good2)', 'Portrait (Good3)', 'Sunset'], 'of the same quality, and not locked')
+        self.assertEqual(s.look('Canvas', True)['settings']['artwork']['options'], ['Portrait (1)', 'Portrait (2)', 'Sunset'], 'of the same quality, and not locked')
         self.assertEqual(s.call('get_configure', dict(id=s.id['Blank Canvas'])), (True, dict(error='not_configurable')))
-        for wrong in 'Scribble', 'Secret Smile', 'Blank', 'Portrait':
+        for wrong in 'Scribble', 'Secret Smile', 'Blank', 'Portrait', 'Good2', 'Portrait (Good2)', 'Portrait (3)':
             self.assertEqual(s.no('Canvas', artwork=wrong)['error'], 'invalid_value', wrong)
         self.assertEqual(s.did(), [])
-        self.assertEqual(s.set('Canvas', artwork='Portrait (Good3)'), dict(pending=dict(artwork='Portrait (Good3)')))
+        self.assertEqual(s.set('Canvas', artwork='portrait(2)'), dict(pending=dict(artwork='Portrait (2)')))
         self.assertEqual(s.did(), ['art cleared', 'art Good3'])
         self.assertEqual(s.no('Canvas', artwork=None), dict(error='setting_unavailable', setting='artwork', message='A duplicant still has to make the chosen work.'))
         s.then('that=painted')

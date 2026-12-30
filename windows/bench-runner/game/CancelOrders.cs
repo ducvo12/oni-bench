@@ -10,7 +10,7 @@ using UnityEngine;
 // nothing else can listen. What waits in a setting or behind a button is taken back with the control that the player has for that, see Errands.cs.
 //
 // It takes several frames, and Host.cs asks for the next step in each of them. A step gives null while the call goes on, and then the answer. A cancelled blueprint
-// takes the digs and uproots with it that it needed itself, and is gone in the next frame. So blueprints come first. In the end everything is looked at again: only
+// takes every dig and uproot under it with it, also those that were ordered before it, and is gone in the next frame. So blueprints come first. In the end everything is looked at again: only
 // an order that is really gone counts.
 namespace BenchRun {
     internal sealed class CancelOrders {
@@ -99,7 +99,7 @@ namespace BenchRun {
         }
 
         // Does a blueprint need this dig or uproot? The blueprint would order it again at once (Constructable.PlaceDiggables), so it can only be cancelled together with it.
-        static bool Ordered(Found f,HashSet<GameObject> cancelled){
+        internal static bool Ordered(Found f,HashSet<GameObject> cancelled){
             if(f.Action!="dig" && f.Action!="uproot")return false;
             var plant=f.Action=="uproot"?f.Go.GetComponent<Uprootable>():null;
             foreach(int cell in f.At)for(int layer=0;layer<(int)ObjectLayer.NumLayers;layer++){

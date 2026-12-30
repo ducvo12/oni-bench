@@ -10,7 +10,7 @@ using Newtonsoft.Json;
 // and the screen shows all of it from the start. Nothing is opened or changed. contract.ps1 checks the installed game for where the numbers come from.
 namespace BenchRun {
     internal sealed class ResearchReader {
-        internal static string Name(Tech tech){return MapReader.Clean(tech.Name);}
+        internal static string Name(Tech tech){return MapReader.Label(tech.Name);}
 
         // <session>|get_research|all
         public string Read(){
@@ -39,8 +39,8 @@ namespace BenchRun {
                 else if(got!=null)got.progressInventory.PointsByTypeID.TryGetValue(cost.Key,out have);
                 points.Add(cost.Key,new[]{cost.Value,have});
             }
-            return new{name=Name(tech),category=MapReader.Clean(Db.Get().TechTreeTitles.Get(tech.category).Name),tech.tier,state=done?"completed":tech.ArePrerequisitesComplete()?"open":"locked",
-                requires=tech.requiredTech.Select(Name),unlocks=tech.unlockedItems.Where(i=>Game.IsCorrectDlcActiveForCurrentSave(i)).Select(i=>MapReader.Clean(i.Name)),points};
+            return new{name=Name(tech),category=MapReader.Label(Db.Get().TechTreeTitles.Get(tech.category).Name),tech.tier,state=done?"completed":tech.ArePrerequisitesComplete()?"open":"locked",
+                requires=tech.requiredTech.Select(Name),unlocks=tech.unlockedItems.Where(i=>Game.IsCorrectDlcActiveForCurrentSave(i)).Select(i=>MapReader.Label(i.Name)),points};
         }
     }
 

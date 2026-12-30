@@ -1,6 +1,6 @@
 // Stand-ins for test_dig.py: the dig tool, its filters and what its action does with one cell, as traced in the installed game (game/contract.ps1). Like there,
 // the action trusts its caller with the fog, and a new marker starts one frame later. Then it takes itself back on an impenetrable tile, or shows that nobody
-// has the skill for it.
+// has the skill for it. A tile with a marker keeps that one, and it gets the priority of the screen too.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -33,9 +33,18 @@ namespace Klei.Input {
         public static int Fails=Int32.MaxValue,Able=49;                 // after so many orders, and the hardest tile that somebody can dig
         public static bool Asleep;                                      // new markers never start
         public static Func<GameObject> New;
+        // A plant is behind a building on the same tile
+        public void Uproot(int cell){
+            if(Grid.Visible[cell]==0)throw new InvalidOperationException("the caller did not look");
+            var there=BuildingDef.Native(()=>Grid.Objects[cell,(int)ObjectLayer.Building]??UnityEngine.Object.World.FirstOrDefault(g=>g.parts.OfType<Uprootable>().Any() && g.Cells().Contains(cell)));
+            var plant=there==null?null:there.GetComponent<Uprootable>();
+            if(plant!=null && plant.canBeUprooted && !plant.IsMarkedForUproot)plant.Mark(new Chore().id);
+        }
         public void Dig(int cell,int distance){
             if(Fails--<=0)throw new InvalidOperationException("the native tool failed");
-            if(Grid.Visible[cell]==0 || Grid.Objects[cell,(int)ObjectLayer.DigPlacer]!=null)throw new InvalidOperationException("the caller did not look");
+            if(Grid.Visible[cell]==0)throw new InvalidOperationException("the caller did not look");
+            var old=Grid.Objects[cell,(int)ObjectLayer.DigPlacer];
+            if(old!=null){(old.GetComponent<Prioritizable>()??old.Add(new Prioritizable())).SetMasterPriority(new PrioritySetting(PriorityScreen.PriorityClass.basic,3));return;}
             if(!Grid.Solid[cell] || Grid.Foundation[cell] || Grid.Element[cell].hardness==255)throw new InvalidOperationException("not for this tool");
             var g=New();
             g.cell=cell;g.footprint=new[]{cell};
@@ -60,6 +69,7 @@ namespace Klei.Input {
 //   fails=<n>            the native tool fails after so many more orders
 //   slow=<seconds>       how long it takes to look at the clock
 //   ground=<x>,<y>,<element>, wall=<x>,<y>, neutronium=<x>,<y>
+//   rooted=<name>        a plant that cannot be uprooted
 //   dug                  frames and orders of the last call
 public static partial class Program {
     static string blocked;
@@ -90,6 +100,7 @@ public static partial class Program {
             case "filter":if(p[1][0]=='-')DigTool.Instance.On.Remove(p[1].Substring(1));else DigTool.Instance.On.Add(p[1]);break;
             case "fails":Klei.Input.DigAction.Fails=Int32.Parse(p[1]);break;
             case "slow":slow=F(p[1]);break;
+            case "rooted":Of(p[1]).GetComponent<Uprootable>().canBeUprooted=false;break;
             case "wall":case "neutronium":
                 int c=Grid.XYToCell(Int32.Parse(n[0]),Int32.Parse(n[1]));
                 Grid.Solid[c]=true;Grid.Foundation[c]=p[0]=="wall";

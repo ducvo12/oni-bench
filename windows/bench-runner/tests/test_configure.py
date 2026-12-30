@@ -85,7 +85,7 @@ class ConfigureTest(unittest.TestCase):
     def test_storage_bin(self):
         s = self.open()
         short, long = s.look('Storage Bin'), s.look('Storage Bin', True)
-        self.assertEqual(short['type'], 'StorageBin')
+        self.assertEqual(short['type'], 'Storage Bin')
         self.assertEqual(list(short['settings']), ['name', 'accepted', 'sweep_only', 'capacity_kg'])
         self.assertEqual(short['settings']['capacity_kg'], dict(type='number', unit='kg', min=0, max=20000, note='The storage limit that the player sets.'))
         self.assertEqual(short['settings']['sweep_only']['type'], 'boolean')
@@ -345,7 +345,7 @@ class RunnerTest(test_run.RunTest):
         self.assertIsNone(done['stopped'], done['stopped'])
         self.assertEqual([c['tool'] for c in done['toolCalls']], ['get_map', 'get_configure', *['configure'] * 6, 'submit'])
         _, look, good, bad, gone, act, copy, both = (json.loads(c['result'][0]) for c in done['toolCalls'][:8])
-        self.assertEqual(look, dict(id=1, type='StorageBin', settings=dict(sweep_only=dict(type='boolean'))))
+        self.assertEqual(look, dict(id=1, type='Storage Bin', settings=dict(sweep_only=dict(type='boolean'))))
         self.assertEqual(good, dict(id=1, applied=dict(sweep_only=True, name='Größe "|" €')))
         self.assertEqual(bad, dict(error='out_of_range', setting='capacity_kg', min=0, max=20000))
         self.assertEqual(gone, GONE)

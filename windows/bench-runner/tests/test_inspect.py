@@ -124,7 +124,7 @@ class InspectTest(unittest.TestCase):
         self.assertEqual(s.cells((2, 45), filters=ALL[1:-1]), {}, 'nothing there')
         plate = s.cells((9, 34), filters=['buildings'])
         self.assertEqual(plate, s.cells((9, 34), filters=['utilities']), 'a joint plate is both')
-        self.assertEqual([r['type'] for r in plate['buildings']], ['Heavi-WattJointPlate'])
+        self.assertEqual([r['type'] for r in plate['buildings']], ['Heavi-Watt Joint Plate'])
 
     def test_fog(self):
         s = self.open('Hidden Bin', 'Hidden Good', 'Secret Good', 'Good 3', 'Secret Vent')
@@ -136,7 +136,7 @@ class InspectTest(unittest.TestCase):
         for bridge in got['utilities']:
             self.assertLessEqual(bridge['x'] + bridge['w'], 30, 'a clipped bridge')
         self.assertEqual({p['x'] for p in got['ports']} - {28, 29}, set())
-        self.assertEqual([u['links'] for u in got['utilities'] if u['type'] == 'LiquidPipe'], [''], 'the connection into the fog is absent')
+        self.assertEqual([u['links'] for u in got['utilities'] if u['type'] == 'Liquid Pipe'], [''], 'the connection into the fog is absent')
         cot = got['buildings'][[b['type'] for b in got['buildings']].index('Cot')]
         self.have(cot, x=28, w=2)
         gone = s.ids(1, 2, 3, 4, 5)
@@ -190,7 +190,7 @@ class InspectTest(unittest.TestCase):
         s = self.open('Storage Bin', 'Ada', 'Hidden Bin', 'Cot')
         far = 10 ** 30
         got = s.cells((99999999, 5), (1, 40), (50, 40), (-1, 3), (1, 40), (-1, 3), (far, -far), (5, 63), filters=['buildings'])
-        self.assertEqual([b['type'] for b in got['buildings']], ['StorageBin'])
+        self.assertEqual([b['type'] for b in got['buildings']], ['Storage Bin'])
         self.assertEqual(got['errors'], [dict(x=x, y=y, error=e) for x, y, e in ((99999999, 5, 'out_of_bounds'), (50, 40, 'unrevealed'), (-1, 3, 'out_of_bounds'), (far, -far, 'out_of_bounds'), (5, 63, 'out_of_bounds'))])
         self.assertEqual(s.cells((far, 1)), dict(errors=[dict(x=far, y=1, error='out_of_bounds')]))
         got = s.ids(77, 1, 3, 0, -5, far, 3)
@@ -233,7 +233,7 @@ class InspectTest(unittest.TestCase):
         s = self.open()
         got = s.cells((1, 40), (13, 34), (15, 34), (3, 34), (22, 20))
         self.assertEqual({r['type'] if 'type' in r else r['name']: r['id'] for t in ('buildings', 'plants', 'duplicants') for r in got[t]} | {c['name']: c['id'] for c in got['critters']},
-                         {'StorageBin': 1, 'Workbench': 2, 'Wild Name': 3, 'Bitey': 4, 'Hatch': 5, 'Ada': 6} )
+                         {'Storage Bin': 1, 'Workbench': 2, 'Wild Name': 3, 'Bitey': 4, 'Hatch': 5, 'Ada': 6} )
 
     # ---- records
 
@@ -246,7 +246,7 @@ class InspectTest(unittest.TestCase):
         self.have(sand, hardness='Hard (10)', digging_skill=None)
         self.have(tile, element='Sandstone', hardness=None)
         self.have(space, element='Vacuum', state='vacuum', kg=0, temperature_c=None, breathability=None)
-        self.have(air, element='Oxygen', state='gas', breathability='very breathable', germ_type='Slimelung', germ_count=500)
+        self.have(air, element='Oxygen', state='gas', breathability='Very Breathable', germ_type='Slimelung', germ_count=500)
         nowhere = dict(type=None, size=None, bonuses=None, requirements=None)
         self.assertEqual(got['room'][3], dict(x=2, y=50, **nowhere))
         room = dict(type='Barracks', size=48, bonuses=['Sleep: +1 Morale'], requirements=['Bed', 'Minimum size: 12 Tiles', 'Maximum size: 64 Tiles'])
@@ -256,7 +256,7 @@ class InspectTest(unittest.TestCase):
         s = self.open('Storage Bin', steps=['store=Copper Ore'])
         got = s.ids(1)
         bin_ = got['buildings'][0]
-        self.have(bin_, id=1, type='StorageBin', name='Storage Bin', world=1, x=1, y=40, w=1, h=1, materials=['Copper Ore'], temperature_c=26.9, health=60, max_health=100, damage='Flooding',
+        self.have(bin_, id=1, type='Storage Bin', name='Storage Bin', world=1, x=1, y=40, w=1, h=1, materials=['Copper Ore'], temperature_c=26.9, health=60, max_health=100, damage='Flooding',
                   enabled=True, operational=True, active=True, priority=5, assigned_to=None, users=[])
         self.assertEqual(bin_['status'], [f'Status {n}' for n in range(1, 16)], 'all of them')
         self.assertEqual([i['type'] for i in got['storage']], [f'Good {n}' for n in range(1, 32)] + ['Meal Lice', 'Copper Ore'], 'every stack, but nothing without mass')
@@ -315,13 +315,13 @@ class InspectTest(unittest.TestCase):
         s = self.open()
         got = s.cells((20, 13), (21, 13), (7, 34), (8, 34), (20, 15), filters=['utilities'])
         self.assertEqual([(u['type'], u['net'], u['links']) for u in got['utilities']],
-                         [('ConveyorRail', 'conveyor', 'LR'), ('AutomationRibbon', 'automation', ''), ('LiquidBridge', 'liquid', None), ('Wire', 'power', 'LR'), ('LiquidPipe', 'liquid', 'R')])
+                         [('Conveyor Rail', 'conveyor', 'LR'), ('Automation Ribbon', 'automation', ''), ('Liquid Bridge', 'liquid', None), ('Wire', 'power', 'LR'), ('Liquid Pipe', 'liquid', 'R')])
         rail, ribbon, bridge, wire, pipe = (u['id'] for u in got['utilities'])
         self.assertEqual(got['contents'], [
             dict(building_id=rail, type='Copper Ore', kg=20, count=None, temperature_c=26.9, germ_type=None, germ_count=0),
             dict(building_id=pipe, type='Water', kg=1, count=None, temperature_c=20, germ_type='Slimelung', germ_count=77)])
         self.assertEqual([(c['building_id'], c['channel'], c['signal']) for c in got['signals']], [(ribbon, 1, 'green'), (ribbon, 2, 'red'), (ribbon, 3, 'red'), (ribbon, 4, 'red')])
-        self.assertEqual(got['circuits'], [dict(building_id=wire, state='strained', used_w=900, capacity_w=1000, potential_load_w=1200, generated_w=600, potential_generation_w=600, stored_kj=5)])
+        self.assertEqual(got['circuits'], [dict(building_id=wire, state='Strained', used_w=900, capacity_w=1000, potential_load_w=1200, generated_w=600, potential_generation_w=600, stored_kj=5)])
         self.assertEqual([(p['building_id'], p['role'], p['x'], p['direction']) for p in got['ports']], [(bridge, 'input', 20, 'right'), (bridge, 'output', 22, 'right')])
 
     def test_orders(self):
@@ -329,7 +329,7 @@ class InspectTest(unittest.TestCase):
         got = s.cells((11, 34), filters=['buildings', 'orders'])
         self.assertEqual([b['type'] for b in got['buildings']], ['Tile'], 'the old tile and its replacement are two things')
         order = got['orders'][0]
-        self.assertEqual({k: order[k] for k in order if k != 'id'}, dict(action='build', target='MetalTile', world=1, x=11, y=34, w=1, h=1, orientation=None, priority=5, progress_pct=25,
+        self.assertEqual({k: order[k] for k in order if k != 'id'}, dict(action='build', target='Metal Tile', world=1, x=11, y=34, w=1, h=1, orientation=None, priority=5, progress_pct=25,
                                                                          status=['Waiting for Copper Ore'], reachable=True, building_id=None))
         self.assertNotEqual(order['id'], got['buildings'][0]['id'])
         self.assertEqual(got['materials'], [dict(order_id=order['id'], material='Copper Ore', requested_kg=100, delivered_kg=40), dict(order_id=order['id'], material='Sandstone', requested_kg=50, delivered_kg=0)])
@@ -383,7 +383,7 @@ class InspectTest(unittest.TestCase):
         got = s.dupe(1)
         self.assertEqual(got['duplicants'], [dict(
             id=1, name='Ada', world=1, x=22, y=20, activity='Digging', status=['Digging', 'Hungry', 'Full Belly'], chore='Dig', destination='Workbench', destination_id=2, destination_x=3, destination_y=34,
-            stress_pct=12, health=89, max_health=100, health_state='scuffed', calories_kcal=2346, max_calories_kcal=4000, breath_pct=80, bladder_pct=33, stamina_pct=71, body_temperature_c=37, morale=7,
+            stress_pct=12, health=89, max_health=100, health_state='Minor', calories_kcal=2346, max_calories_kcal=4000, breath_pct=80, bladder_pct=33, stamina_pct=71, body_temperature_c=37, morale=7,
             required_morale=5, skill_points=2, skills=['Hard Digging'], interests=['Digging'], traits=['Mole Hands', 'Loud Sleeper'], schedule='Default', schedule_block='Work')])
         self.assertEqual([(m['kind'], m['source'], m['value']) for m in got['morale']], [('current', 'Mess Hall', '+3'), ('current', 'Barracks', '+4'), ('required', 'Hard Digging', '+1')])
         self.assertEqual(got['attributes'], [dict(id=1, attribute='Excavation', level=10, value=9)], 'not the internal one')
@@ -439,7 +439,7 @@ class RunnerTest(test_run.RunTest):
         self.assertIsNone(done['stopped'], done['stopped'])
         self.assertEqual([c['tool'] for c in done['toolCalls']], ['get_map', 'inspect_cell', 'inspect_id', 'inspect_dupe', 'inspect_cell', 'inspect_cell', 'inspect_id', 'submit'])
         _, cell, by_id, dupe, large, bad, gone = (json.loads(c['result'][0]) for c in done['toolCalls'][:7])
-        self.assertEqual(cell, dict(environment=dict(fields=inspection.FIELDS['environment'], rows=[[100, 49, 'Oxygen', 'gas', 1.8, 20, None, 0, 'breathable', None, None, 0, 0, None]])))
+        self.assertEqual(cell, dict(environment=dict(fields=inspection.FIELDS['environment'], rows=[[100, 49, 'Oxygen', 'gas', 1.8, 20, None, 0, 'Breathable', None, None, 0, 0, None]])))
         self.assertEqual(by_id['debris']['rows'][0][:2], [1, 'Größe'])
         self.assertEqual(dupe['errors']['rows'], [[1, 'not_duplicant']])
         self.assertEqual(len(large['environment']['rows']), 2000, 'no limit on the way')

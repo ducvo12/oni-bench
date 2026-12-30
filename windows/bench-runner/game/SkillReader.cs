@@ -64,7 +64,7 @@ namespace BenchRun {
             return db.SkillGroups.resources.SelectMany(g=>db.Skills.resources.Where(s=>s.skillGroup==g.Id && !s.deprecated && Game.IsCorrectDlcActiveForCurrentSave(s)
                 && (s.requiredDuplicantModel==null || new Tag(s.requiredDuplicantModel)==GameTags.Minions.Models.Standard)).OrderBy(s=>s.tier));
         }
-        internal static string Name(Skill skill){return MapReader.Clean(skill.Name);}
+        internal static string Name(Skill skill){return MapReader.Label(skill.Name);}
         static object One(MinionResume resume,Skill skill,Dictionary<string,string[]> benefits){
             string[] gives;
             if(!benefits.TryGetValue(skill.Id,out gives))benefits[skill.Id]=gives=Benefits(skill).ToArray();

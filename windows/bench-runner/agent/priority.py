@@ -13,7 +13,7 @@ COUNTS = ['changed', 'unchanged']
 REASONS = 'object_unavailable', 'not_prioritizable'
 
 DESCRIPTION = '\n\n'.join([
-    'Sets the priority of errands, chosen by a rectangle or by IDs. `priority` is required: 1–9, or "!" for the yellow alert. Give either `x` and `y` or `ids`, never both.',
+    'Sets the priority of errands, chosen by a rectangle or by IDs. `priority` is required: 1–9, or "!" for Yellow Alert. Give either `x` and `y` or `ids`, never both.',
     '**The game keeps one priority for each object.** All errands there share it: running a machine, its deliveries and repair, and also its deconstruction. So an order and its building are one setting. A farm plot and its plant are one too. '
     'A blueprint, a tile to dig and a tile to mop have their own. A blueprint passes a new priority on to the digs that it needs.',
     '**Rectangle:** it starts at the tile `x`, `y`, and `w` and `h` are its signed width and height, both 1 if you omit them, as in `dig`. The starting tile counts, a positive length goes right or up and a negative one left or down. '
@@ -35,7 +35,7 @@ DESCRIPTION = '\n\n'.join([
     '`incomplete` true means that something could not be read, so an object may have been missed. An invalid request or an unavailable world returns an error and changes nothing.'])
 
 TOOL = dict(name='set_priority', description=DESCRIPTION, inputSchema=dict(type='object', additionalProperties=False, required=['priority'], properties=dict(
-    priority=dict(enum=[*range(1, 10), '!'], description='1–9, or "!" for the yellow alert.'),
+    priority=dict(enum=[*range(1, 10), '!'], description='1–9, or "!" for Yellow Alert. There is no default here.'),
     x=dict(type='integer', description='The column of the starting tile.'), y=dict(type='integer', description='The row of the starting tile. y increases upward.'),
     w=dict(type='integer', description='Signed width with the starting tile: 3 is that tile and two to the right, -3 two to the left. Default 1.'),
     h=dict(type='integer', description='Signed height with the starting tile: positive goes up, negative down. Default 1.'),

@@ -5,9 +5,10 @@ using Newtonsoft.Json;
 using UnityEngine;
 
 // Dig orders on one rectangle, for the dig of map-v1. A drag of the player's dig tool asks, for each cell of its box, whether the cell is revealed, and then has
-// the dig action of the active tool set mark it (DragTool.OnLeftClickUp, DigTool.OnDragTool, MarkCellDigAction.Dig). This does the same for the cells of the
-// rectangle, without the mouse: a real box only reaches the world that the game shows, would give an order that is there already the new priority, and marks
-// plants for uprooting. Like the tool, nothing here says or marks anything about a cell that is not revealed.
+// the dig action of the active tool set mark a plant there for uprooting and the tile for digging (DragTool.OnLeftClickUp, DigTool.OnDragTool,
+// MarkCellDigAction). The order gets the priority of the drag, also one that was there already. An uproot keeps the priority of its plant. This does the same
+// for the cells of the rectangle, without the mouse, because a real box only reaches the world that the game shows. Like the tool, nothing here says or marks
+// anything about a cell that is not revealed.
 //
 // It takes several frames, and Host.cs asks for the next step in each of them. A step gives null while the call goes on, and then the answer. The game starts
 // a new marker in the next frame, also while it is paused, and only then the marker shows whether somebody has the skill for it.
@@ -39,8 +40,10 @@ namespace BenchRun {
                 if(now()-began>Slice){yield return null;Ready();began=now();}
                 if(!MapReader.Inside(world,(int)x,(int)y))continue;
                 int cell=Grid.XYToCell((int)x,(int)y);
-                if(!Grid.IsVisible(cell))unrevealed++;
-                else if(Grid.Objects[cell,(int)ObjectLayer.DigPlacer]!=null)already++;
+                if(!Grid.IsVisible(cell)){unrevealed++;continue;}
+                Began=true;
+                InterfaceTool.ActiveConfig.DigAction.Uproot(cell);
+                if(Grid.Objects[cell,(int)ObjectLayer.DigPlacer]!=null){already++;Mark(cell,priority);}
                 else if(!Grid.Solid[cell])open++;
                 else if(Grid.Foundation[cell] || Grid.Element[cell].hardness==Impenetrable)never++;
                 else if(Planned(cell))occupied++;
@@ -55,10 +58,11 @@ namespace BenchRun {
             yield return JsonConvert.SerializeObject(new{marked=placed.Count,already_marked=already,not_solid=open,undiggable=never+gone,occupied,unrevealed,insufficient_skill=lacking});
         }
 
-        // What must hold in every frame with orders. The filters are those of the dig tool: tiles, but not the natural background behind open cells.
+        // What must hold in every frame with orders. The filters are those of the dig tool: tiles and plants, but not the natural background behind open cells.
         void Ready(){
             string why=blocked();
             if(why==null && !DigTool.Instance.IsActiveLayer(ToolParameterMenu.FILTERLAYERS.TILES))why="the dig filter leaves out tiles";
+            if(why==null && !DigTool.Instance.IsActiveLayer(ToolParameterMenu.FILTERLAYERS.UPROOTPLANTS))why="the dig filter leaves out plants";
             if(why==null && DigTool.Instance.IsActiveLayer(ToolParameterMenu.FILTERLAYERS.NATURALBACKWALL))why="the dig filter takes the background too";
             if(why!=null)throw new InvalidOperationException(why);
         }
@@ -70,8 +74,8 @@ namespace BenchRun {
             }
             return false;
         }
-        Diggable Mark(int cell,PrioritySetting priority){
-            Began=true;
+        // The tool goes the same way for an order that is there already, and gets that one back.
+        static Diggable Mark(int cell,PrioritySetting priority){
             InterfaceTool.ActiveConfig.DigAction.Dig(cell,0);
             var go=Grid.Objects[cell,(int)ObjectLayer.DigPlacer];
             var dig=go==null?null:go.GetComponent<Diggable>();

@@ -154,11 +154,12 @@ def shown_kilojoules(joules):
 # ---- the symbols
 
 TERRAIN = ['metal', 'mineral', 'filtration medium', 'consumable ore', 'organic', 'cultivable soil', 'liquefiable', 'miscellaneous', 'uncategorized solid']
-BUILDINGS = dict(T='tile', I='insulated tile', A='airflow tile', M='mesh tile', G='glass tile', L='ladder', D='door', S='storage', B='other base',
-                 O='oxygen', P='power', F='furniture', K='food', W='plumbing', V='ventilation', R='refinement', H='HVAC', E='medicine', N='station',
-                 U='utilities', C='automation', J='shipping', X='rocketry', Z='uncategorized')
+# A name of the game stands here as the player reads it. What is only a group of these boards has small letters.
+BUILDINGS = dict(T='tile', I='Insulated Tile', A='Airflow Tile', M='Mesh Tile', G='Window Tile', L='ladder', D='door', S='storage', B='other base',
+                 O='oxygen', P='power', F='furniture', K='food', W='plumbing', V='Ventilation', R='refinement', H='Ventilation', E='medicine', N='Operations',
+                 U='utilities', C='automation', J='shipping', X='rocketry', Y='radiation', Z='uncategorized')
 PLANTS = dict(a='Arbor Tree', b='Bristle Blossom', c='Swamp Chard', d='Dusk Cap', e='decorative plant', f='Oxyfern', g='Grubfruit Plant', h='Hexalent',
-              i='Pincha Pepper', j='Bog Bucket', k='Buried Muckroot', l='Balm Lily', m='Mealwood', n='Nosh Sprout', o='Buddy Bud',
+              i='Pincha Pepperplant', j='Bog Bucket', k='Buried Muckroot', l='Balm Lily', m='Mealwood', n='Nosh Sprout', o='Buddy Bud',
               p='Spindly Grubfruit Plant', r='Thimble Reed', s='Sleet Wheat', t='Saturn Critter Trap', u='Gas Grass', v='Dasha Saltvine',
               w='Wheezewort', y='Waterweed', z='Sporechid')
 PLANT_IDS = dict(ForestTree='a', ForestTreeBranch='a', PrickleFlower='b', SwampForagePlantPlanted='c', MushroomPlant='d', PrickleGrass='e',
@@ -171,25 +172,25 @@ GAS_IDS = dict(Oxygen='o', ContaminatedOxygen='p', CarbonDioxide='c', Hydrogen='
 LIQUID_IDS = dict(Water='W', DirtyWater='P', SaltWater='S', Brine='B', CrudeOil='O', Petroleum='E', Naphtha='N', Ethanol='A', Magma='M',
                   MoltenGlass='G', LiquidSulfur='T', LiquidHydrogen='H', LiquidOxygen='L', LiquidCarbonDioxide='C', Chlorine='K', LiquidMethane='Y',
                   NuclearWaste='U', ViscoGel='V', SuperCoolant='Q')
-FLUIDS = dict(o='oxygen', p='polluted oxygen', c='carbon dioxide', h='hydrogen', n='natural gas', l='chlorine', s='steam', y='sour gas', e='ethanol gas',
-              r='rock gas', f='nuclear fallout', m='metal vapor', x='other gas', W='water', P='polluted water', S='salt water', B='brine', O='crude oil',
-              E='petroleum', N='naphtha', A='ethanol', M='magma', G='molten glass', T='liquid sulfur', R='molten metal', H='liquid hydrogen',
-              L='liquid oxygen', C='liquid carbon dioxide', K='liquid chlorine', Y='liquid methane', U='nuclear waste', V='visco-gel', Q='super coolant',
+FLUIDS = dict(o='Oxygen', p='Polluted Oxygen', c='Carbon Dioxide', h='Hydrogen Gas', n='Natural Gas', l='Chlorine Gas', s='Steam', y='Sour Gas', e='Ethanol Gas',
+              r='Rock Gas', f='Nuclear Fallout', m='metal vapor', x='other gas', W='Water', P='Polluted Water', S='Salt Water', B='Brine', O='Crude Oil',
+              E='Petroleum', N='Liquid Naphtha', A='Ethanol', M='Magma', G='Molten Glass', T='Liquid Sulfur', R='molten metal', H='Liquid Hydrogen',
+              L='Liquid Oxygen', C='Liquid Carbon Dioxide', K='Liquid Chlorine', Y='Liquid Methane', U='Liquid Nuclear Waste', V='Visco-Gel Fluid', Q='Super Coolant',
               X='other liquid')
 ORDERS = dict(dig='X', deconstruct='D', sweep='S', mop='M', harvest='H', uproot='U', wrangle='W', attack='A', disinfect='I', empty_pipe='E', configure='C')
 ACTIONS = {s: action.replace('_', ' ') for action, s in ORDERS.items()}
 DEBRIS = dict(F='food', S='seeds', E='eggs', M='manufactured item', C='clothing or equipment', B='bottled liquid or gas', X='other item')
 CARGO = dict(r='metal ore', R='refined metal', m='mineral', f='filtration medium', c='consumable ore', o='organic', s='soil', F='food', S='seeds',
              E='eggs', P='plastic', I='industrial ingredient', X='other item')
-GERMS = dict(F='food poisoning', S='Slimelung', Z='zombie spores', P='floral scent', R='radioactive contaminants', X='other germs')
+GERMS = dict(F='Food Poisoning', S='Slimelung', Z='Zombie Spores', P='Floral Scent', R='Radioactive Contamination', X='other germs')
 ROOMS = {'Barracks': 'B', 'Bedroom': 'U', 'Private Bedroom': 'P', 'Latrine': 'L', 'PlumbedBathroom': 'W', 'MessHall': 'M', 'GreatHall': 'G',
          'BanquetHall': 'Q', 'Kitchen': 'K', 'MassageClinic': 'C', 'Hospital': 'H', 'PowerPlant': 'E', 'Farm': 'F', 'CreaturePen': 'S',
-         'Laboratory': 'A', 'RecRoom': 'R', 'Park': 'D', 'NatureReserve': 'N'}
+         'Laboratory': 'A', 'RecRoom': 'R', 'Park': 'D', 'NatureReserve': 'N', 'MachineShop': 'T'}
 ROOM_NAMES = dict(B='Barracks', U='Luxury Barracks', P='Private Bedroom', L='Latrine', W='Washroom', M='Mess Hall', G='Great Hall', Q='Banquet Hall',
                   K='Kitchen', C='Massage Clinic', H='Hospital', E='Power Plant', F='Greenhouse', S='Stable', A='Laboratory', R='Recreation Room',
-                  D='Park', N='Nature Reserve')
-OXYGEN = {'3': 'very breathable', '2': 'breathable', '1': 'barely breathable', '0': 'unbreathable gas'}
-FARMING = dict({str(n): f'{n}0–{n}9% grown' for n in range(1, 10)}, **{'0': '0–9% grown'}, W='wilted', S='stifled', H='harvest ready', A='healthy, no harvest')
+                  D='Park', N='Nature Reserve', T='Machine Shop')
+OXYGEN = {'3': 'Very Breathable', '2': 'Breathable', '1': 'Barely Breathable', '0': 'Unbreathable'}
+FARMING = dict({str(n): f'{n}0–{n}9% grown' for n in range(1, 10)}, **{'0': '0–9% grown'}, W='wilted', S='Halted Growth', H='harvest ready', A='healthy, no harvest')
 
 
 def bands(symbols, lows, unit):
@@ -215,12 +216,12 @@ HEAVY_LINE = dict(zip([0, 1, 2, 4, 8, 3, 12, 10, 9, 6, 5, 14, 13, 11, 7, 15], '�
 DOUBLE_LINE = {**LIGHT_LINE, **dict(zip([3, 12, 10, 9, 6, 5, 14, 13, 11, 7, 15], '═║╔╗╚╝╠╣╦╩╬'))}
 DASHED_LINE, DASHED_HEAVY_LINE = {**LIGHT_LINE, 3: '╌', 12: '╎'}, {**HEAVY_LINE, 3: '╍', 12: '╏'}
 LINES = dict(
-    power=dict(Wire=(DASHED_LINE, 'wire'), WireRefined=(LIGHT_LINE, 'conductive wire'), WireRubber=(DOUBLE_LINE, 'insulated conductive wire'),
-               HighWattageWire=(DASHED_HEAVY_LINE, 'heavi-watt wire'), WireRefinedHighWattage=(HEAVY_LINE, 'heavi-watt conductive wire')),
-    liquid=dict(LiquidConduit=(LIGHT_LINE, 'pipe'), InsulatedLiquidConduit=(HEAVY_LINE, 'insulated pipe'), LiquidConduitRadiant=(DOUBLE_LINE, 'radiant pipe')),
-    gas=dict(GasConduit=(LIGHT_LINE, 'pipe'), InsulatedGasConduit=(HEAVY_LINE, 'insulated pipe'), GasConduitRadiant=(DOUBLE_LINE, 'radiant pipe')),
-    conveyor=dict(SolidConduit=(LIGHT_LINE, 'rail')),
-    automation=dict(LogicWire=(LIGHT_LINE, 'wire'), LogicRibbon=(HEAVY_LINE, 'ribbon')))
+    power=dict(Wire=(DASHED_LINE, 'Wire'), WireRefined=(LIGHT_LINE, 'Conductive Wire'), WireRubber=(DOUBLE_LINE, 'Insulated Conductive Wire'),
+               HighWattageWire=(DASHED_HEAVY_LINE, 'Heavi-Watt Wire'), WireRefinedHighWattage=(HEAVY_LINE, 'Heavi-Watt Conductive Wire')),
+    liquid=dict(LiquidConduit=(LIGHT_LINE, 'Liquid Pipe'), InsulatedLiquidConduit=(HEAVY_LINE, 'Insulated Liquid Pipe'), LiquidConduitRadiant=(DOUBLE_LINE, 'Radiant Liquid Pipe')),
+    gas=dict(GasConduit=(LIGHT_LINE, 'Gas Pipe'), InsulatedGasConduit=(HEAVY_LINE, 'Insulated Gas Pipe'), GasConduitRadiant=(DOUBLE_LINE, 'Radiant Gas Pipe')),
+    conveyor=dict(SolidConduit=(LIGHT_LINE, 'Conveyor Rail')),
+    automation=dict(LogicWire=(LIGHT_LINE, 'Automation Wire'), LogicRibbon=(HEAVY_LINE, 'Automation Ribbon')))
 SIDES = 'LRUD'
 ARROWS = dict(input='▷△◁▽', output='▶▲◀▼')         # right, up, left, down
 MARKS = dict(input='○', output='●', bidirectional='■')
@@ -451,7 +452,7 @@ class Map:
                 crowded.update({o['key']: o for o in here})
             elif here[0]['priority'] is not None:
                 draw[i] = str(here[0]['priority'])
-        labels = {**{str(n): f'priority {n}' for n in range(1, 10)}, '!': 'yellow alert', '*': 'multiple ' + kind}
+        labels = {**{str(n): f'priority {n}' for n in range(1, 10)}, '!': 'Yellow Alert', '*': 'multiple ' + kind}
         crowded = list(crowded.values())
         table = ('orders', ORDER, self.order_rows(crowded)) if kind == 'orders' else \
             ('buildings', [*BUILDING, 'priority'], self.rows(crowded, lambda b: [self.ids[b], b['type'], *b['rect'], b['priority']]))
@@ -476,7 +477,7 @@ class Map:
             if found:
                 draw[i] = '*' if len(found) > 1 else letters.get(found[0][1], '@')
                 if draw[i] in '*@':
-                    rows += [[*self.xy(i), kind, e] for kind, e in found]
+                    rows += [[*self.xy(i), kind, self.elements[e]['name']] for kind, e in found]
                 else:
                     labels[draw[i]] = self.elements[found[0][1]]['name']
         return self.board(name, draw, labels, 'no match', [('materials', ['x', 'y', 'source', 'material'], rows)])
@@ -582,7 +583,7 @@ class Map:
         rows = [[n, *([None] * 6 if r is None else [*(shown_watts(r[k]) for k in ('used', 'needed', 'safe', 'generated', 'potential')),
                                                     shown_kilojoules(r['joules'])])] for n, r in circuits.items()]
         batteries = [b for b in self.of['building'] if b['battery']]
-        return self.board(name, draw, dict(I='idle', A='active', S='strained', X='overloaded'), 'no wire', [
+        return self.board(name, draw, dict(I='Inactive', A='Safe', S='Strained', X='Overloaded'), 'no wire', [
             ('circuits', ['circuit', 'load_w', 'max_load_w', 'capacity_w', 'generation_w', 'max_generation_w', 'stored_kj'], rows),
             ('segments', ['id', 'circuit', 'x', 'y'], self.rows(segments, lambda s: [self.ids[s], top(self.ids[s]), *self.xy(s['cell'])])),
             ('batteries', [*BUILDING, 'stored_kj', 'capacity_kj'], self.rows(batteries, lambda b: [
@@ -607,7 +608,7 @@ class Map:
         for s in self.existing('automation'):
             value = s['reading']['value']
             draw[s['cell']] = '%X' % value if s['reading']['ribbon'] else 'G' if value else 'R'
-        return self.board(name, draw, {**{'%X' % n: f'ribbon {n:04b}, bit 1 rightmost' for n in range(16)}, 'G': 'green', 'R': 'red'}, 'no wire')
+        return self.board(name, draw, {**{'%X' % n: f'ribbon {n:04b}, bit 1 rightmost' for n in range(16)}, 'G': 'Green', 'R': 'Red'}, 'no wire')
 
 
 def render(view, boards, snapshot, known, after):

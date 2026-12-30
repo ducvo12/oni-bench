@@ -1,6 +1,6 @@
 // Stand-ins for test_cancel.py: what the game does when an order is cancelled, as traced in the installed game (game/contract.ps1). The event of the cancel tool
-// reaches everything on an object. A cancelled blueprint or marker is only gone in the next frame. A blueprint takes its digs and uproots with it, and orders them
-// again if only they are cancelled.
+// reaches everything on an object. A cancelled blueprint or marker is only gone in the next frame. A blueprint takes all digs and uproots under it with it, also
+// those that somebody ordered before, and orders the ones that it needs again if only they are cancelled.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -49,12 +49,19 @@ public static partial class Program {
         Frames.In(dig && !Equals(data,true)?2:0,go,()=>{
             if(!UnityEngine.Object.World.Contains(go))return;
             Destroy(go);
-            if(plan!=null){foreach(var d in UnityEngine.Object.World.Where(g=>g.parts.OfType<Diggable>().Any() && go.Cells().Contains(g.cell)).ToArray())Destroy(d);}
+            if(plan!=null)Clean(go);
             else if(dig && UnityEngine.Object.World.Any(g=>g.Cells().Contains(go.cell) && g.parts.OfType<Constructable>().Any(c=>c.Digs(go.cell)))){
                 var at=Grid.CellToXY(go.cell);
                 Thing("Digging","",at.x,at.y,Box(1,1)).Add(new Diggable());
             }
         });
+    }
+    // As Constructable.OnCleanUp, also when it is done
+    static void Clean(GameObject plan){
+        foreach(var g in UnityEngine.Object.World.Where(g=>g.Cells().Any(plan.Cells().Contains)).ToArray()){
+            if(g.parts.OfType<Diggable>().Any()){Destroy(g);continue;}
+            foreach(var u in g.parts.OfType<Uprootable>())if(u.IsMarkedForUproot)u.ForceCancelUproot(null);
+        }
     }
     static bool Taking(BenchRun.Worlds worlds,BenchRun.MapReader reader,string q){
         if(q=="taken"){Console.WriteLine(Newtonsoft.Json.JsonConvert.SerializeObject(new{frames}));return true;}

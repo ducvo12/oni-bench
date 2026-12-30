@@ -77,7 +77,7 @@ class ReaderTest(unittest.TestCase):
         for name, board in b.items():
             self.assertEqual([line[12:] for line in rows(board)], ['????'] * 18, name)
         self.assertEqual([r[1:] for r in b['structures']['buildings']['rows']], [
-            ['CoolSteamVent', 20, 23, 2, 2], ['CoolSteamVent', 28, 23, 2, 2], ['Battery', 20, 17, 1, 2], ['Battery', 28, 17, 1, 2],
+            ['Cool Steam Vent', 20, 23, 2, 2], ['Cool Steam Vent', 28, 23, 2, 2], ['Battery', 20, 17, 1, 2], ['Battery', 28, 17, 1, 2],
             ['Cot', 20, 11, 2, 2], ['Cot', 28, 11, 2, 2], ['Tile', 20, 10, 1, 1], ['Tile', 28, 10, 1, 1]])
         self.assertEqual([r[1:] for r in b['structures']['plants']['rows']], [
             ['Mealwood', 20, 20, 1, 2, True], ['Mealwood', 28, 20, 1, 2, True], ['Buried Muckroot', 21, 20, 1, 1, True], ['Buried Muckroot', 29, 20, 1, 1, True]])
@@ -86,7 +86,7 @@ class ReaderTest(unittest.TestCase):
         self.assertEqual(b['debris']['debris']['rows'], [[21, 22, 'Copper Ore', 600, None, None], [29, 22, 'Copper Ore', 600, None, None]])
         orders = [(r['action'], r['target'], r['x'], r['y'], r['w'], r['h']) for r in table(b['orders'], 'orders') if r['x'] < 24]
         self.assertEqual(orders, [('sweep', 'Copper Ore', 21, 22, 1, 1), ('harvest', 'Mealwood', 20, 20, 1, 2), ('uproot', 'Buried Muckroot', 21, 20, 1, 1),
-                                  ('build', 'LiquidPump', 21, 17, 2, 2), ('deconstruct', 'Cot', 20, 11, 2, 2), ('build', 'InsulatedTile', 22, 10, 1, 1), ('dig', 'Sandstone', 22, 9, 1, 1)])
+                                  ('build', 'Liquid Pump', 21, 17, 2, 2), ('deconstruct', 'Cot', 20, 11, 2, 2), ('build', 'Insulated Tile', 22, 10, 1, 1), ('dig', 'Sandstone', 22, 9, 1, 1)])
         self.assertEqual({rows(b['farming'])[25 - 20][2:4]}, {'7A'})
         self.assertEqual(rows(b['rooms'])[0][:4], '..B.')
 

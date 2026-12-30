@@ -117,9 +117,9 @@ namespace BenchRun {
         // As CarePackageContainer.GetSpawnableName and GetSpawnableQuantityOnly
         static string Item(CarePackageContainer.CarePackageInstanceData package){
             var prefab=Assets.TryGetPrefab(package.info.id.ToTag());
-            if(prefab)return Clean(String.IsNullOrEmpty(package.facadeID)?prefab.GetProperName():EquippableFacade.GetNameOverride(package.info.id,package.facadeID));
+            if(prefab)return MapReader.Label(String.IsNullOrEmpty(package.facadeID)?prefab.GetProperName():EquippableFacade.GetNameOverride(package.info.id,package.facadeID));
             var element=ElementLoader.GetElement(package.info.id.ToTag());
-            return element==null?package.info.id:Clean(element.name);
+            return MapReader.Label(element==null?null:element.name);
         }
         static float Amount(CarePackageInfo info,out string unit){
             unit="kg";

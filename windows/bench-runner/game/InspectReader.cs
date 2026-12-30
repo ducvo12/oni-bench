@@ -117,11 +117,8 @@ namespace BenchRun {
         }
         static string Id(Found f){return Option.Mark+f.Key;}
         static string Clean(string s){return MapReader.Clean(s);}
-        static string Called(Tag t){string n=Clean(t.ProperName());return n==""?t.Name:n;}
-        internal static string Called(GameObject go){
-            var shown=go.GetComponent<KSelectable>();
-            return shown?Clean(shown.GetName()):go.GetComponent<KPrefabID>().PrefabID().Name;
-        }
+        static string Called(Tag t){return MapReader.Called(t);}
+        internal static string Called(GameObject go){return MapReader.Called(go);}
         internal static string[] Lines(string text){return (text??"").Split('\n').Select(l=>Clean(l).Trim(' ','\u2022')).Where(l=>l!="").ToArray();}
         static object Celsius(float kelvin){return kelvin>0 && kelvin<1e9f?(object)Math.Round(kelvin-273.15,4):null;}
         static object Limit(float v){return Math.Abs(v)<1e9f?(object)v:null;}               // the game uses a huge number for none
@@ -163,7 +160,7 @@ namespace BenchRun {
         void Ground(int cell,int x,int y){
             Element e=Grid.Element[cell];
             bool natural=e.IsSolid && !Grid.Foundation[cell];           // a tile is a building, and nobody digs it
-            var row=new Row("x",x,"y",y,"element",Clean(e.name),"state",e.IsVacuum?"vacuum":e.IsGas?"gas":e.IsLiquid?"liquid":"solid",
+            var row=new Row("x",x,"y",y,"element",MapReader.Label(e.name),"state",e.IsVacuum?"vacuum":e.IsGas?"gas":e.IsLiquid?"liquid":"solid",
                 "kg",e.IsVacuum?0:Grid.Mass[cell],"temperature_c",e.IsVacuum?null:Celsius(Grid.Temperature[cell]),"breathability",MapReader.Air(e,cell),
                 "hardness",natural?Clean(GameUtil.GetHardnessString(e,false)):null,"digging_skill",natural?Skill(e.hardness):null,
                 "light_lux",Grid.LightIntensity[cell],"decor",GameUtil.GetDecorAtCell(cell),"radiation_rads_per_cycle",radiation?(object)Grid.Radiation[cell]:null);
@@ -200,7 +197,7 @@ namespace BenchRun {
             var parts=go.GetComponent<Deconstructable>();
             var pe=go.GetComponent<PrimaryElement>();
             row["materials"]=parts && parts.constructionElements!=null && parts.constructionElements.Length>0?parts.constructionElements.Select(Called).ToArray():
-                pe?new[]{Clean(pe.Element.name)}:null;
+                pe?new[]{MapReader.Label(pe.Element.name)}:null;
             Try("health",()=>{
                 var hp=go.GetComponent<BuildingHP>();
                 if(!hp)return;
@@ -284,7 +281,7 @@ namespace BenchRun {
             if(!flow.HasConduit(cell))return;
             var c=flow.GetContents(cell);
             if(c.mass<=0)return;
-            var row=new Row("building_id",id,"type",Clean(ElementLoader.FindElementByHash(c.element).name),"kg",c.mass,"temperature_c",Celsius(c.temperature));
+            var row=new Row("building_id",id,"type",MapReader.Label(ElementLoader.FindElementByHash(c.element).name),"kg",c.mass,"temperature_c",Celsius(c.temperature));
             Germs(row,c.diseaseIdx,c.diseaseCount);
             Put("contents",row);
         }
@@ -478,7 +475,7 @@ namespace BenchRun {
             if(heat)Condition(id,"temperature",heat.IsNormal,Celsius(heat.InternalTemperature),Celsius(heat.TemperatureWarningLow),Celsius(heat.TemperatureWarningHigh),"\u00B0C",null);
             if(air && air.pressure_sensitive)Condition(id,"pressure",air.ExternalPressureState==PressureVulnerable.PressureState.Normal,air.GetExternalPressure(),air.pressureWarning_Low,Limit(air.pressureWarning_High),"kg",null);
             if(air && air.safe_atmospheres!=null && air.safe_atmospheres.Count>0)
-                Condition(id,"atmosphere",air.testAreaElementSafe,air.currentAtmoElement==null?null:Clean(air.currentAtmoElement.name),null,null,null,air.safe_atmospheres.Select(e=>Clean(e.name)).OrderBy(n=>n,StringComparer.Ordinal).ToArray());
+                Condition(id,"atmosphere",air.testAreaElementSafe,air.currentAtmoElement==null?null:MapReader.Label(air.currentAtmoElement.name),null,null,null,air.safe_atmospheres.Select(e=>MapReader.Label(e.name)).OrderBy(n=>n,StringComparer.Ordinal).ToArray());
             if(light)Condition(id,"light",light.ShouldIlluminationUICheckboxBeChecked(),Grid.LightIntensity[Grid.PosToCell(go)],null,null,"lux",Lines(light.GetIlluminationUILabel()));
             float use=1;
             var scale=Db.Get().PlantAttributes.FertilizerUsageMod.Lookup(go);
@@ -611,6 +608,11 @@ namespace BenchRun {
             }
             return fetch.smi.deliveries.Where(d=>d.destination).Select(d=>d.destination.gameObject).FirstOrDefault();
         }
+        // Behind "Injuries" in the panel, such as None, Minor, Moderate or Severe. The game's own words for these states are other ones.
+        static string Injuries(Health health){
+            StringEntry text;
+            return Strings.TryGet("STRINGS.MISC.STATUSITEMS.HEALTHSTATUS."+health.State.ToString().ToUpperInvariant()+".NAME",out text)?Clean(text.String):null;
+        }
         void Person(Found f){
             var go=f.Go;
             string id=Id(f);
@@ -625,7 +627,7 @@ namespace BenchRun {
                 var warm=amounts.Temperature.Lookup(go);
                 var state=go.GetComponent<Health>();
                 if(health!=null){row["health"]=StatusReader.Whole(health.value);row["max_health"]=StatusReader.Whole(health.GetMax());}
-                if(state)row["health_state"]=state.State.ToString().ToLowerInvariant();
+                if(state)row["health_state"]=Injuries(state);
                 if(kcal!=null){row["calories_kcal"]=kcal.value/1000;row["max_calories_kcal"]=kcal.GetMax()/1000;}
                 row["stress_pct"]=Share(amounts.Stress.Lookup(go));row["breath_pct"]=Share(amounts.Breath.Lookup(go));
                 row["bladder_pct"]=Share(amounts.Bladder.Lookup(go));row["stamina_pct"]=Share(amounts.Stamina.Lookup(go));

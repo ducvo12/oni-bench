@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
@@ -142,10 +143,16 @@ namespace BenchRun {
                 if(ids.TryGetValue(text,out key))found=Choices.FirstOrDefault(o=>o.Key==key);
                 if(found==null && t.Type==JTokenType.String)found=Choices.FirstOrDefault(o=>o.Key==null && String.Equals(o.Name,text.Trim(),StringComparison.OrdinalIgnoreCase));
             }
+            if(found==null && t.Type==JTokenType.String){               // spaces make no difference either, as long as it is still one of them
+                string word=Joined((string)t);
+                var fits=Choices.Where(o=>o.Key==null && Joined(o.Name)==word).ToList();
+                if(fits.Count==1)found=fits[0];
+            }
             if(found==null)throw Wrong(Fixed?"Not one of the choices.":"Not among the options that are available now. get_configure lists them with include_options.").With("value",Short(t));
             if(found.Blocked)throw new Refusal("setting_unavailable",Name,"This option cannot be chosen now.").With("value",found.Told);
             return found;
         }
+        static string Joined(string s){return Regex.Replace(s??"",@"\s","").ToUpperInvariant();}
         static string Short(JToken t){string s=t.ToString(Formatting.None);return s.Length>80?s.Substring(0,80):s;}
 
         // A value of Parse as it is written in an answer.
@@ -182,8 +189,7 @@ namespace BenchRun {
         static string TypeOf(GameObject go){
             var b=go.GetComponent<Building>();
             if(b && b.Def!=null)return MapReader.TypeName(b.Def);
-            var shown=go.GetComponent<KSelectable>();
-            return shown?MapReader.Clean(shown.GetName()):go.GetComponent<KPrefabID>().PrefabID().Name;
+            return MapReader.Called(go);
         }
 
         object Discover(string key,bool all){

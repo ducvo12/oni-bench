@@ -19,14 +19,14 @@ DESCRIPTION = '\n\n'.join([
     '`world` is a viewable world, or the one that get_map shows if you omit it. A building is ordered as a whole if any revealed tile of it is inside.',
     '`filters` are the layers of the game\'s deconstruction tool. A building counts if it is in one of them. Without `filters` all buildings count:\n'
     '- `buildings`: everything that has no layer of its own below, with tiles, ladders, doors, furniture, machines and transit tubes. Tiles have no filter of their own.\n'
-    '- `power_wires`: wires and wire bridges. The bridges of heavi-watt wire are in `buildings`.\n'
+    '- `power_wires`: wires and wire bridges. The bridges of Heavi-Watt Wire are in `buildings`.\n'
     '- `liquid_pipes` and `gas_pipes`: pipes and their bridges.\n'
     '- `conveyors`: conveyor rails and their bridges.\n'
     '- `automation`: automation wires, ribbons, their bridges and logic gates. Sensors and switches are in `buildings`.\n'
     '- `background`: drywall, tempshift plates and other buildings behind the rest.\n'
     'A few buildings that stand on something else, such as an oil well, are in none of these. Choose them by ID or without `filters`.',
     '**IDs:** `ids` are IDs of finished buildings, also of single wires and pipes, from get_map, find, inspect_cell or inspect_id, in any viewable worlds, for example {"ids":[42,57,83],"priority":7}. The ID of an order is no building ID. Do not add `x`, `y`, `w`, `h`, `world` or `filters`.',
-    '`priority` is that of the new orders, 1–9 or "!" for the yellow alert. The default is 5. The game has one priority for a building, so its other errands get it too.',
+    '`priority` is that of the new orders, 5 if you omit it. A building that is marked for deconstruction already keeps the priority it has. The game has one priority for a building, so its other errands get it too.',
     'The answer has numbers of buildings:\n'
     '- `marked`: got a deconstruction order now.\n'
     '- `already_marked`: had one. It stays as it is, with its priority.\n'
@@ -42,7 +42,7 @@ TOOL = dict(name='deconstruct', description=DESCRIPTION, inputSchema=dict(type='
     world=dict(type='integer', minimum=1, description='The ID of a viewable world, from get_status. Omit it for the world that get_map shows.'),
     filters=some(dict(type='string', enum=FILTERS), 'Only buildings in one of these layers.'),
     ids=some(dict(type='integer'), 'IDs of finished buildings, instead of a rectangle.'),
-    priority=dict(enum=[*range(1, 10), '!'], description='1–9, or "!" for the yellow alert. Default 5.'))))
+    priority=dict(dig.PRIORITY, description=dig.PRIORITY['description'] + ' Here that is each building that gets an order now. One that is marked already keeps its priority.'))))
 
 
 def settle(given):

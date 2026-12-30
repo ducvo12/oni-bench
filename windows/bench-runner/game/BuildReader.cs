@@ -38,9 +38,9 @@ namespace BenchRun {
             foreach(var need in all.SelectMany(e=>e.Def.CraftRecipe.Ingredients)){
                 if(materials.ContainsKey(need.tag.Name))continue;
                 var choices=Choices(need.tag);
-                materials.Add(need.tag.Name,new{name=String.Join(" or ",MaterialSelectionPanel.GetSplitMaterialCategoryTags(need.tag).Select(t=>Clean(t.ProperName())).ToArray()),
-                    unit=Unit(need.tag),choices=choices.Select(t=>new object[]{Clean(t.ProperName()),Held(world,t),Unit(t)})});
-                if(depth>1)foreach(var tag in choices)if(!known.ContainsKey(Clean(tag.ProperName())))known.Add(Clean(tag.ProperName()),Material(tag));
+                materials.Add(need.tag.Name,new{name=String.Join(" or ",MaterialSelectionPanel.GetSplitMaterialCategoryTags(need.tag).Select(t=>MapReader.Called(t)).ToArray()),
+                    unit=Unit(need.tag),choices=choices.Select(t=>new object[]{MapReader.Called(t),Held(world,t),Unit(t)})});
+                if(depth>1)foreach(var tag in choices)if(!known.ContainsKey(MapReader.Called(tag)))known.Add(MapReader.Called(tag),Material(tag));
             }
             return JsonConvert.SerializeObject(new{buildings=all.Select(Details),materials,known=depth>1?known:null});
         }
@@ -128,7 +128,7 @@ namespace BenchRun {
             bool warm=def.ExhaustKilowattsWhenActive>0 || def.SelfHeatKilowattsWhenActive>0;
             var limit=Part<Overheatable>(def);var pretty=Part<DecorProvider>(def);
             bool decor=pretty!=null && pretty.baseDecor!=0;
-            return new{category=entry.Category,type=MapReader.TypeName(def),group=entry.Group,name=Clean(def.Name),description=Clean(def.Effect),flavor=Clean(def.Desc),
+            return new{category=entry.Category,type=MapReader.TypeName(def),group=entry.Group,name=MapReader.TypeName(def),description=Clean(def.Effect),flavor=Clean(def.Desc),
                 w=cells.Max(c=>c.x)-left+1,h=cells.Max(c=>c.y)-bottom+1,orientations=Ways(def),placement=Rules(def).Select(Clean),
                 uses=watts>0?(object)watts:null,makes=def.GeneratorWattageRating>0 && Part<Battery>(def)==null?(object)def.GeneratorWattageRating:null,
                 heat=warm?(object)heat:null,overheat=limit!=null && limit.baseOverheatTemp!=0?(object)Math.Round(limit.baseOverheatTemp-273.15,4):null,

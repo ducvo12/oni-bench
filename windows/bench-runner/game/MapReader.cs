@@ -104,12 +104,19 @@ namespace BenchRun {
                     if(categories[i].Split(' ').Any(t=>state==t || e.materialCategory==new Tag(t) || e.HasTag(new Tag(t))))
                         filters.Add(i);
                 }
-                elements.Add(id,new{name=Clean(e.name),state,filters});
+                elements.Add(id,new{name=Label(e.name),state,filters});
             }
             return id;
         }
         internal static string Key(GameObject go){return Identity.Of(go);}            // the same for every tool. It becomes a short ID on the agent side
         internal static string Clean(string s){return Regex.Replace(s??"","<[^>]*>","").Trim();}
+        // What the player reads, for every name in an answer. The game's own name for something never stands in for one that it does not show.
+        internal static string Label(string shown){string name=Clean(shown);return name==""?"unnamed":name;}
+        internal static string Called(Tag t){return Label(t.ProperName());}
+        internal static string Called(GameObject go){
+            var shown=go.GetComponent<KSelectable>();
+            return Label(shown?shown.GetName():null);
+        }
         internal static string Air(Element e,int cell){
             if(!e.IsGas || e.IsVacuum)return ".";
             Color color;LocString label;
@@ -125,7 +132,7 @@ namespace BenchRun {
             var d=db[index];
             string symbol=d==db.FoodGerms?"F":d==db.SlimeGerms?"S":d==db.ZombieSpores?"Z":
                 d==db.PollenGerms?"P":d==db.RadiationPoisoning?"R":"X";
-            return new{symbol,name=Clean(d.Name),count};
+            return new{symbol,name=Label(d.Name),count};
         }
         readonly Dictionary<int,int> visible=new Dictionary<int,int>();
         readonly List<object> objects=new List<object>();
@@ -219,12 +226,9 @@ namespace BenchRun {
             if(def.IsFoundation && (plan==null || plan=="Base" || plan=="Utilities"))return "T";
             if(id.StartsWith("Storage") || id.EndsWith("Reservoir"))return "S";
             if(plan=="HVAC" && id.StartsWith("Gas"))return "V";
-            return plan==null?"Z":"BOPFKKWHREENUCJXZ"[Array.IndexOf(names,plan)].ToString();
+            return plan==null?"Z":"BOPFKKWHREENUCJXY"[Array.IndexOf(names,plan)].ToString();
         }
-        internal static string TypeName(BuildingDef def){                // "Insulated Tile" becomes InsulatedTile
-            string name=Regex.Replace(Clean(def.Name),@"\s","");
-            return name==""?def.PrefabID:name;
-        }
+        internal static string TypeName(BuildingDef def){return Label(def.Name);}
         static string Net(BuildingDef def){
             switch(def.ObjectLayer){
                 case ObjectLayer.Wire:return "power";
@@ -334,7 +338,7 @@ namespace BenchRun {
                 if(!item)return null;
                 var k=item.GetComponent<KPrefabID>();
                 var pe=item.GetComponent<PrimaryElement>();
-                return new{symbol=Cargo(k,pe),type=Clean(item.GetComponent<KSelectable>().GetName())};       // InspectReader.cs reads the item itself
+                return new{symbol=Cargo(k,pe),type=Called(item.gameObject)};       // InspectReader.cs reads the item itself
             }
             var flow=net=="gas"?Game.Instance.gasConduitFlow:Game.Instance.liquidConduitFlow;
             if(!flow.HasConduit(cell))return null;
@@ -387,10 +391,9 @@ namespace BenchRun {
         internal static string Goods(GameObject go,out string symbol,out bool units){
             var k=go.GetComponent<KPrefabID>();
             var pe=go.GetComponent<PrimaryElement>();
-            var shown=go.GetComponent<KSelectable>();
             symbol=Debris(k,pe,go.GetComponent<Edible>());
             units=symbol=="S" || symbol=="E" || GameTags.DisplayAsUnits.Any(t=>k.HasTag(t));
-            return symbol=="B"?Clean(pe.Element.name):shown?Clean(shown.GetName()):k.PrefabID().Name;
+            return symbol=="B"?Label(pe.Element.name):Called(go);
         }
         // The key of an order that is one errand of the game. The game never uses the number of an errand twice, so a reissued order has another key. Null
         // without an errand: then nothing is ordered.
@@ -457,12 +460,10 @@ namespace BenchRun {
             if(!See(cell,out i) || near!=null && !near(new[]{cell}))return;
             var k=go.GetComponent<KPrefabID>();
             if(!k || k.HasTag(GameTags.Dead) || k.HasTag(GameTags.Stored) || k.HasTag(GameTags.StoredPrivate) || Hidden(go))return;
-            var s=go.GetComponent<KSelectable>();
-            string name=s?Clean(s.GetName()):k.PrefabID().Name,type="Duplicant",initial="D";
+            string name=Called(go),type="Duplicant",initial="D";
             if(!go.GetComponent<MinionIdentity>()){
                 var kind=Assets.GetPrefab(k.PrefabID());
-                var shown=kind?kind.GetComponent<KSelectable>():null;
-                type=shown?Clean(shown.GetName()):name;
+                type=kind && kind.GetComponent<KSelectable>()?Called(kind):name;
                 StringEntry family;                                 // Every morph and baby shares its family's letter.
                 string full=Strings.TryGet("STRINGS.CREATURES.FAMILY_PLURAL."+go.GetComponent<CreatureBrain>().species.Name.ToUpperInvariant(),out family)?Clean(family.String):type;
                 initial=full.Where(Char.IsLetter).Select(c=>Char.ToUpperInvariant(c).ToString()).FirstOrDefault()??"X";
@@ -526,9 +527,7 @@ namespace BenchRun {
             };
             var rect=box(occupied);
             bool utility=false;
-            string type=k?k.PrefabID().Name:"",symbol=null;
-            var shown=go.GetComponent<KSelectable>();
-            if(shown)type=Clean(shown.GetName());
+            string type=Called(go),symbol=null;
             Func<string,string,Found> order=(action,token)=>{
                 if(token==null)return null;
                 objects.Add(new{kind="order",key=token,action,type,rect,at,priority,utility,net,symbol});
@@ -575,7 +574,7 @@ namespace BenchRun {
                 var harvest=h && h.HasChore()?order("harvest",Chosen(key+":h:",harvestChore,h)):null;
                 if(harvest!=null)harvest.Automatic=Identity.Automatic(h);
             }else if(dig || mop){
-                type=Clean(Grid.Element[cell].name);
+                type=Label(Grid.Element[cell].name);
                 order(dig?"dig":"mop",key);
                 return;
             }else if(pickup){
@@ -594,7 +593,6 @@ namespace BenchRun {
                 // The ground covers its buried part, so only open cells show it.
                 at=occupied.Where(c=>Seen(c) && !Grid.Solid[c]).Select(Index).Distinct().OrderBy(i=>i).ToArray();
                 if(at.Length==0 || near!=null && !near(at))return;
-                type=Regex.Replace(type,@"\s","");
                 Note(go,"building",key,type,rect,at,priority);
                 objects.Add(new{kind="building",key,type,symbol="Z",rect,at,priority,utility,net,germ,element=(string)null,
                     backwall=false,layer=(int)ObjectLayer.Building,solid=false,battery=(object)null});

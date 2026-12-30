@@ -1,7 +1,7 @@
 // Stand-ins for test_build.py: the construction menu with its material lists and priority, and its tool, as traced in the installed game (game/contract.ps1). Like there,
-// the menu only knows the world that the game shows, looks at ten buildings per frame, remembers each choice of a material, ignores one that is short, and hands
-// the tool over anew after each choice. The tool only asks whether the tile at the mouse is revealed. An order starts one frame later and then reserves its materials.
-// Only then a building that can be turned stands on its tiles. A line is drawn while the button is down, and placed and connected when it is released.
+// the menu only knows the world that the game shows and closes when that changes, looks at ten buildings per frame, remembers each choice of a material, ignores one that is short, and hands
+// the tool over anew after each choice. The tool only asks whether the tile at the mouse is revealed, and looks at all others too. An order starts one frame later and then reserves its materials.
+// It also orders the digs and uproots that it needs, and the digs that were there get its priority. Only then a building that can be turned stands on its tiles. A line is drawn while the button is down, and placed and connected when it is released.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -17,6 +17,11 @@ public sealed partial class ClusterManager {
     public static bool Asked;                                           // only build may ask what the game shows
     public WorldContainer activeWorld{get{if(!Asked)throw new InvalidOperationException("a reader asked for the world on the screen");return WorldContainers.First(w=>w.id==Shown);}}
     public int activeWorldId{get{return activeWorld.id;}}
+    public static readonly List<int> Visits=new List<int>();
+    public void SetActiveWorld(int id){
+        if(!Asked || WorldContainers.All(w=>w.id!=id))throw new InvalidOperationException("no such world to show");
+        Shown=id;Visits.Add(id);PlanScreen.Instance.Close();
+    }
 }
 public static partial class Grid {
     public enum SceneLayer {Building=19}
@@ -30,13 +35,13 @@ public sealed partial class BuildingDef {
     int[] At(int cell,Orientation turn,IEnumerable<CellOffset> which){return which.Select(o=>Grid.OffsetCell(cell,Rotatable.GetRotatedCellOffset(o,turn))).ToArray();}
     public int[] Area(int cell,Orientation turn){return At(cell,turn,PlacementOffsets);}
     public static T Native<T>(Func<T> look){bool on=Watch.On;Watch.On=false;try{return look();}finally{Watch.On=on;}}      // the game itself may look at everything
-    // The game looks at hidden tiles too, so whoever asks it has to look at the fog before
+    // The game looks at hidden tiles too, but only answers a click on one that is revealed
     public bool IsValidPlaceLocation(GameObject preview,Vector3 at,Orientation turn,out string why){
         if(preview==null || !preview.activeSelf)throw new InvalidOperationException("no preview");
         int cell=Grid.PosToCell(at);
         why=Native(()=>{
             var wall=BuildLocationRule==BuildLocationRule.OnWall?Enumerable.Range(0,HeightInCells).Select(y=>Grid.OffsetCell(cell,new CellOffset(turn==Orientation.FlipH?WidthInCells/2+1:-(WidthInCells-1)/2-1,y))).ToArray():new int[0];
-            if(Area(cell,turn).Concat(wall).Any(c=>Grid.Visible[c]==0))throw new InvalidOperationException("the caller did not look");
+            if(Grid.Visible[cell]==0)throw new InvalidOperationException("the caller did not look");
             if(BuildLocationRule==BuildLocationRule.NotInTiles && Grid.Foundation[cell])return "Cannot be built in tiles";
             if(Area(cell,turn).Any(c=>Grid.Foundation[c] && !isUtility || Grid.Element[c].hardness==255 || new[]{ObjectLayer,TileLayer}.Any(l=>l!=ObjectLayer.NumLayers && Grid.Objects[c,(int)l]!=null)))return "Must be built in <b>unoccupied</b> space";
             return wall.Any(c=>!Grid.Solid[c])?"Must be built against a wall":null;
@@ -199,6 +204,7 @@ public abstract class DragTool:InterfaceTool {
         if(Never)return g;
         Frames.In(0,order,()=>{
             order.isSpawned=true;
+            Program.Clear(g);
             var kept=ClusterManager.Instance.activeWorld.reserved;
             foreach(var n in order.Recipe.all){float v;kept.TryGetValue(n.tag.Name,out v);kept[n.tag.Name]=v+n.amount;}
             var group=g.GetComponent<KSelectable>().group=new StatusItemGroup();var b=Db.Get().BuildingStatusItems;
@@ -292,16 +298,33 @@ public sealed class UtilityBuildTool:BaseUtilityBuildTool {public static readonl
 //   late=on                                the game needs a frame for each tile of a drag
 //   made=<name>,<material>                 what something that stands there is made of
 //   joints=<x>,<y>                         what the line there, and one that is to replace it, are connected to: left 1, right 2, up 4, down 8
-//   desk                                   what the menu is left with after the last call
+//   recount=<n>                            the game has only counted what is in other worlds after so many frames
+//   erected=<x>,<y>                        the blueprint there is done
+//   desk                                   what the menu is left with after the last call, which world the game shows, and those that it showed on the way
 public static partial class Program {
     static bool ticks,late;
-    static int waited;
+    static int waited,recount;
     static double tock;
-    static bool Placing(BenchRun.Worlds worlds,string q){
+    // As Constructable.PlaceDiggables
+    public static void Clear(GameObject g){
+        var plan=g.GetComponent<Constructable>();
+        BuildingDef.Native(()=>{
+            foreach(int c in g.Cells()){
+                if(plan.Digs(c)){
+                    var dig=Grid.Objects[c,(int)ObjectLayer.DigPlacer];var at=Grid.CellToXY(c);
+                    if(dig==null)(dig=Thing("Digging","",at.x,at.y,Box(1,1))).Add(new Diggable());
+                    (dig.GetComponent<Prioritizable>()??dig.Add(new Prioritizable())).SetMasterPriority(g.GetComponent<Prioritizable>().GetMasterPriority());
+                }else if(g.GetComponent<Building>().Def.ObjectLayer==ObjectLayer.Building)
+                    foreach(var u in UnityEngine.Object.World.Where(o=>o.Cells().Contains(c)).SelectMany(o=>o.parts.OfType<Uprootable>()).Where(u=>u.canBeUprooted)){if(!u.IsMarkedForUproot)u.Mark(new Chore().id);plan.Uproots.Add(u);}
+            }
+            return 0;
+        });
+    }
+    static bool Placing(BenchRun.Worlds worlds,BenchRun.MapReader reader,string q){
         if(q=="desk"){
             var panel=PlanScreen.Instance.ProductInfoScreen.materialSelectionPanel;var p=panel==null?new PrioritySetting(PriorityScreen.PriorityClass.basic,5):panel.PriorityScreen.GetLastSelectedPriority();
             Console.WriteLine(Newtonsoft.Json.JsonConvert.SerializeObject(new{frames=waited,clicks=DragTool.Clicks,priority=p.priority_class==PriorityScreen.PriorityClass.topPriority?"!":p.priority_value.ToString(),
-                select=PlayerController.Instance.ActiveTool==SelectTool.Instance,building=PlanScreen.Instance.ProductInfoScreen.currentDef!=null,dragging=BuildTool.Instance.Dragging || WireBuildTool.Instance.Dragging || UtilityBuildTool.Instance.Dragging}));
+                select=PlayerController.Instance.ActiveTool==SelectTool.Instance,building=PlanScreen.Instance.ProductInfoScreen.currentDef!=null,shows=ClusterManager.Shown,visits=ClusterManager.Visits,dragging=BuildTool.Instance.Dragging || WireBuildTool.Instance.Dragging || UtilityBuildTool.Instance.Dragging}));
             return true;
         }
         if(q.StartsWith("joints=")){
@@ -318,10 +341,10 @@ public static partial class Program {
                 if(def.isUtility)g.Add(new KAnimGraphTileVisualizer());
                 return g;
             };
-            var order=new BenchRun.BlueprintOrder(worlds,()=>late?tock++:0,()=>blocked);
+            var order=new BenchRun.BlueprintOrder(worlds,reader,()=>late?tock++:0,()=>blocked,w=>w.HasValidCount && waited>=recount);
             string text=null;
             waited=0;
-            Watch.On=true;ClusterManager.Asked=true;
+            Watch.On=true;ClusterManager.Asked=true;ClusterManager.Visits.Clear();
             PlanScreen.Instance.Update();
             try{
                 var steps=order.Start(("s|"+q).Split('|'));
@@ -351,6 +374,8 @@ public static partial class Program {
             case "discard":Destroy(UnityEngine.Object.World.First(g=>g.cell==Grid.XYToCell(Int32.Parse(s[1].Split(',')[0]),Int32.Parse(s[1].Split(',')[1])) && g.parts.OfType<Constructable>().Any()));return true;
             case "lacks":Assets.Defs[s[1]].perk=true;return true;
             case "unique":Assets.Defs[s[1]].BuildingComplete.GetComponent<KPrefabID>().tags.Add("UniquePerWorld");return true;
+            case "recount":recount=Int32.Parse(s[1]);return true;
+            case "erected":var done=UnityEngine.Object.World.First(g=>g.cell==Grid.XYToCell(Int32.Parse(s[1].Split(',')[0]),Int32.Parse(s[1].Split(',')[1])) && g.parts.OfType<Constructable>().Any());Clean(done);Destroy(done);return true;
             case "last":MaterialSelector.Last.Add(s[1]);return true;
             case "alone":Assets.Defs[s[1]].OnePerWorld=true;return true;
             case "late":late=true;return true;

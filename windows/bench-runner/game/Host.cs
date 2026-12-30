@@ -34,7 +34,7 @@ using UnityEngine;
 //                  or <session>|cancel_area|<world>|<left>|<bottom>|<right>|<top>|<actions> or <session>|cancel_ids|<orders>, which write cancel.<n>. See CancelOrders.cs,
 //                  or <session>|deconstruct_area|<world>|<left>|<bottom>|<right>|<top>|<filters>|<priority> or <session>|deconstruct_ids|<buildings>|<priority>, which write deconstruct.<n>. See DeconstructOrder.cs,
 //                  or <session>|prioritize_area|<world>|<left>|<bottom>|<right>|<top>|<filters>|<priority> or <session>|prioritize_ids|<objects and orders>|<priority>, which write priority.<n>. See PriorityOrder.cs,
-//                  or <session>|harvest_area|<world>|<left>|<bottom>|<right>|<top>|<1 or 0>|<priority or -> or <session>|harvest_ids|<plants>|<1 or 0>|<priority or ->, which write harvest.<n>. See HarvestOrder.cs,
+//                  or <session>|harvest_area|<world>|<left>|<bottom>|<right>|<top>|<1 or 0>|<priority> or <session>|harvest_ids|<plants>|<1 or 0>|<priority>, which write harvest.<n>. See HarvestOrder.cs,
 //                  or <session>|get_printables|all or <session>|choose_printable|<offer>|<card or reject>|<world or 0>, which write printables.<n>. See PrintableReader.cs.
 //                  All only after map with x=1, which writes map.start. dig_area, place, drag, cancel_area, cancel_ids, deconstruct_area, deconstruct_ids, prioritize_area, prioritize_ids, harvest_area, harvest_ids, configure, set_research, learn_skill and choose_printable are the only ones of them
 //                  that change something. The first get_printables of an offer makes the game roll its cards
@@ -129,7 +129,7 @@ namespace BenchRun {
             Done(fault==null,fault??"written",detail,fault!=null && area.Began);
         }
 
-        // One step of place or drag. Whatever happens, the construction menu is put away afterwards. A failure after the click ends the run, as for any other order.
+        // One step of place or drag. Whatever happens, the construction menu is put away afterwards, and the game shows the same world as before. A failure after the click ends the run, as for any other order.
         void Place(){
             string fault=null,detail=null;
             try{
@@ -160,9 +160,12 @@ namespace BenchRun {
             if(no!=null)return no;
             string gone=String.Join(", ",Missing().ToArray());
             if(gone!="")return "missing: "+gone;
-            var stock=World.worldInventory;
+            return Recount(World);
+        }
+        string Recount(WorldContainer world){
+            var stock=world.worldInventory;
             if(!stock.HasValidCount)return "stock not counted yet";
-            // ONI recounts one material per frame, also while paused. Wait for one full pass at this clock.
+            // ONI recounts one material per frame, also while paused and in every world. Wait for one full pass at this clock.
             return frame<pausedFrame+((IDictionary)piles.GetValue(stock)).Count+5?"recounting stock":null;
         }
         static IEnumerable<string> Missing(){
@@ -265,7 +268,7 @@ namespace BenchRun {
             else if(m.Groups[2].Value=="build")build=new NativeBuild(new[]{new Order(Survey.Cot,x,y,Survey.Material)});
             else{
                 Map();
-                if(x==1){var worlds=new Worlds();maps=new MapReader(worlds);colony=new StatusReader(worlds);resources=new ResourceReader(worlds);buildable=new BuildReader(worlds);settings=new Configurator(worlds,maps);inspector=new InspectReader(worlds,maps);orders=new OrderReader(worlds,maps);finder=new FindReader(worlds,maps);skills=new SkillReader(worlds,maps);printables=new PrintableReader(worlds,()=>Session.Now,Guid.NewGuid().ToString("N").Substring(0,8));area=new DigArea(worlds,()=>Session.Now,NativeDig.Blocked);blueprint=new BlueprintOrder(worlds,()=>Session.Now,NativeDig.Blocked);canceller=new CancelOrders(worlds,maps,()=>Session.Now,NativeDig.Blocked);remover=new DeconstructOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked);ranker=new PriorityOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked);reaper=new HarvestOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked);notifiers=new NotifierWatch(worlds,()=>Clock);watch(notifiers);s.Publish("map.start",maps.Start());}
+                if(x==1){var worlds=new Worlds();maps=new MapReader(worlds);colony=new StatusReader(worlds);resources=new ResourceReader(worlds);buildable=new BuildReader(worlds);settings=new Configurator(worlds,maps);inspector=new InspectReader(worlds,maps);orders=new OrderReader(worlds,maps);finder=new FindReader(worlds,maps);skills=new SkillReader(worlds,maps);printables=new PrintableReader(worlds,()=>Session.Now,Guid.NewGuid().ToString("N").Substring(0,8));area=new DigArea(worlds,()=>Session.Now,NativeDig.Blocked);blueprint=new BlueprintOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked,w=>Recount(w)==null);canceller=new CancelOrders(worlds,maps,()=>Session.Now,NativeDig.Blocked);remover=new DeconstructOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked);ranker=new PriorityOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked);reaper=new HarvestOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked);notifiers=new NotifierWatch(worlds,()=>Clock);watch(notifiers);s.Publish("map.start",maps.Start());}
                 Done(true,"written",null,false);
             }
         }
