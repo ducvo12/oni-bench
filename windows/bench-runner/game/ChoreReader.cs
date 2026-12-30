@@ -13,7 +13,7 @@ using UnityEngine;
 // not one of a duplicant, so it is left out, and so is the setting for proximity.
 namespace BenchRun {
     internal sealed class ChoreReader {
-        internal sealed class Row {public string Key,Name;public IPersonalPriorityManager Levels;public bool Stored;}
+        internal sealed class Row {public GameObject Go;public string Key,Name;public IPersonalPriorityManager Levels;public bool Stored;}
         readonly SkillReader people;
         public ChoreReader(SkillReader finder){people=finder;}
 
@@ -23,10 +23,10 @@ namespace BenchRun {
         internal static List<Row> Rows(){
             var rows=new List<Row>();
             foreach(MinionIdentity who in Components.LiveMinionIdentities.Items)
-                if(who)rows.Add(new Row{Key=MapReader.Key(who.gameObject),Name=MapReader.Label(who.GetProperName()),Levels=who.GetComponent<ChoreConsumer>()});
+                if(who)rows.Add(new Row{Go=who.gameObject,Key=MapReader.Key(who.gameObject),Name=MapReader.Label(who.GetProperName()),Levels=who.GetComponent<ChoreConsumer>()});
             foreach(MinionStorage store in Components.MinionStorages.Items)foreach(var info in store.GetStoredMinionInfo()){
                 var who=info.serializedMinion==null?null:info.serializedMinion.Get<StoredMinionIdentity>();
-                if(who)rows.Add(new Row{Key=MapReader.Key(who.gameObject),Name=MapReader.Label(who.GetProperName()),Levels=who,Stored=true});
+                if(who)rows.Add(new Row{Go=who.gameObject,Key=MapReader.Key(who.gameObject),Name=MapReader.Label(who.GetProperName()),Levels=who,Stored=true});
             }
             return rows;
         }

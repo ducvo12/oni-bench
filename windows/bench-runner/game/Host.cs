@@ -30,6 +30,7 @@ using UnityEngine;
 //                  or <session>|get_research|all or <session>|set_research|<name>, which write research.<n>. See ResearchReader.cs,
 //                  or <session>|get_skills|<objects> or <session>|learn_skill|<object>|<name>, which write skills.<n>. See SkillReader.cs,
 //                  or <session>|get_chore_priorities|<all, none or objects> or <session>|set_chore_priority|<none or objects>|<name>=<level>,..., which write chores.<n>. See ChoreReader.cs,
+//                  or <session>|get_schedules|all or <session>|set_schedule|<create, edit, assign or delete>|..., which write schedules.<n>. See ScheduleReader.cs,
 //                  or <session>|dig_area|<world>|<left>|<bottom>|<right>|<top>|<priority>, which writes dig.<n>. See DigArea.cs,
 //                  or <session>|place|<world>|<type>|<orientation>|<priority>|<materials>|<x>,<y>, or drag with several points, which write place.<n>. See BlueprintOrder.cs,
 //                  or <session>|cancel_area|<world>|<left>|<bottom>|<right>|<top>|<actions> or <session>|cancel_ids|<orders>, which write cancel.<n>. See CancelOrders.cs,
@@ -39,7 +40,7 @@ using UnityEngine;
 //                  or <session>|sweep_area|<world>|<left>|<bottom>|<right>|<top>|<priority> or <session>|sweep_ids|<items>|<priority>, which write sweep.<n>. See SweepOrder.cs,
 //                  or <session>|mop_area|<world>|<left>|<bottom>|<right>|<top>|<priority>, which writes mop.<n>. See MopArea.cs,
 //                  or <session>|get_printables|all or <session>|choose_printable|<offer>|<card or reject>|<world or 0>, which write printables.<n>. See PrintableReader.cs.
-//                  All only after map with x=1, which writes map.start. dig_area, place, drag, cancel_area, cancel_ids, deconstruct_area, deconstruct_ids, prioritize_area, prioritize_ids, harvest_area, harvest_ids, sweep_area, sweep_ids, mop_area, configure, set_research, learn_skill, set_chore_priority and choose_printable are the only ones of them
+//                  All only after map with x=1, which writes map.start. dig_area, place, drag, cancel_area, cancel_ids, deconstruct_area, deconstruct_ids, prioritize_area, prioritize_ids, harvest_area, harvest_ids, sweep_area, sweep_ids, mop_area, configure, set_research, learn_skill, set_chore_priority, set_schedule and choose_printable are the only ones of them
 //                  that change something. The first get_printables of an offer makes the game roll its cards
 //   op.<n>.done    its outcome. After choose_printable also people=, how many duplicants live now
 //   alarms         the Automated Notifiers that have triggered. See NotifierWatch.cs. Also only after map with x=1
@@ -262,6 +263,7 @@ namespace BenchRun {
         SweepOrder sweeper;
         MopArea mopper;
         ChoreReader chores;
+        ScheduleReader schedules;
         NotifierWatch notifiers;
         void Take(){
             int n=done+1;
@@ -283,12 +285,12 @@ namespace BenchRun {
                 return;
             }
             string file=maps==null || q[0]!=s.Id || q.Length<3?null:q[1]=="get_map"?"map":q[1]=="get_status"?"colony":q[1]=="get_reports"?"reports":q[1]=="get_resources"?"resources":q[1]=="get_buildable"?"buildable":q[1]=="get_configure" || q[1]=="configure"?"configure":
-                q[1]=="get_orders"?"orders":q[1]=="find"?"find":q[1]=="get_research" || q[1]=="set_research"?"research":q[1]=="get_skills" || q[1]=="learn_skill"?"skills":q[1]=="get_chore_priorities" || q[1]=="set_chore_priority" && q.Length==4?"chores":q[1]=="inspect_cell" || q[1]=="inspect_id" || q[1]=="inspect_dupe"?"inspect":null;
+                q[1]=="get_orders"?"orders":q[1]=="find"?"find":q[1]=="get_research" || q[1]=="set_research"?"research":q[1]=="get_skills" || q[1]=="learn_skill"?"skills":q[1]=="get_chore_priorities" || q[1]=="set_chore_priority" && q.Length==4?"chores":q[1]=="get_schedules" || q[1]=="set_schedule"?"schedules":q[1]=="inspect_cell" || q[1]=="inspect_id" || q[1]=="inspect_dupe"?"inspect":null;
             if(file!=null){
                 if(!s.Fresh("heartbeat",5))throw new FormatException("No controller");
                 using(new FileStream(s.At("op."+n+".taken"),FileMode.CreateNew,FileAccess.Write,FileShare.None)){}
                 startFrame=frame;startClock=Clock;
-                try{s.Publish(file+"."+n,file=="map"?maps.Read(q):file=="colony"?colony.Read(q):file=="reports"?ReportReader.Read(q):file=="resources"?resources.Read(q):file=="buildable"?buildable.Read(q):file=="inspect"?inspector.Read(q):file=="orders"?orders.Read(q):file=="find"?finder.Read(q):file=="research"?q[1]=="set_research"?ResearchOrder.Give(q):new ResearchReader().Read():file=="skills"?q[1]=="learn_skill"?SkillOrder.Give(skills,q):skills.Read(q):file=="chores"?q[1]=="set_chore_priority"?ChoreOrder.Give(chores,q):chores.Read(q):settings.Read(q));}
+                try{s.Publish(file+"."+n,file=="map"?maps.Read(q):file=="colony"?colony.Read(q):file=="reports"?ReportReader.Read(q):file=="resources"?resources.Read(q):file=="buildable"?buildable.Read(q):file=="inspect"?inspector.Read(q):file=="orders"?orders.Read(q):file=="find"?finder.Read(q):file=="research"?q[1]=="set_research"?ResearchOrder.Give(q):new ResearchReader().Read():file=="skills"?q[1]=="learn_skill"?SkillOrder.Give(skills,q):skills.Read(q):file=="chores"?q[1]=="set_chore_priority"?ChoreOrder.Give(chores,q):chores.Read(q):file=="schedules"?q[1]=="set_schedule"?ScheduleOrder.Give(chores,q):schedules.Read():settings.Read(q));}
                 catch(Exception error){Done(false,file+" unavailable",error.GetType().Name,false);return;}
                 Done(true,"written",null,false);
                 return;
@@ -302,7 +304,7 @@ namespace BenchRun {
             else if(m.Groups[2].Value=="build")build=new NativeBuild(new[]{new Order(Survey.Cot,x,y,Survey.Material)});
             else{
                 Map();
-                if(x==1){var worlds=new Worlds();maps=new MapReader(worlds);colony=new StatusReader(worlds);resources=new ResourceReader(worlds);buildable=new BuildReader(worlds);settings=new Configurator(worlds,maps);inspector=new InspectReader(worlds,maps);orders=new OrderReader(worlds,maps);finder=new FindReader(worlds,maps);skills=new SkillReader(worlds,maps);chores=new ChoreReader(skills);printables=new PrintableReader(worlds,()=>Session.Now,Guid.NewGuid().ToString("N").Substring(0,8));area=new DigArea(worlds,()=>Session.Now,NativeDig.Blocked);blueprint=new BlueprintOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked,w=>Recount(w)==null);canceller=new CancelOrders(worlds,maps,()=>Session.Now,NativeDig.Blocked);remover=new DeconstructOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked);ranker=new PriorityOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked);reaper=new HarvestOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked);sweeper=new SweepOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked);mopper=new MopArea(worlds,()=>Session.Now,NativeDig.Blocked);notifiers=new NotifierWatch(worlds,()=>Clock);watch(notifiers);s.Publish("map.start",maps.Start());}
+                if(x==1){var worlds=new Worlds();maps=new MapReader(worlds);colony=new StatusReader(worlds);resources=new ResourceReader(worlds);buildable=new BuildReader(worlds);settings=new Configurator(worlds,maps);inspector=new InspectReader(worlds,maps);orders=new OrderReader(worlds,maps);finder=new FindReader(worlds,maps);skills=new SkillReader(worlds,maps);chores=new ChoreReader(skills);schedules=new ScheduleReader();printables=new PrintableReader(worlds,()=>Session.Now,Guid.NewGuid().ToString("N").Substring(0,8));area=new DigArea(worlds,()=>Session.Now,NativeDig.Blocked);blueprint=new BlueprintOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked,w=>Recount(w)==null);canceller=new CancelOrders(worlds,maps,()=>Session.Now,NativeDig.Blocked);remover=new DeconstructOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked);ranker=new PriorityOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked);reaper=new HarvestOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked);sweeper=new SweepOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked);mopper=new MopArea(worlds,()=>Session.Now,NativeDig.Blocked);notifiers=new NotifierWatch(worlds,()=>Clock);watch(notifiers);s.Publish("map.start",maps.Start());}
                 Done(true,"written",null,false);
             }
         }

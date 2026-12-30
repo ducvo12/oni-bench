@@ -202,7 +202,6 @@ public sealed class FetchAreaChore:Chore {
     public StatesInstance smi=new StatesInstance();public bool IsDelivering;public GameObject GetFetchTarget;
 }
 public sealed class ChoreDriver:KMonoBehaviour {public Chore now;public Chore GetCurrentChore(){return now;}}
-public sealed class Schedulable:KMonoBehaviour {public Schedule GetSchedule(){return ScheduleManager.Instance.all[0];}}
 public sealed class AssignableSlot {public string Name;public bool showInUI=true;}
 public class AssignableSlotInstance {public AssignableSlot slot;public Assignable assignable;public bool IsAssigned(){return assignable;}}
 public sealed class EquipmentSlotInstance:AssignableSlotInstance {}

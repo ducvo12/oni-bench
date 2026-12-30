@@ -199,13 +199,6 @@ public sealed class NotificationScreen {
     List<Notification> notifications=new List<Notification>();
     public List<Notification> Shown(){return notifications;}
 }
-public sealed class ScheduleBlock {public string name;}
-public sealed class Schedule {public string name,now;public ScheduleBlock GetCurrentScheduleBlock(){return new ScheduleBlock{name=now};}}
-public sealed class ScheduleManager {
-    public static readonly ScheduleManager Instance=new ScheduleManager();
-    public List<Schedule> all=new List<Schedule>{new Schedule{name="Default",now="Work"},new Schedule{name="Night Shift",now="Bedtime"}};
-    public List<Schedule> GetSchedules(){return all;}
-}
 public sealed partial class Immigration {public static readonly Immigration Instance=new Immigration();public bool ImmigrantsAvailable;public float left=1230;public float GetTimeRemaining(){return left;}}
 public sealed class GameFlowManager:UnityEngine.Object {public static readonly GameFlowManager Instance=new GameFlowManager();public bool over;public bool IsGameOver(){return over;}}
 public sealed class Operational:KMonoBehaviour {public bool IsOperational=true,IsActive;}
@@ -569,7 +562,7 @@ public static partial class Program {
         string start=reader.Start();
         Console.WriteLine(start);
         foreach(var q in a.Skip(1)){
-            if(Ordering(worlds,reader,q) || Inspected(worlds,reader,q) || Configured(worlds,reader,q) || Worked(worlds,q) || Stocked(worlds,q) || Listed(worlds,q) || Researched(q) || Learned(worlds,reader,q) || Choosing(worlds,reader,q) || Printed(worlds,q) || Dug(worlds,q) || Placing(worlds,reader,q) || Taking(worlds,reader,q) || Removing(worlds,reader,q) || Ranking(worlds,reader,q) || Reaping(worlds,reader,q) || Sweeping(worlds,reader,q) || Mopping(worlds,q) || Happens(q))continue;
+            if(Ordering(worlds,reader,q) || Inspected(worlds,reader,q) || Configured(worlds,reader,q) || Worked(worlds,q) || Stocked(worlds,q) || Listed(worlds,q) || Researched(q) || Learned(worlds,reader,q) || Choosing(worlds,reader,q) || Scheduled(worlds,reader,q) || Printed(worlds,q) || Dug(worlds,q) || Placing(worlds,reader,q) || Taking(worlds,reader,q) || Removing(worlds,reader,q) || Ranking(worlds,reader,q) || Reaping(worlds,reader,q) || Sweeping(worlds,reader,q) || Mopping(worlds,q) || Happens(q))continue;
             // <world>,<left>,<bottom>,<width>,<height> is a map, <world>:<sections> a status, and reports|<cycles>|<metrics>|<expand> the Daily Reports
             Watch.On=true;
             string text=q.StartsWith("reports|")?BenchRun.ReportReader.Read(("s|get_"+q).Split('|')):q.Contains(':')?colony.Read(("s|get_status|"+q.Replace(':','|')).Split('|')):reader.Read(("s|get_map|"+q.Replace(',','|')).Split('|'));

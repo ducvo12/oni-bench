@@ -146,7 +146,7 @@ Confirm-That ($used.Count -gt 0 -and !$forbidden) "no direct placement, spawning
 $writes=@($own.Types | Where-Object {$_.Namespace -in 'BenchRun','CotPilot','DigPilot','NativePlacement'} | ForEach-Object {$_.Methods;$_.NestedTypes | ForEach-Object {$_.Methods}} | Where-Object {$_.HasBody} | ForEach-Object {$_.Body.Instructions} |
     Where-Object {"$($_.OpCode)" -match '^stfld|^stsfld' -and "$($_.Operand.DeclaringType.Scope)" -ne "$($own.Name)"} | ForEach-Object {"$($_.Operand)"} |
     Where-Object {$_ -ne 'System.Int32 HarmonyLib.HarmonyMethod::priority'})
-# configure writes the fields that the game's own panels write directly, because there is no method for them. Nothing else in the helper writes a game field
+# configure and set_schedule write the fields that the game's own panels write directly, because there is no method for them. Nothing else in the helper writes a game field
 $fields=[ordered]@{CritterSensorSideScreen='LogicCritterCountSensor::countCritters LogicCritterCountSensor::countEggs'
     TimerSideScreen='LogicTimerSensor::displayCyclesMode LogicTimerSensor::timeElapsedInCurrentState LogicTimerSensor::onDuration LogicTimerSensor::offDuration'
     TimeRangeSideScreen='LogicTimeOfDaySensor::startTime LogicTimeOfDaySensor::duration'
@@ -154,13 +154,14 @@ $fields=[ordered]@{CritterSensorSideScreen='LogicCritterCountSensor::countCritte
     AlarmSideScreen='LogicAlarm::notificationName LogicAlarm::notificationTooltip LogicAlarm::notificationType LogicAlarm::pauseOnNotify LogicAlarm::zoomOnNotify'
     RailGunSideScreen='RailGun::launchMass'
     IncubatorSideScreen='SingleEntityReceptacle::autoReplaceEntity'
-    PixelPackSideScreen='PixelPack/ColorPair::activeColor PixelPack/ColorPair::standbyColor'}
+    PixelPackSideScreen='PixelPack/ColorPair::activeColor PixelPack/ColorPair::standbyColor'
+    ScheduleScreenEntry='Schedule::name Schedule::alarmActivated'}
 $expected=@($fields.Values | ForEach-Object {$_ -split ' '} | Sort-Object)
 Confirm-That (("$(@($writes | ForEach-Object {($_ -split ' ')[-1]} | Sort-Object -Unique))") -eq "$expected") "no other game field is written: $writes"
 function Get-Nest($t){$t;foreach($n in $t.NestedTypes){Get-Nest $n}}
 function Get-Code($types){foreach($t in $types){foreach($n in (Get-Nest $t)){foreach($x in $n.Methods){if($x.HasBody){foreach($i in $x.Body.Instructions){"$($i.OpCode) $($i.Operand)" -replace '^\S+ IL_[0-9a-f]+: ',''}}}}}}
 $inside=@(Get-Code @($own.GetType('BenchRun.Controls')))
-Confirm-That (@($own.Types | Where-Object {$_.Name -ne 'Controls' -and $_.Namespace -eq 'BenchRun'} | ForEach-Object {Get-Code @($_)} | Where-Object {$_ -match '^stfld' -and $_ -match "$($expected -join '|')"}).Count -eq 0) 'and only by Controls.cs'
+Confirm-That (@($own.Types | Where-Object {$_.Name -ne 'Controls' -and $_.Namespace -eq 'BenchRun'} | ForEach-Object {$t=$_;Get-Code @($t) | Where-Object {$_ -match '^stfld' -and $_ -match "$($expected -join '|')" -and ($t.Name -ne 'ScheduleOrder' -or $_ -notmatch ' Schedule::(name|alarmActivated)$')}}).Count -eq 0) 'and only by Controls.cs, those of a schedule by ScheduleReader.cs'
 foreach($screen in $fields.Keys){
     $code=@(Get-Code @($game.GetType($screen)) | Where-Object {$_ -match '^stfld'})
     $missing=@($fields[$screen] -split ' ' | Where-Object {$f=$_;!($code | Where-Object {$_.EndsWith($f)})})
@@ -427,8 +428,53 @@ $nothing=@($game.GetType('StoredMinionIdentity').Methods | Where-Object {$_.Name
 Confirm-That ($nothing -eq 'ret') "nothing changes for somebody who is stored: $nothing"
 $levels=@($own.Types | Where-Object {$_.Namespace -eq 'BenchRun'} | ForEach-Object {$t=$_;Get-Code @($t) | Where-Object {$_ -match '::(SetPersonalPriority|SetPermittedBy\w+|SetChoreGroupPriorities|ResetPersonalPriorities|ApplyDefaultPersonalPriorities)\(|::advancedPersonalPriorities'} | ForEach-Object {$t.Name+' '+($_ -replace '^\S+ \S+ |\(.*','')}} | Sort-Object -Unique) -join ', '
 Confirm-That ($levels -eq 'ChoreOrder IPersonalPriorityManager::SetPersonalPriority') "only set_chore_priority changes a level, and nothing touches the defaults or the proximity: $levels"
+# What get_schedules and set_schedule rely on: the rows and buttons of the Schedule screen, and what each of them does
+Test-Fact ScheduleScreen OnSpawn @('ScheduleManager::GetSchedules','ScheduleScreen::AddScheduleEntry','ScheduleManager::add_onSchedulesChanged') @('OrderBy','Sort') 'the schedules in the order of the game, and the screen is built again when they change'
+Test-Fact ScheduleScreen OnSchedulesChanged @('ScheduleScreenEntry::Deregister','ScheduleScreen::AddScheduleEntry') @() 'all of it is built again'
+Test-Fact ScheduleScreen OnAddScheduleClick @('ScheduleManager::AddDefaultSchedule') @() 'Add New Schedule'
+$il=@($game.GetType('ScheduleScreen').Methods | Where-Object {$_.Name -eq 'OnAddScheduleClick'} | ForEach-Object {$_.Body.Instructions} | ForEach-Object {"$($_.OpCode)"} | Where-Object {$_ -like 'ldc*'}) -join ' '
+Confirm-That ($il -eq 'ldc.i4.0 ldc.i4.0') "without alarms, and with the name for a new one: $il"
+Test-Fact ScheduleManager AddDefaultSchedule @('Database.ScheduleGroups::allGroups','SCHEDULESCREEN::SCHEDULE_NAME_NEW','ScheduleManager::AddSchedule') @() 'the default blocks'
+Test-Fact ScheduleManager AddSchedule @('List`1<Schedule>::Add(','ScheduleManager::onSchedulesChanged') @('Insert') 'a new one comes last'
+Test-Fact ScheduleScreenEntry RebuildMinionWidgets @('Schedule::GetAssigned','ScheduleMinionWidget::Setup') @('ClusterUtil','Grid::IsVisible') 'everybody in a schedule is shown, wherever they are'
+Test-Fact ScheduleScreenEntry OnNameChanged @('stfld System.String Schedule::name') @('ScheduleManager') 'a new name, also one that another has'
+Test-Fact EditableTitleBar OnEndEdit @('Localization::FilterDirtyWords','String::IsNullOrEmpty') @() 'what the title takes'
+Test-Fact ScheduleScreenEntry OnAlarmClicked @('stfld System.Boolean Schedule::alarmActivated') @() 'the alarms'
+Test-Fact Schedule Tick @('Schedule::alarmActivated','ScheduleGroup::get_alarm','ScheduleManager::PlayScheduleAlarm','stfld System.Int32 Schedule::progressTimetableIdx') @() 'an alarm between two activities, and the next row for the next cycle'
+Test-Fact ScheduleScreenEntry PaintBlock @('ScheduleBlock::get_GroupId','Schedule::SetBlockGroup') @() 'one block'
+Test-Fact Schedule SetBlockGroup @('Resource::Name','Resource::Id','ScheduleBlock::.ctor','Schedule::Changed') @() 'a painted block'
+Test-Fact ScheduleScreenEntry OnScheduleChanged @('timetableRows','Schedule::GetBlock(') @('AddTimetableRow') 'the screen keeps its rows until it is built again'
+Test-Fact ScheduleScreenEntry DuplicateTimetableRow @('ScheduleBlock::.ctor','Schedule::InsertTimetable') @() 'one more row'
+Test-Fact Schedule AddTimetable @('List`1<ScheduleBlock>::AddRange') @('ScheduleScreen','Changed') 'rows at the end'
+Test-Fact Schedule RemoveTimetable @('List`1<ScheduleBlock>::RemoveRange','stfld System.Int32 Schedule::progressTimetableIdx','ScheduleScreen::OnChangeCurrentTimetable') @('Schedule::Changed') 'a row goes, which needs the screen'
+Test-Fact ScheduleManager OnAddDupe @('SCHEDULE_NAME_DEFAULT_BIONIC','Schedule::AddTimetable') @() 'the schedule for bionic duplicants has several rows'
+Test-Fact ScheduleScreenEntry RemoveTimetableRow @('Schedule::RemoveTimetable') @() 'and the last one stays'
+Test-Fact ScheduleMinionWidget ChangeAssignment @('ScheduleManager::GetSchedule(','Schedule::Unassign','Schedule::Assign') @() 'from one schedule to another'
+Test-Fact ScheduleMinionWidget Setup @('MinionIdentity','StoredMinionIdentity','ScheduleMinionWidget::OnDropEntryClick') @() 'also for somebody inside something'
+Test-Fact MinionStorage CopyMinion @('Schedule::Unassign','Schedule::Assign') @() 'who goes in or comes out keeps the schedule'
+Test-Fact ScheduleManager DeleteSchedule @('List`1<Schedule>::get_Count','List`1<Schedule>::Remove(','List`1<Schedule>::get_Item','Schedule::Assign','ScheduleManager::onSchedulesChanged') @('Destroy') 'the last one stays, and the first that is left gets everybody'
+$code=@($game.GetType('ScheduleManager').Methods | Where-Object {$_.Name -eq 'DeleteSchedule'} | ForEach-Object {$_.Body.Instructions})
+$first=@(for($i=1;$i -lt $code.Count;$i++){if("$($code[$i].Operand)" -match 'List`1<Schedule>::get_Item'){"$($code[$i-1].OpCode)"}}) -join ' '
+Confirm-That ($first -eq 'ldc.i4.0') "the first: $first"
+Test-Fact ScheduleManager GetCurrentHour @('GameClock::GetCurrentCycleAsPercentage','Math::Min') @('Schedule::') 'the block of now is the same for all'
+Test-Fact Schedule GetCurrentBlockIdx @('GameClock::GetCurrentCycleAsPercentage','Schedule::progressTimetableIdx') @() 'and each has its own row'
+$paint=@($game.GetType('ScheduleScreenEntry').Methods | Where-Object {$_.Name -eq 'Setup'} | ForEach-Object {$_.Body.Instructions} | ForEach-Object {if("$($_.Operand)" -match 'ScheduleGroup Database\.ScheduleGroups::(\w+)'){$matches[1]}}) -join ' '
+Confirm-That ($paint -eq 'Hygene Worktime Recreation Sleep') "what can be painted: $paint"
+$groups=@($game.GetType('Database.ScheduleGroups').Methods | Where-Object {$_.Name -eq '.ctor'} | ForEach-Object {$_.Body.Instructions} | ForEach-Object {if("$($_.OpCode) $($_.Operand)" -match '^stfld ScheduleGroup \S+::(\w+)'){$matches[1]}}) -join ' '
+Confirm-That ($groups -eq $paint) "there are no others: $groups"
+foreach($pair in 'HYGENE Bathtime','WORKTIME Work','RECREATION Downtime','SLEEP Bedtime'){
+    $n,$word=$pair -split ' '
+    $il=@($game.GetType("STRINGS.UI/SCHEDULEGROUPS/$n").Methods | Where-Object {$_.Name -eq '.cctor'} | ForEach-Object {$_.Body.Instructions} | ForEach-Object {"$($_.OpCode) $($_.Operand)"})
+    Confirm-That ($il -contains "ldstr $word") "the activity $n is $word"
+}
+$other=@($game.GetType('ScheduleScreenEntry').Methods | Where-Object {$_.HasBody -and $_.Name -notin 'OnResetClicked','OnDeleteClicked'} | ForEach-Object {$_.Body.Instructions} | Where-Object {"$($_.Operand)" -match '::(OnResetClicked|OnDeleteClicked|SetBlocksToGroupDefaults|optionsButton|alarmField$)' -and "$($_.OpCode)" -ne 'ldfld'})
+Confirm-That (!$other) "nothing on the screen resets a schedule $other"
+$field=@($game.GetType('ScheduleManager').Fields | Where-Object {$_.Name -eq 'onSchedulesChanged' -and $_.IsPrivate -and "$($_.FieldType)" -match '^System.Action`1<System.Collections.Generic.List`1<Schedule>>$'})
+Confirm-That ($field.Count -eq 1) 'who hears of a change of the schedules'
+$plans=@($own.Types | Where-Object {$_.Namespace -eq 'BenchRun'} | ForEach-Object {$t=$_;Get-Code @($t) | Where-Object {$_ -match '^stfld \S+ Schedule(Block|Manager)?::|::(set_ProgressTimetableIdx|set_GroupId|SetBlockGroup|SetBlocksToGroupDefaults|InsertTimetable|AddTimetable|RemoveTimetable|ShiftTimetable|RotateBlocks|AddDefaultSchedule|AddSchedule|DuplicateSchedule|DeleteSchedule)\(|Schedule::(Assign|Unassign)\('} | ForEach-Object {$t.Name+' '+($_ -replace '^\S+ \S+ |\(.*','')}} | Sort-Object -Unique) -join ', '
+Confirm-That ($plans -eq 'ScheduleOrder Schedule::AddTimetable, ScheduleOrder Schedule::alarmActivated, ScheduleOrder Schedule::Assign, ScheduleOrder Schedule::name, ScheduleOrder Schedule::set_ProgressTimetableIdx, ScheduleOrder Schedule::SetBlockGroup, ScheduleOrder Schedule::Unassign, ScheduleOrder ScheduleManager::AddDefaultSchedule, ScheduleOrder ScheduleManager::DeleteSchedule') "only set_schedule changes a schedule: $plans"
 # Reading must stay reading
-$acts=@(Get-Code @('Identity','MapReader','InspectReader','OrderReader','FindReader','ResearchReader','SkillReader','ChoreReader','PrintableReader','BuildReader' | ForEach-Object {$own.GetType("BenchRun.$_")}) | Where-Object {$_ -match '^callv?i?r?t? ' -and $_ -notmatch '(System\.|UnityEngine\.|BenchRun\.|Newtonsoft\.)\S*::' -and $_ -match '::(set_|Set|Apply|Request|Queue|Change|Assign|Unassign|Create(?!Tooltip)|Cancel|Toggle|Update|Select|Config|Clear|On|Trigger|Add|Remove|Drop|Consume|Extract|Master|Grant|Ungrant|Unmaster|Force)'})
+$acts=@(Get-Code @('Identity','MapReader','InspectReader','OrderReader','FindReader','ResearchReader','SkillReader','ChoreReader','ScheduleReader','PrintableReader','BuildReader' | ForEach-Object {$own.GetType("BenchRun.$_")}) | Where-Object {$_ -match '^callv?i?r?t? ' -and $_ -notmatch '(System\.|UnityEngine\.|BenchRun\.|Newtonsoft\.)\S*::' -and $_ -match '::(set_|Set|Apply|Request|Queue|Change|Assign|Unassign|Create(?!Tooltip)|Cancel|Toggle|Update|Select|Config|Clear|On|Trigger|Add|Remove|Drop|Consume|Extract|Master|Grant|Ungrant|Unmaster|Force)'})
 Confirm-That (!$acts) "the map, inspection, orders, find, the research, the skills and the build catalog call nothing that changes the game $acts"
 # Private members that Controls.cs, Actions.cs and Errands.cs use by name
 $count=0

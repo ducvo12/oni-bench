@@ -121,6 +121,54 @@ class Chores:
         return dict(changed=changed, unchanged=len(wanted) - changed if self.key in who.split(',') else 0, errors=[[k, None, 'not_duplicant'] for k in errors])
 
 
+class Schedules:
+    """The schedules with one duplicant, enough for the way of a call through the runner. test_schedules.py has the real rules."""
+    def __init__(self):
+        self.last, self.all = 1, {'o0:schedule:1': dict(name='Größe "|" €', blocks='BWWWWWWWWWWWWWWWWWWDDSSS', row=0, alarms=True, members=['o7777'])}
+
+    def answer(self, verb, what, *more):
+        if verb == 'get_schedules':
+            return dict(block=5, legend=[['B', 'Bathtime'], ['W', 'Work'], ['D', 'Downtime'], ['S', 'Größe']], schedules=[dict(s, key=k) for k, s in self.all.items()])
+        if what == 'create':
+            self.last += 1
+            key = f'o0:schedule:{self.last}'
+            self.all[key] = dict(self.all['o0:schedule:1'], name='New Schedule', alarms=False, members=[])
+            self.edit(key, *more)
+            return dict(schedule=key)
+        key, *more = more
+        if key not in self.all:
+            return dict(error='object_unavailable')
+        if what == 'edit':
+            changed = self.edit(key, *more)
+            return dict(changed=changed, unchanged=3 - more.count('-') - changed)
+        if what == 'delete':
+            if len(self.all) == 1:
+                return dict(error='last_schedule')
+            members = self.all.pop(key)['members']
+            first = next(iter(self.all))
+            self.all[first]['members'] += members
+            return dict(deleted=True, to=first, members=members)
+        asked, own = more[0].split(','), self.all[key]['members']
+        errors, there = [[k, 'not_duplicant'] for k in asked if k not in ('none', 'o7777')], 'o7777' in own
+        if 'o7777' in asked and not there:
+            for s in self.all.values():
+                s['members'] = []
+            self.all[key]['members'] = ['o7777']
+        return dict(changed=int('o7777' in asked and not there), unchanged=int('o7777' in asked and there), errors=errors)
+
+    def edit(self, key, name, blocks, alarms):
+        new = dict(self.all[key])
+        if name != '-':
+            new['name'] = base64.urlsafe_b64decode(name + '=' * (-len(name) % 4)).decode()
+        if blocks != '-':
+            new['blocks'] = blocks
+        if alarms != '-':
+            new['alarms'] = alarms == '1'
+        changed = sum(new[k] != self.all[key][k] for k in new)
+        self.all[key] = new
+        return changed
+
+
 class Pod:
     """One offer with a duplicant and a package, enough for the way of a call through the runner. test_printables.py has the real rules."""
     key, printed = 'o0:offer:00c0ffee:1', 0
@@ -259,7 +307,7 @@ def inspection(verb, asked, *more):
 
 
 def game():
-    tree, school, will, pod, blueprints, wrecks, swept, mops, levels, crops = Research(), Skills(), Chores(), Pod(), [], set(), set(), set(), {}, {}
+    tree, school, will, shifts, pod, blueprints, wrecks, swept, mops, levels, crops = Research(), Skills(), Chores(), Schedules(), Pod(), [], set(), set(), set(), {}, {}
     g = dict(phase='Ready', note='Ready', clock=76.1, goal=0, done=0, stock=820.0, digs=set(), plans=[], cots=[], dug=0)
 
     def report():
@@ -331,6 +379,8 @@ def game():
                     put('skills' + op.suffix, json.dumps(school.answer(verb, x, y)))
                 elif verb in ('get_chore_priorities', 'set_chore_priority'):
                     put('chores' + op.suffix, json.dumps(will.answer(verb, x, y)))
+                elif verb in ('get_schedules', 'set_schedule'):
+                    put('schedules' + op.suffix, json.dumps(shifts.answer(verb, *parts[2:])))
                 elif verb in ('get_printables', 'choose_printable'):
                     put('printables' + op.suffix, json.dumps(pod.answer(verb, x, y)))
                 elif verb == 'dig_area':

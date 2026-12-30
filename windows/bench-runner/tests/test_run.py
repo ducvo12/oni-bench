@@ -88,6 +88,14 @@ try:
 except ToolError as error:
     return [done, get_chore_priorities()['priorities']['rows'], error.error]
 """
+SHIFTS = """table = get_schedules()['schedules']
+rows = [dict(zip(table['fields'], row)) for row in table['rows']]
+night = next(r['schedule_id'] for r in rows if r['dupe_ids'])
+try:
+    set_schedule(action='assign', schedule_id=night, dupe_ids=[])
+except ToolError as error:
+    return [rows, set_schedule(action='edit', schedule_id=night, name='Night', shift_alarms=True), error.error]
+"""
 PRINT = """offer = get_printables()
 took = []
 for choice in (7, 1, 2):
@@ -145,6 +153,9 @@ MOVES = dict(
     sweep=[[call('sweep', x=101, y=206)], [call('sweep', x=100, y=210, w=4, h=-10 ** 20, priority='!')], [call('sweep', ids=[9999])], [call('sweep', x=1, y=1, world=3)],
            [call('sweep', x=1, y=1, ids=[1])], [call('sweep', x=1, y=1, materials=['Copper Ore'])], [call('run_script', code='return [sweep(x=108, y=206), sweep(x=108, y=206, h=3, priority=9)]')],
            [call('wait', seconds=30)], [call('get_sandstone')], [call('submit')]],
+    schedules=[[call('get_schedules')], [call('get_map', overlays=['structures'])], [call('set_schedule', action='create', name=' Größe "|" =,€ ', blocks='sss' + 'W' * 21 + ' ' + 'D' * 24, shift_alarms=True)],
+               [call('set_schedule', action='assign', schedule_id=6, dupe_ids=[2, 3, 2, 9999])], [call('set_schedule', action='edit', schedule_id=6, blocks='SSS')], [call('set_schedule', action='edit', schedule_id=2, name='x')],
+               [call('run_script', code=SHIFTS)], [call('set_schedule', action='delete', schedule_id=6)], [call('set_schedule', action='delete', schedule_id=1)], [call('get_schedules')], [call('wait', seconds=30)], [call('get_sandstone')], [call('submit')]],
     chores=[[call('get_chore_priorities')], [call('get_map', overlays=['structures'])], [call('set_chore_priority', ids=[2, 1, 1, 9999], priorities={'größe': 0, 'Cooking': 5})], [call('set_chore_priority', ids=[1], priorities={'Magic': 5})],
             [call('set_chore_priority', ids=[1], priorities={'Cooking': 6})], [call('get_chore_priorities', ids=[9999, 1])], [call('run_script', code=CHOOSE)], [call('wait', seconds=30)], [call('get_sandstone')], [call('submit')]],
     mop=[[call('mop', x=103, y=206, w=-2, priority='!')], [call('mop', x=-10 ** 20, y=205, w=10 ** 21, h=3)], [call('mop', x=5, y=5, w=0)], [call('mop', x=1, y=1, world=3)], [call('mop', x=1)], [call('mop', ids=[1])],

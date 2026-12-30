@@ -9,6 +9,7 @@ using UnityEngine;
 //
 //   o123           an object by its Unity instance ID. o123g2 is the second object that has had that number, and so on
 //   o123:s7        an order on it. The letter is the kind. The number is that of the game's errand, which is unique, or one from here
+//   o0:schedule:7  a schedule, with a number from here. No object has the number 0
 //
 // The numbers from here are one sequence, so an order never gets one that was used before. Everything is of one game process, like the run. Mod.cs calls
 // Swept, Targeted, Awaited, Harvested and Grew from the only methods of the game that do these things, also between two readings. contract.ps1 checks that
@@ -67,6 +68,10 @@ namespace BenchRun {
             var chore=(Chore)MapReader.harvestChore.GetValue(ripe);
             return set && set.HarvestWhenReady && chore!=null && !asked.TryGetValue(chore,out it);
         }
+
+        // ---- schedules, which are no objects of the world
+        static readonly ConditionalWeakTable<Schedule,Mark> plans=new ConditionalWeakTable<Schedule,Mark>();
+        public static int Of(Schedule s){return plans.GetValue(s,k=>new Mark{Number=++numbers}).Number;}
 
         // ---- changes that wait at one control of an object
         sealed class Wait {public object Token;public int Number;}

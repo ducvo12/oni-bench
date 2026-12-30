@@ -31,7 +31,7 @@ namespace BenchRun {
         // What this build can do for a profile. A new call needs code here and in Host.cs, and then a new name for the set.
         const string Bridge="run-calls/1";
         static readonly string[] Handled={"get_sandstone","get_cots","dig","build_cot","wait","submit"};
-        const string Reading=Bridge+"+map+status+reports+resources+buildable+configure+inspect+orders+find+research+skills+printables+dig+build+cancel+deconstruct+priority+harvest+sweep+mop+chores";
+        const string Reading=Bridge+"+map+status+reports+resources+buildable+configure+inspect+orders+find+research+skills+printables+dig+build+cancel+deconstruct+priority+harvest+sweep+mop+chores+schedules";
         const string Metric="(calorie_generation|stress_change|disease_status|attribute_increases|errands|domesticated_critters|wild_critters|rocket_missions_underway|work_time|travel_time|personal_time|idle_time|oxygen_generation|power_usage|power_wasted)";
         const string Point="(-1|[0-9]{1,7}),(-1|[0-9]{1,7})";
         const string Plan=@"[1-9][0-9]{0,3}\|[A-Za-z0-9_-]{1,2000}\|(-|[a-z0-9_]{1,30})\|[1-9!]\|(-|[A-Za-z0-9_-]{2,2000}(,[A-Za-z0-9_-]{2,2000}){0,9})\|";   // the choice in the construction menu
@@ -39,6 +39,7 @@ namespace BenchRun {
         const string Errands="(construction|digging|cleaning|duties)";
         const string Order="(build|dig|deconstruct|sweep|mop|harvest|uproot|wrangle|attack|disinfect|empty_pipe|configure)";
         const string Cycle="[1-9][0-9]{0,8}";
+        const string Plans="o0:schedule:[1-9][0-9]{0,9}";                              // the key of a schedule
         const string Thing="o-?[0-9]{1,10}(g[0-9]{1,9})?(:[a-z0-9:]{0,24})?";      // the key of an object, or of an order on it
         const string Tile="-?[0-9]{1,8},-?[0-9]{1,8}",Filter="(environment|buildings|utilities|duplicants|critters|plants|debris|orders|room)";
         // Calls that the helper answers with a file of this name, and their exact form.
@@ -71,6 +72,8 @@ namespace BenchRun {
             {"mop_area",new[]{"mop.",@"\Amop_area\|[1-9][0-9]{0,3}(\|(-1|[0-9]{1,7})){4}\|[1-9!]\z"}},
             {"get_chore_priorities",new[]{"chores.",@"\Aget_chore_priorities\|(all|none|"+Thing+"(,"+Thing+@")*)\z"}},
             {"set_chore_priority",new[]{"chores.",@"\Aset_chore_priority\|(none|"+Thing+"(,"+Thing+@")*)\|[A-Za-z0-9_-]{1,2000}=[0-5](,[A-Za-z0-9_-]{1,2000}=[0-5])*\z"}},
+            {"get_schedules",new[]{"schedules.",@"\Aget_schedules\|all\z"}},
+            {"set_schedule",new[]{"schedules.",@"\Aset_schedule\|((create|edit\|"+Plans+@")\|(-|[A-Za-z0-9_-]{2,400})\|(-|([BWDS]{24}){1,100})\|[01-]|assign\|"+Plans+@"\|(none|"+Thing+"(,"+Thing+")*)|delete\\|"+Plans+@")\z"}},
             {"cancel_ids",new[]{"cancel.",@"\Acancel_ids\|"+Thing+"(;"+Thing+@")*\z"}},
             {"get_configure",new[]{"configure.",@"\Aget_configure\|"+Thing+@"\|[01]\z"}},
             {"configure",new[]{"configure.",@"\Aconfigure\|"+Thing+@"\|[A-Za-z0-9_-]{1,200000}\z"}},
