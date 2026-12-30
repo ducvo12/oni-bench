@@ -1,8 +1,14 @@
 # ONI Bench MCP design record
 
-## Session recap — December 28, 2026
+## Session recap — December 29, 2026
 
-**Resume at review 20, `harvest`.** Review 19 approves `set_priority` with native filters and shared priority counts. Review 18 approves `deconstruct` by layer or building ID. Review 16 approves `cancel` by rectangle or order IDs. Reviews 15 and 17 combine single placement and drag paths in `build`. Review 14 approves `dig` with signed rectangles and world-boundary clipping. Reviews 13, 29 and 30 approve `get_printables` and `choose_printable`, including rejection. Reviews 12 and 26 approve `get_skills` and `learn_skill` together for First Night, following research. Review 11 defers `get_progress`. Keep `get_events` on hold until the `advance` review (32).
+**Next steps.** Preserve priority when omitted from `harvest`. Review the Windows findings below once harvest implementation begins, then move to `sweep` and `mop`.
+
+**Windows checkpoint.** All ten phases through `set_priority` pushed. Confirmed `origin/main` at `3b22007`. The worker reported 535 runner tests passed, 418 contract checks passed on the final rebuild and 50 interface tests with 10 skipped. Windows checkout clean and temporary worktrees removed. Offline only.
+
+**Review after the handoff.** Cancelling a harvest disables auto-harvest. A plot and its plant share a priority count. Check the player-facing research labels against the installed game before deciding whether to retain the always-null `materials_*` columns alongside `data_analysis_*` and `interstellar_*`. Review blueprint cancellation removing separately ordered digs and uproots, dig priority and uprooting behavior, and build restrictions on inactive worlds, fog and self-crossings. The first approved live check should cover headless Printing Pod card generation, paused placement, Yellow Alert and large calls.
+
+**Resume at review 21, `sweep`, after the Windows findings.** Review 19 approves `set_priority` with native filters and shared priority counts. Review 18 approves `deconstruct` by layer or building ID. Review 16 approves `cancel` by rectangle or order IDs. Reviews 15 and 17 combine single placement and drag paths in `build`. Review 14 approves `dig` with signed rectangles and world-boundary clipping. Reviews 13, 29 and 30 approve `get_printables` and `choose_printable`, including rejection. Reviews 12 and 26 approve `get_skills` and `learn_skill` together for First Night, following research. Review 11 defers `get_progress`. Keep `get_events` on hold until the `advance` review (32).
 
 - **Working offline.** `get_map` has 41 boards including conditional radiation. `get_status` has eight sections. The two tools share world and object IDs. Live verification is outstanding. Keep the six-tool baseline as the default.
 - **Offline tested on Windows.** `get_reports` covers current and historical Daily Reports, metric selection and optional expansions per metric.
@@ -521,6 +527,14 @@ Skip this tool for First Night. After First Night, revisit it solely for colony 
 **Agreed response.** Always return `changed` and `unchanged` counts, including zeros, and echo `priority`. Count only actual changes in `changed` and settings already at the requested value in `unchanged`. Keep successful changes. Only ID failures get individual rows in an `errors` table with `id` and `reason`. Omit the table when there are no failures. Failed IDs contribute to neither count.
 
 **Example and checks.** For `{"ids":[42,57,83],"priority":8}`, if 42 and 57 share a setting that changes and 83 is stale, return `{"changed":1,"unchanged":0,"priority":8,"errors":{"fields":["id","reason"],"rows":[[83,"object_unavailable"]]}}`. Use `not_prioritizable` for visible objects without an adjustable priority. Verify duplicate IDs, overlapping targets, signed and clipped selections, empty results, fog, unreachable work and Yellow Alert in both directions. Keep duplicant chore preferences separate.
+
+## Review 20 — `harvest` (approved for First Night)
+
+**Scope.** Set harvest-when-ready for wild or domesticated plants. Use a signed, clipped rectangle with optional `world` or a nonempty array of plant `ids`. Count each plant once. Default `enable` to true. Follow native behavior for ripe plants and cancellation when disabled. Leave uprooting separate. Inspection already reports `harvest_ready` and `auto_harvest`. Preserve the distinction in `get_orders` between explicit harvest orders on ripe plants and later automatic harvests.
+
+**Response.** Return `changed`, `unchanged`, `ready_now` and `harvest_when_ready`, plus individual ID failures only. Count ready plants regardless of whether the setting changed. Count a plant once in `changed` if its harvest setting or explicitly requested priority changes, even when both change. Otherwise count it in `unchanged`. Exclude failed IDs from the counts.
+
+**Priority.** Preserve the existing value unless the caller supplies 1–9 or `"!"`. Verify that a farm set to 8 remains at 8 after disabling and re-enabling harvest, including when the plant and plot share a priority.
 
 ## Materials dictionary
 
