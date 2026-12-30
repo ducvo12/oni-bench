@@ -146,8 +146,8 @@ public static partial class Program {
                 foreach(var t in Of(n[0]).parts.OfType<Toilet>())t.smi.now=t.smi.sm.fullWaitingForClean;
                 break;
             case "ripe":Of(n[0]).GetComponent<HarvestDesignatable>().Ripen();break;
-            case "harvest":Of(n[0]).GetComponent<HarvestDesignatable>().OnClickHarvestWhenReady();break;
-            case "spare":Of(n[0]).GetComponent<HarvestDesignatable>().SetHarvestWhenReady(false);break;
+            case "harvest":Of(n[0]).GetComponent<HarvestDesignatable>().Ask();break;
+            case "spare":Of(n[0]).GetComponent<Harvestable>().ForceCancelHarvest(null);Of(n[0]).GetComponent<HarvestDesignatable>().SetHarvestWhenReady(false);break;
             case "grow":
                 var baby=Of(n[0]);var here=Grid.CellToXY(baby.cell);
                 var adult=Critter(n[1],here.x,here.y);

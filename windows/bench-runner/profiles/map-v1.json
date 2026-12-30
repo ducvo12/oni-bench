@@ -1,6 +1,6 @@
 {
   "name": "map-v1",
-  "version": "1.18.0",
+  "version": "1.19.0",
   "server_name": "oni",
   "server": "agent/map_server.py",
   "uses": [
@@ -21,6 +21,7 @@
     "agent/cancel.py",
     "agent/deconstruct.py",
     "agent/priority.py",
+    "agent/harvest.py",
     "agent/configuration.py",
     "agent/inspection.py",
     "agent/scripting.py",
@@ -41,6 +42,7 @@
     "cancel",
     "deconstruct",
     "set_priority",
+    "harvest",
     "get_map",
     "get_status",
     "get_reports",
@@ -66,7 +68,7 @@
     "list_files",
     "delete_file"
   ],
-  "bridge": "run-calls/1+map+status+reports+resources+buildable+configure+inspect+orders+find+research+skills+printables+dig+build+cancel+deconstruct+priority",
+  "bridge": "run-calls/1+map+status+reports+resources+buildable+configure+inspect+orders+find+research+skills+printables+dig+build+cancel+deconstruct+priority+harvest",
   "calls": [
     "get_sandstone",
     "get_cots",
@@ -79,6 +81,8 @@
     "deconstruct_ids",
     "prioritize_area",
     "prioritize_ids",
+    "harvest_area",
+    "harvest_ids",
     "build_cot",
     "wait",
     "submit",

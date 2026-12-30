@@ -256,7 +256,7 @@ public sealed class Uprootable:Workable {
     void OnRefreshUserMenu(object o){if(chore==null)Menued.Button("Uproot","Remove this plant",()=>Mark(1));else Menued.Button("Cancel Uproot","",()=>chore=null);}
     public void ForceCancelUproot(object o){chore=null;Did.It("cancel uproot");}
     Chore chore;public void Mark(int id){chore=new Chore{id=id};}public bool IsMarkedForUproot{get{return chore!=null;}}}
-public sealed class Harvestable:Workable {Chore chore;public void Mark(int id){chore=new Chore{id=id};}public void OnMarkedForHarvest(){chore=chore??new Chore();}public void Drop(){chore=null;}public void ForceCancelHarvest(object o){chore=null;var d=GetComponent<HarvestDesignatable>();if(d)d.SetHarvestWhenReady(false);}public bool HasChore(){return chore!=null;}public bool CanBeHarvested;}
+public sealed class Harvestable:Workable {Chore chore;public void Mark(int id){chore=new Chore{id=id};}public void OnMarkedForHarvest(){chore=chore??new Chore();}public void Reaped(){chore=null;CanBeHarvested=false;}public void ForceCancelHarvest(object o){if(chore==null)return;chore=null;var d=GetComponent<HarvestDesignatable>();if(d)d.SetHarvestWhenReady(false);}public bool HasChore(){return chore!=null;}public bool CanBeHarvested;}
 public struct HandleVector<T> {public struct Handle {public int index;public bool IsValid(){return index!=0;}}}
 // Mod.cs calls Swept after the game has registered the item. The handle is the game's own and can come back.
 public sealed class Clearable:KMonoBehaviour {HandleVector<int>.Handle clearHandle;public void Mark(int n){clearHandle=new HandleVector<int>.Handle{index=n};BenchRun.Identity.Swept(this);}public void CancelClearing(){GetComponent<KPrefabID>().tags.Remove("Garbage");}}
@@ -566,7 +566,7 @@ public static partial class Program {
         string start=reader.Start();
         Console.WriteLine(start);
         foreach(var q in a.Skip(1)){
-            if(Ordering(worlds,reader,q) || Inspected(worlds,reader,q) || Configured(worlds,reader,q) || Worked(worlds,q) || Stocked(worlds,q) || Listed(worlds,q) || Researched(q) || Learned(worlds,reader,q) || Printed(worlds,q) || Dug(worlds,q) || Placing(worlds,q) || Taking(worlds,reader,q) || Removing(worlds,reader,q) || Ranking(worlds,reader,q) || Happens(q))continue;
+            if(Ordering(worlds,reader,q) || Inspected(worlds,reader,q) || Configured(worlds,reader,q) || Worked(worlds,q) || Stocked(worlds,q) || Listed(worlds,q) || Researched(q) || Learned(worlds,reader,q) || Printed(worlds,q) || Dug(worlds,q) || Placing(worlds,q) || Taking(worlds,reader,q) || Removing(worlds,reader,q) || Ranking(worlds,reader,q) || Reaping(worlds,reader,q) || Happens(q))continue;
             // <world>,<left>,<bottom>,<width>,<height> is a map, <world>:<sections> a status, and reports|<cycles>|<metrics>|<expand> the Daily Reports
             Watch.On=true;
             string text=q.StartsWith("reports|")?BenchRun.ReportReader.Read(("s|get_"+q).Split('|')):q.Contains(':')?colony.Read(("s|get_status|"+q.Replace(':','|')).Split('|')):reader.Read(("s|get_map|"+q.Replace(',','|')).Split('|'));

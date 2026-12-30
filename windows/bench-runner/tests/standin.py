@@ -174,6 +174,23 @@ def rank(levels, verb, asked, *more):
     return dict(changed=len(fresh), unchanged=len(chosen) - len(fresh), refused=refused, faults=[])
 
 
+def reap(crops, verb, asked, *more):
+    """Two plants, of which the first is ripe. Enough for the way of a call through the runner. test_harvest.py has the real rules."""
+    places = {(101, 206): 'o7201', (108, 206): 'o7202'}
+    if verb == 'harvest_ids':
+        chosen = [k for k in places.values() if k in asked.split(';')]
+        refused = [[k, 'object_unavailable'] for k in asked.split(';') if k not in chosen]
+    else:
+        left, bottom, right, top = map(int, more[:4])
+        chosen, refused = [k for (x, y), k in places.items() if left <= x <= right and bottom <= y <= top], []
+    changed = 0
+    for k in chosen:
+        old = crops.get(k, ('1', '5'))
+        crops[k] = more[-2], old[1] if more[-1] == '-' else more[-1]
+        changed += crops[k] != old
+    return dict(changed=changed, unchanged=len(chosen) - changed, ready_now=int('o7201' in chosen), refused=refused, faults=[])
+
+
 def withdraw(digs, plans, verb, asked, *more):
     """The digs and blueprints above, enough for the way of a call through the runner. test_cancel.py has the real rules."""
     if verb == 'cancel_ids':
@@ -204,7 +221,7 @@ def inspection(verb, asked, *more):
 
 
 def game():
-    tree, school, pod, blueprints, wrecks, levels = Research(), Skills(), Pod(), [], set(), {}
+    tree, school, pod, blueprints, wrecks, levels, crops = Research(), Skills(), Pod(), [], set(), {}, {}
     g = dict(phase='Ready', note='Ready', clock=76.1, goal=0, done=0, stock=820.0, digs=set(), plans=[], cots=[], dug=0)
 
     def report():
@@ -286,6 +303,8 @@ def game():
                     put('deconstruct' + op.suffix, json.dumps(wreck(wrecks, verb, x, y, *more) if verb == 'deconstruct_ids' or x in worlds else {}))
                 elif verb in ('prioritize_area', 'prioritize_ids'):
                     put('priority' + op.suffix, json.dumps(rank(levels, verb, x, y, *more) if verb == 'prioritize_ids' or x in worlds else {}))
+                elif verb in ('harvest_area', 'harvest_ids'):
+                    put('harvest' + op.suffix, json.dumps(reap(crops, verb, x, y, *more) if verb == 'harvest_ids' or x in worlds else {}))
                 elif verb in ('get_configure', 'configure'):
                     put('configure' + op.suffix, json.dumps(panel(verb, y)))
                 elif verb.startswith('inspect_'):

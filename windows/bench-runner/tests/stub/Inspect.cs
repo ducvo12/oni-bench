@@ -126,13 +126,17 @@ public sealed class MutantPlant:KMonoBehaviour {
 // Mod.cs calls Harvested after every SetHarvestWhenReady, and sets Harvesting during a click and the tool of the player
 public sealed class HarvestDesignatable:KMonoBehaviour {
     public bool HarvestWhenReady=true;
+    public Action<bool> Passed;                                         // what hears of the setting, such as the branches of a trunk
     public void SetHarvestWhenReady(bool on){
         var h=GetComponent<Harvestable>();
-        HarvestWhenReady=on;
-        if(on && h.CanBeHarvested)h.OnMarkedForHarvest();else if(!on)h.Drop();
+        Program.Reap(this);
+        HarvestWhenReady=on;                                            // a waiting harvest stays if it is switched off. Only the button and the tool cancel it before
+        if(on && h && h.CanBeHarvested)h.OnMarkedForHarvest();
+        if(Passed!=null)Passed(on);
         BenchRun.Identity.Harvested(this,on);
     }
-    public void OnClickHarvestWhenReady(){BenchRun.Identity.Harvesting=true;try{SetHarvestWhenReady(true);}finally{BenchRun.Identity.Harvesting=false;}}
+    void OnClickHarvestWhenReady(){BenchRun.Identity.Harvesting=true;try{SetHarvestWhenReady(true);}finally{BenchRun.Identity.Harvesting=false;}}
+    public void Ask(){OnClickHarvestWhenReady();}
     public void Ripen(){var h=GetComponent<Harvestable>();h.CanBeHarvested=true;if(HarvestWhenReady)h.OnMarkedForHarvest();}
 }
 public sealed class Crop:KMonoBehaviour {public List<Descriptor> InformationDescriptors(GameObject go){return new List<Descriptor>{new Descriptor{text="<b>Mealwood Seed</b>: 600 kcal"}};}}
