@@ -2,11 +2,11 @@
 
 ## Session recap — December 29, 2026
 
-**Next steps.** Preserve priority when omitted from `harvest`. Review the Windows findings below once harvest implementation begins, then move to `sweep` and `mop`.
+**Next steps.** Implement the approved Windows follow-ups while design moves to `sweep` and `mop`.
 
-**Windows checkpoint.** All ten phases through `set_priority` pushed. Confirmed `origin/main` at `3b22007`. The worker reported 535 runner tests passed, 418 contract checks passed on the final rebuild and 50 interface tests with 10 skipped. Windows checkout clean and temporary worktrees removed. Offline only.
+**Windows checkpoint.** Windows reported `harvest` pushed to main at `79f14f0`. Offline only. 564 runner tests passed, 432 contract checks passed on rebuild and 50 interface tests ran with 10 skipped. Baseline unchanged. The terminology audit was read-only.
 
-**Review after the handoff.** Cancelling a harvest disables auto-harvest. A plot and its plant share a priority count. Check the player-facing research labels against the installed game before deciding whether to retain the always-null `materials_*` columns alongside `data_analysis_*` and `interstellar_*`. Review blueprint cancellation removing separately ordered digs and uproots, dig priority and uprooting behavior, and build restrictions on inactive worlds, fog and self-crossings. The first approved live check should cover headless Printing Pod card generation, paused placement, Yellow Alert and large calls.
+**Follow-up checks.** Cancelling a harvest disables auto-harvest. A plot and its plant share a priority count. Disabling harvest cancels pending uproots. Omitted priority resets affected harvest and dig priorities to 5. The first approved live check should cover headless Printing Pod card generation, paused placement, Yellow Alert and large calls.
 
 **Resume at review 21, `sweep`, after the Windows findings.** Review 19 approves `set_priority` with native filters and shared priority counts. Review 18 approves `deconstruct` by layer or building ID. Review 16 approves `cancel` by rectangle or order IDs. Reviews 15 and 17 combine single placement and drag paths in `build`. Review 14 approves `dig` with signed rectangles and world-boundary clipping. Reviews 13, 29 and 30 approve `get_printables` and `choose_printable`, including rejection. Reviews 12 and 26 approve `get_skills` and `learn_skill` together for First Night, following research. Review 11 defers `get_progress`. Keep `get_events` on hold until the `advance` review (32).
 
@@ -49,7 +49,19 @@ For each tool, start with the pinned schema and the actual C# handler. Identify 
 
 **Status review for tool 2.** [ReadTime, ReadWorlds and ReadDuplicants](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api/ApiStatusReader.cs#L86-L162) provide a starting point. Check player viewability before mapping native worlds to benchmark world IDs. [ReadBreathableKg](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api/ApiStatusReader.cs#L353-L373) scans all world cells without a visibility filter. Do not inherit this aggregate as written. [World selection](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/blob/783f83e6ab45e87d6d46d70d00e4c47b3b5dbfd0/mod/Source/Api/ApiTools.cs#L232-L242) checks existence only. Apply the benchmark's world access rule before returning any data.
 
+## Shared order priority convention
+
+For `dig`, `build`, `deconstruct`, `harvest`, `sweep` and `mop`, make `priority` optional. Include this wording in each agent-facing parameter description and declare the default in the schema.
+
+> Accepts integers 1–9 or `"!"` for Yellow Alert. Omitting priority applies 5, overwriting existing priorities wherever the native action sets priority.
+
+Require an explicit value for `set_priority`. This convention does not apply to read filters or duplicant chore preferences. Verify that omission behaves like an explicit 5 for direct and scripted actions.
+
 ## Visibility across all agent-facing MCP tools
+
+**Audit follow-up (pending implementation).** Keep spaces in building, ruin and geyser names. Return Copper Ore and Polluted Dirt in the materials table. Check round trips through actions, search, resources and configuration, including case and spacing. Use Minor, Moderate and Severe for injury severity. Match the displayed fluid and overlay labels, including Unbreathable. Give Radiation buildings and Machine Shop rooms distinct symbols within their respective legends. Test duplicate display names and missing labels without leaking internal IDs. Update fixtures and flag script comparisons against old compact names.
+
+**Player-facing terminology.** Report materials, research types and other named game content using the names shown to the player in the active game's interface and database. Keep internal identifiers private. Preserve displayed distinctions between buildings and what they produce. Use the same names for matching action inputs so agents can reuse observed values directly.
 
 Use the game's player-visible state for every observation, query and action response. Previously revealed areas remain available as allowed by native visibility, even outside the current viewport. Exclude hidden objects and cells from benchmark calculations, search results, legends, room boundaries and network connections. If ONI explicitly displays an aggregate, return that same player-visible value even when it includes hidden contributors. Preserve its native scope and precision. Never derive additional breakdowns from hidden contributors. Never expose hidden identities, measurements or diagnostics through structured data, events, validation errors or individual batch results.
 
@@ -414,9 +426,13 @@ Include native power use and generation, consumption and production rates, heat,
 
 ## Reviews 10 and 28 — `get_research` and `set_research`
 
+**Offline terminology audit.** The installed English strings confirm Applied Sciences, Data Analysis and Interstellar Research. No research type corresponds to `materials_*`. Verify each DLC combination live.
+
+**Approved terminology revision.** Keep one required/completed pair per displayed research type, consistent across filters. Remove the always-null `materials_*` pair. Include `data_analysis_*` and `interstellar_*` where displayed.
+
 **Identity and queue.** Use the player-facing technology name as the unique key throughout the research interface, including prerequisites and queue entries. Allocate no numeric object IDs. Default `get_research({})` to `scope:"current"`. Return the full current queue in execution order, including the active technology and unfinished prerequisites, each once. Other scopes are `open`, `locked`, `completed` and `all`.
 
-**Approved table.** Return a single `technologies` table with one row per technology. Use `name`, `category` (research branch), `tier`, `state`, `requires`, `unlocks`, then `novice_required`, `novice_completed`, `advanced_required`, `advanced_completed`, `materials_required`, `materials_completed`, `applied_required`, `applied_completed`. Give Novice Research, Advanced Research, Materials Study and Applied Sciences each a required column followed by a completed column. Read actual points for each type directly, including zero progress and completed requirements. Never infer points from the overall `get_status` progress bar.
+**Approved table.** Return a single `technologies` table with one row per technology. Use `name`, `category` (research branch), `tier`, `state`, `requires`, `unlocks`, then `novice_required`, `novice_completed`, `advanced_required`, `advanced_completed`, `applied_required`, `applied_completed`. Append the applicable Data Analysis and Interstellar pairs in the same required/completed order. Read actual points for each type directly, including zero progress and completed requirements. Never infer points from the overall `get_status` progress bar.
 
 **Selection.** `set_research` accepts only the technology name. Let the game select the target and queue all unfinished prerequisites. No append, clear or prerequisite readiness flags. Return only acceptance or rejection. Among valid targets only an already completed technology is rejected. Read the resulting queue through `get_research`.
 
@@ -468,9 +484,13 @@ Skip this tool for First Night. After First Night, revisit it solely for colony 
 
 **World boundaries.** Compute the full signed rectangle, then clip it to the selected world's bounds before iterating. Allow the starting cell to be outside the world. Only in-bounds cells contribute to placement and summary counts. An empty intersection succeeds with zero counts. Test partial overlap from both directions, a fully outside selection and a rectangle spanning the world.
 
-**Defaults and counts.** Default `world` to the active map world and `priority` to 5. Accept integers 1–9 and `"!"` for Yellow Alert as in `get_orders`. Preserve existing orders and priorities. Count visible outcomes in `marked`, `already_marked`, `not_solid`, `undiggable` and `occupied`. Count all unrevealed cells together in `unrevealed`, regardless of outcome. Report `insufficient_skill` as a subset of `marked` using immediate player-visible native status, or null if that status cannot yet be determined. Verify timing while paused.
+**Defaults and counts.** Default `world` to the active map world and `priority` to 5. Accept integers 1–9 and `"!"` for Yellow Alert as in `get_orders`. Follow the native default dig drag. Mark eligible plants for uprooting and apply the drag priority to existing dig orders, including the default 5 when omitted. Count an existing visible dig in `already_marked` even when its priority changes. Verify that dragging over a priority 9 dig with no explicit priority resets it to 5 and that eligible plants receive uproot orders. Count visible outcomes in `marked`, `already_marked`, `not_solid`, `undiggable` and `occupied`. Count all unrevealed cells together in `unrevealed`, regardless of outcome. Report `insufficient_skill` as a subset of `marked` using immediate player-visible native status, or null if that status cannot yet be determined. Verify timing while paused.
+
+**Proposed response addition.** Count newly marked visible uproots separately in `uproot_marked`. Exclude previously marked plants and unrevealed cells.
 
 ## Review 15 — `build` (approved for First Night)
+
+**World selection.** Allow single and path placement on any player-accessible world. Use that world's placement rules and stock. If the engine requires switching worlds, keep simulation paused and restore the original world on success or failure. Preserve the agent's saved viewport. Check both outcomes with a subsequent default map read.
 
 **Single placement.** Place one blueprint, including individual tiles and ladders. For drag placement and utility routes see review 17. Require the unlocked `type` from `get_buildable` and integer `x`, `y` for the bottom-left cell of the final oriented footprint. Convert to the native origin internally. Default `world` to the active map world without changing the view, `orientation` to the native default and `priority` to 5. Accept catalog orientations for this type and priorities 1–9 or `"!"`. Reject footprints crossing the world boundary in full.
 
@@ -480,9 +500,19 @@ Skip this tool for First Night. After First Night, revisit it solely for colony 
 
 **Native rules.** Honor native placement checks for excavation, support, stock, reachability, visibility and replacement. Allow blocked orders where the game permits them and relay visible skill warnings where available. Preserve existing structures during allowed replacement. Reject duplicate blueprints. Use the same unavailable error as the catalog for locked or unknown types. Return only player-visible placement errors. Never infer hidden terrain, substitute a requested material, search for another site or add supports.
 
+**Fog.** For single and drag placements, allow footprints extending into unrevealed cells wherever the native tool permits them. Match the feedback available to a player making the same placement. Check success, errors, counts, IDs and subsequent queries for information beyond that feedback. Compare different hidden terrain with identical visible placement outcomes.
+
+**Placement feedback.** Return `canceled_with_blueprint` only when successful placement covers previously independent, player-visible dig or uproot orders. List each affected ID once across the full drag or single placement. Exclude newly created prerequisites. The listed orders remain active. Cancelling or completing the blueprint removes any still outstanding. For example, `{"accepted":true,"id":142,"materials":["Sandstone"],"canceled_with_blueprint":[42]}` means dig 42 survived placement of blueprint 142.
+
 **Offline checks.** Verify explicit and default selection against the native selector, multiple ingredients, missing stock, invalid materials, rotated footprints, world edges, duplicate and replacement orders, fog-safe failures, priority, order identity and scripted calls. Report any inability to reproduce native defaults before considering an alternative.
 
 ## Review 16 — `cancel` (approved design)
+
+**Cancellation counts.** Count only selected orders. See review 15 for placement feedback.
+
+**Offline trace.** Placement keeps both orders and errands. A dig takes the blueprint priority immediately and follows later changes, even when dig processing waits for materials. An uproot keeps its own priority. Cancellation or completion clears outstanding digs and uproots under the blueprint, including earlier orders. This can affect an uproot under a completed wire or pipe. Verify identity, priority and cleanup live.
+
+**Player test.** Duc marked a tile for digging, placed a ladder on the same tile and cancelled the ladder with the Buildings Only filter. The dig was gone afterward. Preserve this outcome. To distinguish replacement at placement from removal at cancellation, compare the dig order identity before placement, immediately after placement and after cancellation. Verify uproots separately.
 
 **Targeting.** Require exactly one of the following methods. Reject mixed or malformed requests before cancelling anything.
 
@@ -491,7 +521,7 @@ Skip this tool for First Night. After First Night, revisit it solely for colony 
 
 **Native cancellation.** Use the action vocabulary of `get_orders`. Include pending configuration and one-time actions where the player can cancel them. Never undo applied settings or initiate deconstruction. Cancel a whole order once when any selected cell intersects its footprint. Preserve unrelated orders sharing a cell or target. Follow native behavior for partial construction and material recovery. Respect fog in targeting, errors and totals. Retire cancelled IDs and issue fresh IDs for reissued orders.
 
-**Result.** Return the count of distinct orders actually cancelled and nonzero counts by action, e.g. `{"cancelled":2,"actions":{"dig":2}}`. Return `{"cancelled":0,"actions":{}}` for no matches. ID requests retain successful cancellations and report individual failures in an optional `errors` table, e.g. `{"fields":["id","reason"],"rows":[[83,"object_unavailable"]]}` for a stale ID.
+**Result.** Return the count of distinct selected orders actually cancelled and nonzero counts by action, e.g. `{"cancelled":2,"actions":{"dig":2}}`. Return `{"cancelled":0,"actions":{}}` for no matches. ID requests retain successful cancellations and report individual failures in an optional `errors` table, e.g. `{"fields":["id","reason"],"rows":[[83,"object_unavailable"]]}` for a stale ID.
 
 **Checks.** Cover clipping and signed dimensions, partial and repeated footprint hits, overlapping utility orders, action filters, mixed valid and stale IDs, duplicate IDs, completed building IDs, cancellation and reissue, fog and pending configuration affecting the same building.
 
@@ -501,7 +531,7 @@ Skip this tool for First Night. After First Night, revisit it solely for colony 
 
 **Drag semantics.** Treat waypoints as mouse positions in the world grid. Follow each horizontal or vertical segment in order, including endpoints, without duplicating a shared corner. Adjacent points and single-cell paths are valid. Use native drag behavior for spacing, rotated footprints, turns, revisits, obstructions and partial final footprints. Support all natively draggable types, including multi-cell buildings, ordinary tiles and farm tiles. Reject paths leaving the world. No artificial length cap.
 
-**Connections.** Preserve native branches, crossings and existing connections. Adjacency alone must not join parallel lines. Never route around obstacles, add bridges or optimize networks automatically. Revisit a separate `disconnect` tool for cutting connections without deconstruction.
+**Connections.** Preserve native branches, crossings and existing connections. A utility path does not connect to itself at a crossing or close its own loop in one drag. Use a second explicit `build` call for that connection. Adjacency alone must not join parallel lines. Never route around obstacles, add bridges or optimize networks automatically. Revisit a separate `disconnect` tool for cutting connections without deconstruction.
 
 **Example and response.** A call such as `{"type":"Wire","path":[[100,98],[110,98],[110,105]],"materials":["Copper Ore"],"priority":5}` requests an L-shaped run. For paths return a summary such as `{"placed":18,"joined_existing":0,"skipped":0,"materials":["Copper Ore"]}`. Count actual blueprints and preserve normal order IDs through `get_orders`. Respect player visibility in counts and failures.
 
@@ -530,11 +560,11 @@ Skip this tool for First Night. After First Night, revisit it solely for colony 
 
 ## Review 20 — `harvest` (approved for First Night)
 
-**Scope.** Set harvest-when-ready for wild or domesticated plants. Use a signed, clipped rectangle with optional `world` or a nonempty array of plant `ids`. Count each plant once. Default `enable` to true. Follow native behavior for ripe plants and cancellation when disabled. Leave uprooting separate. Inspection already reports `harvest_ready` and `auto_harvest`. Preserve the distinction in `get_orders` between explicit harvest orders on ripe plants and later automatic harvests.
+**Scope.** Set harvest-when-ready for wild or domesticated plants. Use a signed, clipped rectangle with optional `world` or a nonempty array of plant `ids`. Count each plant once. Default `enable` to true. Follow native behavior for ripe plants and cancellation when disabled. Disabling harvest also cancels a pending uproot on the selected plant. Inspection already reports `harvest_ready` and `auto_harvest`. Preserve the distinction in `get_orders` between explicit harvest orders on ripe plants and later automatic harvests.
 
-**Response.** Return `changed`, `unchanged`, `ready_now` and `harvest_when_ready`, plus individual ID failures only. Count ready plants regardless of whether the setting changed. Count a plant once in `changed` if its harvest setting or explicitly requested priority changes, even when both change. Otherwise count it in `unchanged`. Exclude failed IDs from the counts.
+**Response.** Return `changed`, `unchanged`, `ready_now` and `harvest_when_ready`, plus individual ID failures only. Count ready plants regardless of whether the setting changed. Count a plant once in `changed` if its harvest setting or applied priority changes, even when both change. Otherwise count it in `unchanged`. Exclude failed IDs from the counts.
 
-**Priority.** Preserve the existing value unless the caller supplies 1–9 or `"!"`. Verify that a farm set to 8 remains at 8 after disabling and re-enabling harvest, including when the plant and plot share a priority.
+**Priority.** Apply the supplied priority (1–9 or `"!"`) when enabling or disabling harvest. Omitting priority sets it to 5 and overwrites the existing value. Verify both directions starting at 8, including shared plant and plot priority, an explicit override to 7 and pending uproot cancellation on disable.
 
 ## Materials dictionary
 
@@ -542,9 +572,9 @@ Use [materials.csv](materials.csv) for the manually assigned, case-sensitive leg
 
 One `get_map` call can request multiple material categories. Return one synchronized board and legend per requested category. Show a visible element on every requested board it qualifies for. For example, requesting Metal and Gas adds two boards. Copper Gas appears at the same coordinates on both.
 
-**Material collisions.** Apply each filter independently. If two or more visible sources match that filter in one cell, show `*` and return the coordinates plus each matching source's kind and material ID. This includes sources with the same material. For example, a building made of Copper Ore and loose Copper Ore at its location produce `*` on Metal, with separate building and debris entries for `Cuprite`. The Debris board still shows `1` for that single loose item type. With only one matching source, use its normal filter symbol.
+**Material collisions.** Apply each filter independently. If two or more visible sources match that filter in one cell, show `*` and return the coordinates plus each matching source's kind and displayed material name. This includes sources with the same material. For example, a building made of Copper Ore and loose Copper Ore at its location produce `*` on Metal, with separate building and debris entries for `Copper Ore`. The Debris board still shows `1` for that single loose item type. With only one matching source, use its normal filter symbol.
 
-**Unassigned materials.** If a single visible source matches a requested material filter and has no symbol assigned in that column, show `@` and return its coordinates, source kind and exact material ID in structured data. This covers new elements and newly matching categories. Keep `*` for multiple matching sources and include every identity, even when some have no assigned symbol. A material that fails the filter never triggers `@`.
+**Unassigned materials.** If a single visible source matches a requested material filter and has no symbol assigned in that column, show `@` and return its coordinates, source kind and exact displayed material name in structured data. This covers new elements and newly matching categories. Keep `*` for multiple matching sources and include every identity, even when some have no assigned symbol. A material that fails the filter never triggers `@`.
 
 Direct searches for named materials belong to the `find` discussion at tool 8. The default terrain digits and fluids shortcuts stay unchanged. Each category distinguishes individual elements, including the phases of a metal. Each filter has its own alphabet of 62 letters and digits. Reserve punctuation for board markers.
 
@@ -822,7 +852,7 @@ Request `get_map({"x":100,"y":49,"w":12,"h":5,"anchor":"bottom_left"})`. Omittin
         "rows":[
           [13,"build","Cot",105,50,2,2,5],
           [14,"build","Cot",107,50,2,2,5],
-          [15,"build","InsulatedTile",109,49,1,1,7]
+          [15,"build","Insulated Tile",109,49,1,1,7]
         ]
       }
     },
@@ -870,15 +900,15 @@ Uppercase buildings, lowercase plants, digits for natural solids. Include compre
 
 | Symbols | Meanings in order |
 |---|---|
-| T I A M G L D | standard tile, insulated tile, airflow tile, mesh tile, glass tile, ladder, door |
+| T I A M G L D | standard tile, insulated tile, airflow tile, mesh tile, Window Tile, ladder, door |
 | S B O P F K W V | storage, other base, oxygen, power, furniture, food, plumbing, ventilation |
-| R H E N U C J X Z | refinement, HVAC, medicine, stations, utilities, automation, shipping, rocketry, uncategorized |
+| R H E N U C J X Z | refinement, Ventilation, medicine, Operations, utilities, automation, shipping, rocketry, uncategorized |
 | Q Y | reserved |
 | 1 2 3 4 5 6 | metal, mineral, filtration medium, consumable ore, organic, cultivable soil |
 | 7 8 9 | liquefiable, miscellaneous, uncategorized solids |
 | 0 | reserved |
 | a b c d e f | Arbor Tree, Bristle Blossom, Swamp Chard, Dusk Cap, decorative group, Oxyfern |
-| g h i j k l | Grubfruit Plant, Hexalent, Pincha Pepper, Bog Bucket, Buried Muckroot, Balm Lily |
+| g h i j k l | Grubfruit Plant, Hexalent, Pincha Pepperplant, Bog Bucket, Buried Muckroot, Balm Lily |
 | m n o p r s | Mealwood, Nosh Sprout, Buddy Bud, Spindly Grubfruit Plant, Thimble Reed, Sleet Wheat |
 | t u v w y z | Saturn Critter Trap, Gas Grass, Dasha Saltvine, Wheezewort, Waterweed, Sporechid |
 | q x | reserved |
@@ -941,12 +971,12 @@ Numbers in a list of lower bounds are inclusive, with the last band open-ended. 
 |---|---|
 | Oxygen | 3 very breathable, 2 breathable, 1 barely breathable, 0 unbreathable gas. Dot for vacuum, solids and liquids. Use native gas classifications. |
 | Temperature | Solids, liquids and gases. 0 below −100 °C. 1 through 9 then A, B, C start at −100, −20, 0, 10, 20, 30, 40, 75, 100, 200, 500, 1000 °C. Dot for vacuum. Dashboard follows ONI colors. |
-| Germs | Two boards for type and population. F food poisoning, S Slimelung, Z zombie spores, P floral scent, R radioactive contaminants, X other. Dot for none. Digits 1–9 count decimal digits capped at 9. Multiple sources use * on both boards with per-source type, source and count. |
+| Germs | Two boards for type and population. F food poisoning, S Slimelung, Z zombie spores, P floral scent, R Radioactive Contamination, X other. Dot for none. Digits 1–9 count decimal digits capped at 9. Multiple sources use * on both boards with per-source type, source and count. |
 | Light | 0 dark. 1 through 9 then A start at 1, 100, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000 lux. |
 | Decor | 0 neutral, a–e negative, A–E positive. Magnitudes start at 1, 30, 60, 90, 120. |
 | Radiation | Spaced Out when enabled. 0 none, 1 above zero and below 25. 2 through 9 then A start at 25, 50, 100, 200, 500, 1000, 2000, 5000, 10000 rads per cycle. |
 | Rooms | One classification board and its visible-symbol legend only. Use one permanent symbol per specialized room type and `.` for outside or miscellaneous. Omit room IDs, sizes, coordinates, footprints and all other per-room records. |
-| Farming | One board for all visible plants. Show `W` for wilted or `S` for stifled before showing growth or activity. Otherwise use `0`–`9` for tenths of growth, `H` for harvest ready and `A` for healthy plants without a harvestable growth cycle. Use `.` for a revealed cell with no plant. Use `inspect_cell` for player-visible growth progress and causes. |
+| Farming | One board for all visible plants. Show `W` for wilted or `S` for Halted Growth before showing growth or activity. Otherwise use `0`–`9` for tenths of growth, `H` for harvest ready and `A` for healthy plants without a harvestable growth cycle. Use `.` for a revealed cell with no plant. Use `inspect_cell` for player-visible growth progress and causes. |
 | Priorities | Separate existing-building and pending-order boards. `priorities.orders` includes all visible pending orders, including utilities, even when no utility overlay is selected. 1–9 standard, ! yellow alert, * overlaps with individual details, dot inapplicable. |
 | Materials | One board per requested category, each with its own dictionary. Ten categories available. No `All` option. |
 
@@ -954,7 +984,7 @@ Numbers in a list of lower bounds are inclusive, with the last band open-ended. 
 
 Room legend — B Barracks, U Luxury Barracks, P Private Bedroom, L Latrine, W Washroom, M Mess Hall, G Great Hall, Q Banquet Hall, K Kitchen, C Massage Clinic, H Hospital, E Power Plant, F Greenhouse, S Stable, A Laboratory, R Recreation Room, D Park, N Nature Reserve, X reserved.
 
-**Farming check.** At 75% growth, a healthy crop shows `7`. At the same growth percentage a stifled crop shows `S` and a wilted crop shows `W`. Once healthy again at 75%, it shows `7`. A healthy plant without a harvest cycle shows `A` and follows the same health rules.
+**Farming check.** At 75% growth, a healthy crop shows `7`. At the same growth percentage a crop with Halted Growth shows `S` and a wilted crop shows `W`. Once healthy again at 75%, it shows `7`. A healthy plant without a harvest cycle shows `A` and follows the same health rules.
 
 ### Outstanding map decisions and checks
 
