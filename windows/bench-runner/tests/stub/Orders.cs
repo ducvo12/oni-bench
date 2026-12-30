@@ -191,7 +191,7 @@ public static partial class Program {
             case "sweep":
                 var tags=go.GetComponent<KPrefabID>().tags;
                 if(on==tags.Contains("Garbage"))break;
-                if(on){tags.Add("Garbage");go.GetComponent<Clearable>().Mark(++handles);}else tags.Remove("Garbage");
+                if(on){tags.Add("Garbage");Swept(go.GetComponent<Clearable>());}else{tags.Remove("Garbage");Unswept(go);}
                 break;
             case "wrangle":go.GetComponent<Capturable>().asked=on;break;
             case "attack":go.GetComponent<FactionAlignment>().asked=on;break;

@@ -260,7 +260,7 @@ public sealed class Uprootable:Workable {
 public sealed class Harvestable:Workable {Chore chore;public void Mark(int id){chore=new Chore{id=id};}public void OnMarkedForHarvest(){chore=chore??new Chore();}public void Reaped(){chore=null;CanBeHarvested=false;}public void ForceCancelHarvest(object o){if(chore==null)return;chore=null;var d=GetComponent<HarvestDesignatable>();if(d)d.SetHarvestWhenReady(false);}public bool HasChore(){return chore!=null;}public bool CanBeHarvested;}
 public struct HandleVector<T> {public struct Handle {public int index;public bool IsValid(){return index!=0;}}}
 // Mod.cs calls Swept after the game has registered the item. The handle is the game's own and can come back.
-public sealed class Clearable:KMonoBehaviour {HandleVector<int>.Handle clearHandle;public void Mark(int n){clearHandle=new HandleVector<int>.Handle{index=n};BenchRun.Identity.Swept(this);}public void CancelClearing(){GetComponent<KPrefabID>().tags.Remove("Garbage");}}
+public sealed partial class Clearable:KMonoBehaviour {HandleVector<int>.Handle clearHandle;public void Mark(int n){clearHandle=new HandleVector<int>.Handle{index=n};BenchRun.Identity.Swept(this);}public void CancelClearing(){if(GetComponent<KPrefabID>().tags.Remove("Garbage"))Program.Unswept(gameObject);}}
 public class UtilityNetworkLink:KMonoBehaviour {public CellOffset link1,link2;public void GetCells(int cell,Orientation o,out int a,out int b){a=Grid.OffsetCell(cell,link1);b=Grid.OffsetCell(cell,link2);}}
 public sealed class WireUtilityNetworkLink:UtilityNetworkLink {}
 public sealed class LogicUtilityNetworkLink:UtilityNetworkLink {public LogicWire.BitDepth bitDepth;}
@@ -310,7 +310,7 @@ public static partial class GameTags {
     public static readonly Tag Egg=new Tag("Egg"),Seed=new Tag("Seed"),Clothes=new Tag("Clothes"),Suit=new Tag("Suit"),IndustrialProduct=new Tag("IndustrialProduct"),
         IndustrialIngredient=new Tag("IndustrialIngredient"),ManufacturedMaterial=new Tag("ManufacturedMaterial"),TechComponents=new Tag("TechComponents"),
         MedicalSupplies=new Tag("MedicalSupplies"),Medicine=new Tag("Medicine"),Dead=new Tag("Dead"),Stored=new Tag("Stored"),StoredPrivate=new Tag("StoredPrivate"),
-        Plant=new Tag("Plant"),Garbage=new Tag("Garbage");
+        Plant=new Tag("Plant"),Garbage=new Tag("Garbage"),BaseMinion=new Tag("BaseMinion");
     public static readonly Tag[] DisplayAsUnits={Seed,Egg};
 }
 public sealed class KPrefabID:KMonoBehaviour {
@@ -346,7 +346,7 @@ public sealed class Growing:KMonoBehaviour {
 public sealed class ReceptacleMonitor:KMonoBehaviour {public bool Replanted,working=true;public bool HasOperationalReceptacle(){return working;}public PlantablePlot Plot;public PlantablePlot GetReceptacle(){return Plot;}}
 public sealed class Edible:KMonoBehaviour {public float Calories;}
 public sealed class Equippable:KMonoBehaviour {}
-public sealed class Pickupable:KMonoBehaviour {public Component storage;public bool IsEntombed;}
+public sealed partial class Pickupable:KMonoBehaviour {public Component storage;public bool IsEntombed;}
 public sealed class Diggable:Workable {}
 public sealed class Moppable:Workable {}
 public sealed class OccupyArea:KMonoBehaviour {public ObjectLayer[] objectLayers;public CellOffset[] OccupiedCellsOffsets;}
@@ -567,7 +567,7 @@ public static partial class Program {
         string start=reader.Start();
         Console.WriteLine(start);
         foreach(var q in a.Skip(1)){
-            if(Ordering(worlds,reader,q) || Inspected(worlds,reader,q) || Configured(worlds,reader,q) || Worked(worlds,q) || Stocked(worlds,q) || Listed(worlds,q) || Researched(q) || Learned(worlds,reader,q) || Printed(worlds,q) || Dug(worlds,q) || Placing(worlds,reader,q) || Taking(worlds,reader,q) || Removing(worlds,reader,q) || Ranking(worlds,reader,q) || Reaping(worlds,reader,q) || Happens(q))continue;
+            if(Ordering(worlds,reader,q) || Inspected(worlds,reader,q) || Configured(worlds,reader,q) || Worked(worlds,q) || Stocked(worlds,q) || Listed(worlds,q) || Researched(q) || Learned(worlds,reader,q) || Printed(worlds,q) || Dug(worlds,q) || Placing(worlds,reader,q) || Taking(worlds,reader,q) || Removing(worlds,reader,q) || Ranking(worlds,reader,q) || Reaping(worlds,reader,q) || Sweeping(worlds,reader,q) || Happens(q))continue;
             // <world>,<left>,<bottom>,<width>,<height> is a map, <world>:<sections> a status, and reports|<cycles>|<metrics>|<expand> the Daily Reports
             Watch.On=true;
             string text=q.StartsWith("reports|")?BenchRun.ReportReader.Read(("s|get_"+q).Split('|')):q.Contains(':')?colony.Read(("s|get_status|"+q.Replace(':','|')).Split('|')):reader.Read(("s|get_map|"+q.Replace(',','|')).Split('|'));

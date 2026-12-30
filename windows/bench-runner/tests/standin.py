@@ -160,6 +160,12 @@ def wreck(marks, verb, asked, *more):
     return dict(marked=len(fresh), already_marked=len(chosen) - len(fresh), not_deconstructable=0, refused=refused, faults=[])
 
 
+def tidy(marks, verb, asked, *more):
+    """Two loose items, enough for the way of a call through the runner. test_sweep.py has the real rules."""
+    seen = wreck(marks, 'deconstruct_ids' if verb == 'sweep_ids' else verb, asked, *more)
+    return {k: v for k, v in seen.items() if k != 'not_deconstructable'}
+
+
 def rank(levels, verb, asked, *more):
     """Two settings, one of which two IDs lead to. Enough for the way of a call through the runner. test_priority.py has the real rules."""
     places = {(101, 206): 'o7101', (108, 206): 'o7102'}
@@ -221,7 +227,7 @@ def inspection(verb, asked, *more):
 
 
 def game():
-    tree, school, pod, blueprints, wrecks, levels, crops = Research(), Skills(), Pod(), [], set(), {}, {}
+    tree, school, pod, blueprints, wrecks, swept, levels, crops = Research(), Skills(), Pod(), [], set(), set(), {}, {}
     g = dict(phase='Ready', note='Ready', clock=76.1, goal=0, done=0, stock=820.0, digs=set(), plans=[], cots=[], dug=0)
 
     def report():
@@ -305,6 +311,8 @@ def game():
                     put('priority' + op.suffix, json.dumps(rank(levels, verb, x, y, *more) if verb == 'prioritize_ids' or x in worlds else {}))
                 elif verb in ('harvest_area', 'harvest_ids'):
                     put('harvest' + op.suffix, json.dumps(reap(crops, verb, x, y, *more) if verb == 'harvest_ids' or x in worlds else {}))
+                elif verb in ('sweep_area', 'sweep_ids'):
+                    put('sweep' + op.suffix, json.dumps(tidy(swept, verb, x, y, *more) if verb == 'sweep_ids' or x in worlds else {}))
                 elif verb in ('get_configure', 'configure'):
                     put('configure' + op.suffix, json.dumps(panel(verb, y)))
                 elif verb.startswith('inspect_'):
