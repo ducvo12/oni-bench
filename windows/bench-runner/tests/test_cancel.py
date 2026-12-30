@@ -126,7 +126,7 @@ class CancelTest(unittest.TestCase):
 
     def test_everything(self):
         """No area cap, all actions, and each order once."""
-        s = self.open('Valve', 'Door', steps=['mop=6,50', *(f'mark={a},{n}' for a, n in MARKS), 'ripe=Crop', 'harvest=Crop'])
+        s = self.open('Valve', 'Door', steps=['mop=6,50', *(f'mark={a},{n}' for a, n in MARKS), 'ripe=Crop', 'harvest=Crop', 'ore=Cuprite,Brick,5,27', 'haul=Brick,9,28'])
         s.set('Valve', flow_rate=5000)
         rows = s.list()
         self.assertEqual({r['action'] for r in rows}, set(orders.ACTIONS))

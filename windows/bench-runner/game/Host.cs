@@ -39,8 +39,9 @@ using UnityEngine;
 //                  or <session>|harvest_area|<world>|<left>|<bottom>|<right>|<top>|<1 or 0>|<priority> or <session>|harvest_ids|<plants>|<1 or 0>|<priority>, which write harvest.<n>. See HarvestOrder.cs,
 //                  or <session>|sweep_area|<world>|<left>|<bottom>|<right>|<top>|<priority> or <session>|sweep_ids|<items>|<priority>, which write sweep.<n>. See SweepOrder.cs,
 //                  or <session>|mop_area|<world>|<left>|<bottom>|<right>|<top>|<priority>, which writes mop.<n>. See MopArea.cs,
+//                  or <session>|move_dupes|<world>|<x>|<y>|<none or duplicants> or <session>|move_debris|<world>|<x>|<y>|<none or items>|<priority>, which write move.<n>. See MoveOrder.cs,
 //                  or <session>|get_printables|all or <session>|choose_printable|<offer>|<card or reject>|<world or 0>, which write printables.<n>. See PrintableReader.cs.
-//                  All only after map with x=1, which writes map.start. dig_area, place, drag, cancel_area, cancel_ids, deconstruct_area, deconstruct_ids, prioritize_area, prioritize_ids, harvest_area, harvest_ids, sweep_area, sweep_ids, mop_area, configure, set_research, learn_skill, set_chore_priority, set_schedule and choose_printable are the only ones of them
+//                  All only after map with x=1, which writes map.start. dig_area, place, drag, cancel_area, cancel_ids, deconstruct_area, deconstruct_ids, prioritize_area, prioritize_ids, harvest_area, harvest_ids, sweep_area, sweep_ids, mop_area, move_dupes, move_debris, configure, set_research, learn_skill, set_chore_priority, set_schedule and choose_printable are the only ones of them
 //                  that change something. The first get_printables of an offer makes the game roll its cards
 //   op.<n>.done    its outcome. After choose_printable also people=, how many duplicants live now
 //   alarms         the Automated Notifiers that have triggered. See NotifierWatch.cs. Also only after map with x=1
@@ -57,7 +58,7 @@ namespace BenchRun {
         string last;
         NativeDig dig;
         NativeBuild build;
-        IEnumerator<string> printing,digging,placing,cancelling,removing,ranking,reaping,sweeping,mopping;
+        IEnumerator<string> printing,digging,placing,cancelling,removing,ranking,reaping,sweeping,mopping,moving;
         bool failed;
         int frame=-1,pausedFrame=-1,startFrame,done;
         double pausedClock,startClock,nextLook;
@@ -97,6 +98,7 @@ namespace BenchRun {
             if(reaping!=null){Reap();return;}
             if(sweeping!=null){Sweep();return;}
             if(mopping!=null){Mop();return;}
+            if(moving!=null){Move();return;}
             if(s.Cancelled || phase()!="Paused" || SpeedControlScreen.Instance==null ||
                 Depth!=1){pausedFrame=-1;return;}
             if(pausedFrame<0 || Clock!=pausedClock){pausedFrame=frame;pausedClock=Clock;}
@@ -232,6 +234,18 @@ namespace BenchRun {
             Done(fault==null,fault??"written",detail,fault!=null && mopper.Began);
         }
 
+        // One step of move_dupes or move_debris. A failure after the first target ends the run, as for any other order.
+        void Move(){
+            string fault=null,detail=null;
+            try{
+                if(!moving.MoveNext())throw new InvalidOperationException("no answer");
+                if(moving.Current==null)return;
+                s.Publish("move."+(done+1),moving.Current);
+            }catch(Exception e){fault="move unavailable";detail=e.GetType().Name+". "+e.Message;}
+            moving=null;
+            Done(fault==null,fault??"written",detail,fault!=null && mover.Began);
+        }
+
         // One step of prioritize_area or prioritize_ids. A failure after the first change ends the run, as for any order.
         void Rank(){
             string fault=null,detail=null;
@@ -262,6 +276,7 @@ namespace BenchRun {
         HarvestOrder reaper;
         SweepOrder sweeper;
         MopArea mopper;
+        MoveOrder mover;
         ChoreReader chores;
         ScheduleReader schedules;
         NotifierWatch notifiers;
@@ -269,7 +284,7 @@ namespace BenchRun {
             int n=done+1;
             string request=s.Read("op."+n);
             var q=request.Split('|');
-            if(maps!=null && q[0]==s.Id && q.Length>2 && (q[1]=="get_printables" || q[1]=="choose_printable" || q[1]=="dig_area" && q.Length==8 || (q[1]=="place" || q[1]=="drag") && q.Length==8 || q[1]=="cancel_area" && q.Length==8 || q[1]=="cancel_ids" || q[1]=="deconstruct_area" && q.Length==9 || q[1]=="deconstruct_ids" && q.Length==4 || q[1]=="prioritize_area" && q.Length==9 || q[1]=="prioritize_ids" && q.Length==4 || q[1]=="harvest_area" && q.Length==9 || q[1]=="harvest_ids" && q.Length==5 || q[1]=="sweep_area" && q.Length==8 || q[1]=="sweep_ids" && q.Length==4 || q[1]=="mop_area" && q.Length==8)){
+            if(maps!=null && q[0]==s.Id && q.Length>2 && (q[1]=="get_printables" || q[1]=="choose_printable" || q[1]=="dig_area" && q.Length==8 || (q[1]=="place" || q[1]=="drag") && q.Length==8 || q[1]=="cancel_area" && q.Length==8 || q[1]=="cancel_ids" || q[1]=="deconstruct_area" && q.Length==9 || q[1]=="deconstruct_ids" && q.Length==4 || q[1]=="prioritize_area" && q.Length==9 || q[1]=="prioritize_ids" && q.Length==4 || q[1]=="harvest_area" && q.Length==9 || q[1]=="harvest_ids" && q.Length==5 || q[1]=="sweep_area" && q.Length==8 || q[1]=="sweep_ids" && q.Length==4 || q[1]=="mop_area" && q.Length==8 || q[1]=="move_dupes" && q.Length==6 || q[1]=="move_debris" && q.Length==7)){
                 if(!s.Fresh("heartbeat",5))throw new FormatException("No controller");
                 using(new FileStream(s.At("op."+n+".taken"),FileMode.CreateNew,FileAccess.Write,FileShare.None)){}
                 startFrame=frame;startClock=Clock;
@@ -281,6 +296,7 @@ namespace BenchRun {
                 else if(q[1]=="harvest_area" || q[1]=="harvest_ids")reaping=reaper.Start(q);
                 else if(q[1]=="sweep_area" || q[1]=="sweep_ids")sweeping=sweeper.Start(q);
                 else if(q[1]=="mop_area")mopping=mopper.Start(q);
+                else if(q[1]=="move_dupes" || q[1]=="move_debris")moving=mover.Start(q);
                 else printing=printables.Start(q);
                 return;
             }
@@ -304,7 +320,7 @@ namespace BenchRun {
             else if(m.Groups[2].Value=="build")build=new NativeBuild(new[]{new Order(Survey.Cot,x,y,Survey.Material)});
             else{
                 Map();
-                if(x==1){var worlds=new Worlds();maps=new MapReader(worlds);colony=new StatusReader(worlds);resources=new ResourceReader(worlds);buildable=new BuildReader(worlds);settings=new Configurator(worlds,maps);inspector=new InspectReader(worlds,maps);orders=new OrderReader(worlds,maps);finder=new FindReader(worlds,maps);skills=new SkillReader(worlds,maps);chores=new ChoreReader(skills);schedules=new ScheduleReader();printables=new PrintableReader(worlds,()=>Session.Now,Guid.NewGuid().ToString("N").Substring(0,8));area=new DigArea(worlds,()=>Session.Now,NativeDig.Blocked);blueprint=new BlueprintOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked,w=>Recount(w)==null);canceller=new CancelOrders(worlds,maps,()=>Session.Now,NativeDig.Blocked);remover=new DeconstructOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked);ranker=new PriorityOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked);reaper=new HarvestOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked);sweeper=new SweepOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked);mopper=new MopArea(worlds,()=>Session.Now,NativeDig.Blocked);notifiers=new NotifierWatch(worlds,()=>Clock);watch(notifiers);s.Publish("map.start",maps.Start());}
+                if(x==1){var worlds=new Worlds();maps=new MapReader(worlds);colony=new StatusReader(worlds);resources=new ResourceReader(worlds);buildable=new BuildReader(worlds);settings=new Configurator(worlds,maps);inspector=new InspectReader(worlds,maps);orders=new OrderReader(worlds,maps);finder=new FindReader(worlds,maps);skills=new SkillReader(worlds,maps);chores=new ChoreReader(skills);schedules=new ScheduleReader();printables=new PrintableReader(worlds,()=>Session.Now,Guid.NewGuid().ToString("N").Substring(0,8));area=new DigArea(worlds,()=>Session.Now,NativeDig.Blocked);blueprint=new BlueprintOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked,w=>Recount(w)==null);canceller=new CancelOrders(worlds,maps,()=>Session.Now,NativeDig.Blocked);remover=new DeconstructOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked);ranker=new PriorityOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked);reaper=new HarvestOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked);sweeper=new SweepOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked);mopper=new MopArea(worlds,()=>Session.Now,NativeDig.Blocked);mover=new MoveOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked);notifiers=new NotifierWatch(worlds,()=>Clock);watch(notifiers);s.Publish("map.start",maps.Start());}
                 Done(true,"written",null,false);
             }
         }

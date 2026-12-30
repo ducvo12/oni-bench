@@ -12,7 +12,7 @@ using UnityEngine;
 //   o0:schedule:7  a schedule, with a number from here. No object has the number 0
 //
 // The numbers from here are one sequence, so an order never gets one that was used before. Everything is of one game process, like the run. Mod.cs calls
-// Swept, Targeted, Awaited, Harvested and Grew from the only methods of the game that do these things, also between two readings. contract.ps1 checks that
+// Swept, Relocated, Targeted, Awaited, Harvested and Grew from the only methods of the game that do these things, also between two readings. contract.ps1 checks that
 // they are.
 namespace BenchRun {
     internal static class Identity {
@@ -48,6 +48,8 @@ namespace BenchRun {
             return marks.TryGetValue(c,out m)?m.Number:0;
         }
         public static void Swept(Clearable item){if(item)Renew(item);}                              // it is called only for a new mark
+        public static void Relocated(Movable item){if(item)Renew(item);}                            // also for a piece that is taken from a marked stack
+        public static int Of(Movable item){return marks.GetValue(item,k=>new Mark{Number=++numbers}).Number;}  // never 0, because a marker can have several from before the run
         public static void Targeted(FactionAlignment target,bool before){if(!before && target.IsPlayerTargeted())Renew(target);}
         public static bool Awaits(SuitLocker dock){return dock.smi!=null && dock.smi.sm.isWaitingForSuit.Get(dock.smi);}
         public static void Awaited(SuitLocker dock,bool before){if(!before)Renew(dock);}

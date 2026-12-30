@@ -43,6 +43,7 @@ namespace BenchRun {
         public object Priority,Reading;                             // Reading: what a wire, pipe or rail carries
         public int[] At;                                            // the revealed cells that it is on
         public Errand Errand;                                       // of the order configure
+        public Movable Item;                                        // of the order move_to. Go is the marker at the destination, which has the priority
         public bool Automatic;                                      // an errand that the game gave by itself, which nobody ordered
         public bool Utility,Solid;                                  // Solid: its tiles are filled by the building, not by the ground
         public int? Links;
@@ -435,6 +436,7 @@ namespace BenchRun {
                 foreach(var a in All<OccupyArea>())Fixed.Add(a.gameObject);
                 foreach(var d in All<Diggable>())Fixed.Add(d.gameObject);
                 foreach(var m in All<Moppable>())Fixed.Add(m.gameObject);
+                foreach(var m in All<CancellableMove>())Fixed.Add(m.gameObject);
                 Fixed.ExceptWith(Living);Fixed.ExceptWith(Loose);Loose.ExceptWith(Living);
             }
             public void Keep(Func<GameObject,bool> only){foreach(var all in new[]{Living,Fixed,Loose})all.RemoveWhere(go=>!only(go));}
@@ -512,7 +514,8 @@ namespace BenchRun {
             if((pickup && (pickup.storage || pickup.IsEntombed)) || (k && (k.HasTag(GameTags.Stored) || k.HasTag(GameTags.StoredPrivate))))return;
             var dig=go.GetComponent<Diggable>();
             var mop=go.GetComponent<Moppable>();
-            if(!dig && !mop && Hidden(go))return;
+            var haul=item?null:go.GetComponent<CancellableMove>();
+            if(!dig && !mop && !haul && Hidden(go))return;
             var receptacle=go.GetComponent<ReceptacleMonitor>();
             var uproot=go.GetComponent<Uprootable>();
             // Several wild plants lack the Plant tag, such as the Buried Muckroot and the Wheezewort.
@@ -576,6 +579,17 @@ namespace BenchRun {
             }else if(dig || mop){
                 type=Label(Grid.Element[cell].name);
                 order(dig?"dig":"mop",key);
+                return;
+            }else if(haul){
+                // One order for each item that is to come here, as the panel of the marker lists them, also while somebody carries it.
+                foreach(var there in haul.movingObjects){
+                    var moved=there==null?null:there.Get();
+                    if(!moved)continue;
+                    string kind;
+                    bool counted;
+                    type=Goods(moved.gameObject,out kind,out counted);
+                    order("move_to",key+":v"+Identity.Of(moved)).Item=moved;
+                }
                 return;
             }else if(pickup){
                 if(!pe || !k || pe.Mass<=0)return;

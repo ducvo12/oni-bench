@@ -118,6 +118,7 @@ namespace BenchRun {
                 case "dig":go.Trigger(Cancel,(object)BoxedBools.True);break;    // at once, without the animation, as when a world is taken away
                 case "deconstruct":go.GetComponent<Deconstructable>().CancelDeconstruction();break;
                 case "sweep":go.GetComponent<Clearable>().CancelClearing();break;
+                case "move_to":if(f.Item)go.GetComponent<CancellableMove>().OnCancel(f.Item);break;               // only this item. Others for the same tile stay
                 case "harvest":go.GetComponent<Harvestable>().ForceCancelHarvest(null);break;        // the order is the setting of the plant, so this turns it off, as in the game
                 case "uproot":go.GetComponent<Uprootable>().ForceCancelUproot(null);break;
                 case "wrangle":go.GetComponent<Capturable>().MarkForCapture(false);break;

@@ -88,6 +88,13 @@ try:
 except ToolError as error:
     return [done, get_chore_priorities()['priorities']['rows'], error.error]
 """
+SEND = """who = [row[0] for row in get_chore_priorities()['priorities']['rows']]
+done = move_to(dupe_ids=who, x=102, y=206)
+try:
+    move_to(dupe_ids=who, x=101, y=-5)
+except ToolError as error:
+    return [done, error.error['error']]
+"""
 SHIFTS = """table = get_schedules()['schedules']
 rows = [dict(zip(table['fields'], row)) for row in table['rows']]
 night = next(r['schedule_id'] for r in rows if r['dupe_ids'])
@@ -158,6 +165,9 @@ MOVES = dict(
                [call('run_script', code=SHIFTS)], [call('set_schedule', action='delete', schedule_id=6)], [call('set_schedule', action='delete', schedule_id=1)], [call('get_schedules')], [call('wait', seconds=30)], [call('get_sandstone')], [call('submit')]],
     chores=[[call('get_chore_priorities')], [call('get_map', overlays=['structures'])], [call('set_chore_priority', ids=[2, 1, 1, 9999], priorities={'größe': 0, 'Cooking': 5})], [call('set_chore_priority', ids=[1], priorities={'Magic': 5})],
             [call('set_chore_priority', ids=[1], priorities={'Cooking': 6})], [call('get_chore_priorities', ids=[9999, 1])], [call('run_script', code=CHOOSE)], [call('wait', seconds=30)], [call('get_sandstone')], [call('submit')]],
+    moves=[[call('get_chore_priorities')], [call('move_to', dupe_ids=[1, 9999, 1], x=101, y=206)], [call('move_to', debris_ids=[1], x=100, y=206, priority=7)], [call('move_to', dupe_ids=[1], x=101, y=-5)],
+           [call('move_to', dupe_ids=[1], x=1, y=1, world=3)], [call('move_to', dupe_ids=[1], debris_ids=[1], x=1, y=1)], [call('move_to', dupe_ids=[1], x=1, y=1, priority=5)],
+           [call('run_script', code=SEND)], [call('wait', seconds=30)], [call('get_sandstone')], [call('submit')]],
     mop=[[call('mop', x=103, y=206, w=-2, priority='!')], [call('mop', x=-10 ** 20, y=205, w=10 ** 21, h=3)], [call('mop', x=5, y=5, w=0)], [call('mop', x=1, y=1, world=3)], [call('mop', x=1)], [call('mop', ids=[1])],
          [call('run_script', code='return [mop(x=100, y=206)["marked"] for _ in range(2)]')], [call('wait', seconds=30)], [call('get_sandstone')], [call('submit')]],
     harvest=[[call('harvest', x=101, y=206)], [call('harvest', x=100, y=210, w=4, h=-10 ** 20, enable=False)], [call('harvest', x=101, y=206, w=8, priority='!')], [call('harvest', ids=[9999], enable=False)],

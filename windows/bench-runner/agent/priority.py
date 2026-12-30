@@ -15,7 +15,7 @@ REASONS = 'object_unavailable', 'not_prioritizable'
 DESCRIPTION = '\n\n'.join([
     'Sets the priority of errands, chosen by a rectangle or by IDs. `priority` is required: 1–9, or "!" for Yellow Alert. Give either `x` and `y` or `ids`, never both.',
     '**The game keeps one priority for each object.** All errands there share it: running a machine, its deliveries and repair, and also its deconstruction. So an order and its building are one setting. A farm plot and its plant are one too. '
-    'A blueprint, a tile to dig and a tile to mop have their own. A blueprint passes a new priority on to the digs that it needs.',
+    'A blueprint, a tile to dig and a tile to mop have their own. The move_to orders for one destination share one. A blueprint passes a new priority on to the digs that it needs.',
     '**Rectangle:** it starts at the tile `x`, `y`, and `w` and `h` are its signed width and height, both 1 if you omit them, as in `dig`. The starting tile counts, a positive length goes right or up and a negative one left or down. '
     'For example, {"x":100,"y":98,"w":10,"h":-3,"filters":["digging"],"priority":7} covers x 100–109 and y 96–98. If a length is 0, nothing is selected. There is no limit for the size, only the part inside the world counts, and your map view plays no part. '
     '`world` is a viewable world, or the one that get_map shows if you omit it. An object is taken as a whole if any revealed tile of it is inside. What has no priority to set is skipped.',
@@ -23,7 +23,7 @@ DESCRIPTION = '\n\n'.join([
     '- `construction`: blueprints, and buildings that are marked for deconstruction.\n'
     '- `digging`: tiles to dig.\n'
     '- `cleaning`: items to sweep, tiles to mop, and storage bins.\n'
-    '- `duties`: everything else, such as machines, doors, farm plots, wild plants, and critters to wrangle or attack.\n'
+    '- `duties`: everything else, such as machines, doors, farm plots, wild plants, critters to wrangle or attack, and destinations of move_to.\n'
     'For a finer choice, take the IDs from `get_orders`.',
     '**IDs:** `ids` are IDs of buildings and orders, also mixed, in any viewable worlds, for example {"ids":[42,57,83],"priority":8}. IDs of other objects with a priority work too. Do not add `x`, `y`, `w`, `h`, `world` or `filters`.',
     'The answer repeats `priority` and counts settings, not IDs:\n'

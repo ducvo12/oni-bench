@@ -1,6 +1,6 @@
 {
   "name": "map-v1",
-  "version": "1.24.0",
+  "version": "1.25.0",
   "server_name": "oni",
   "server": "agent/map_server.py",
   "uses": [
@@ -26,6 +26,7 @@
     "agent/harvest.py",
     "agent/sweep.py",
     "agent/mop.py",
+    "agent/move.py",
     "agent/configuration.py",
     "agent/inspection.py",
     "agent/scripting.py",
@@ -49,6 +50,7 @@
     "harvest",
     "sweep",
     "mop",
+    "move_to",
     "get_map",
     "get_status",
     "get_reports",
@@ -78,7 +80,7 @@
     "list_files",
     "delete_file"
   ],
-  "bridge": "run-calls/1+map+status+reports+resources+buildable+configure+inspect+orders+find+research+skills+printables+dig+build+cancel+deconstruct+priority+harvest+sweep+mop+chores+schedules",
+  "bridge": "run-calls/1+map+status+reports+resources+buildable+configure+inspect+orders+find+research+skills+printables+dig+build+cancel+deconstruct+priority+harvest+sweep+mop+chores+schedules+move",
   "calls": [
     "get_sandstone",
     "get_cots",
@@ -96,6 +98,8 @@
     "sweep_area",
     "sweep_ids",
     "mop_area",
+    "move_dupes",
+    "move_debris",
     "build_cot",
     "wait",
     "submit",

@@ -180,9 +180,10 @@ namespace BenchRun {
         // The object that has this key if the player can see and select it now. Gone, hidden and never there are the same answer, for an order as for an object.
         GameObject Find(string key){
             string own=key.Split(':')[0];
+            // The map knows which orders there are. What they belong to may be nothing that can be selected, such as the marker of move_to.
+            if(own!=key)throw new Refusal(maps.Look(worlds.All().Values,go=>MapReader.Key(go)==own,null).Any(f=>f.Key==key)?"not_configurable":"object_unavailable");
             var part=UnityEngine.Object.FindObjectsByType<KPrefabID>(FindObjectsSortMode.None).FirstOrDefault(k=>MapReader.Key(k.gameObject)==own);
             if(!part || !MapReader.Shown(part.gameObject,worlds.All().Values))throw new Refusal("object_unavailable");
-            if(own!=key)throw new Refusal(maps.Look(worlds.All().Values,go=>MapReader.Key(go)==own,null).Any(f=>f.Key==key)?"not_configurable":"object_unavailable");
             if(part.GetComponent<MinionIdentity>())throw new Refusal("not_configurable");
             return part.gameObject;
         }

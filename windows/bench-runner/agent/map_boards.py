@@ -177,7 +177,7 @@ FLUIDS = dict(o='Oxygen', p='Polluted Oxygen', c='Carbon Dioxide', h='Hydrogen G
               E='Petroleum', N='Liquid Naphtha', A='Ethanol', M='Magma', G='Molten Glass', T='Liquid Sulfur', R='molten metal', H='Liquid Hydrogen',
               L='Liquid Oxygen', C='Liquid Carbon Dioxide', K='Liquid Chlorine', Y='Liquid Methane', U='Liquid Nuclear Waste', V='Visco-Gel Fluid', Q='Super Coolant',
               X='other liquid')
-ORDERS = dict(dig='X', deconstruct='D', sweep='S', mop='M', harvest='H', uproot='U', wrangle='W', attack='A', disinfect='I', empty_pipe='E', configure='C')
+ORDERS = dict(dig='X', deconstruct='D', sweep='S', move_to='V', mop='M', harvest='H', uproot='U', wrangle='W', attack='A', disinfect='I', empty_pipe='E', configure='C')
 ACTIONS = {s: action.replace('_', ' ') for action, s in ORDERS.items()}
 DEBRIS = dict(F='food', S='seeds', E='eggs', M='manufactured item', C='clothing or equipment', B='bottled liquid or gas', X='other item')
 CARGO = dict(r='metal ore', R='refined metal', m='mineral', f='filtration medium', c='consumable ore', o='organic', s='soil', F='food', S='seeds',

@@ -5,7 +5,7 @@ use. This module validates a request, chooses the rows and only then gives short
 """
 from map_boards import Ids, ORDER, Refused
 
-ACTIONS = ['build', 'dig', 'deconstruct', 'sweep', 'mop', 'harvest', 'uproot', 'wrangle', 'attack', 'disinfect', 'empty_pipe', 'configure']
+ACTIONS = ['build', 'dig', 'deconstruct', 'sweep', 'move_to', 'mop', 'harvest', 'uproot', 'wrangle', 'attack', 'disinfect', 'empty_pipe', 'configure']
 PRIORITIES = [*range(1, 10), '!', None]
 
 DESCRIPTION = '\n\n'.join([
@@ -16,6 +16,7 @@ DESCRIPTION = '\n\n'.join([
     'The answer is one table with the columns of the orders in get_map: `id`, `action`, `target`, the bottom-left tile `x`, `y`, the size `w`, `h` and `priority`. Rows go from top to bottom and left to right. Several orders on one '
     'thing have a row and an ID each, and an order over several tiles has one row. {} means that no order matches.',
     'An order has an ID of its own, never that of its target. A finished building gets a new one, and so does an order that you give again after it was cancelled. Use `inspect_id` for the status, progress, materials and reachability.',
+    'move_to is a loose item that is to be brought to another tile. Its target is the item, and `x`, `y` is the destination. The orders for one destination share one priority.',
     'configure is something that was asked for with a control of the object and that still waits, in most cases for a duplicant: a setting, such as that of a door or a valve, or an action done once, such as empty_storage. '
     '`inspect_id` tells the object and what was asked for. In requested_changes an action has the setting "action". What applies at once is no order.',
     'Not listed: work that goes on without an order, such as deliveries, repairs, automatic disinfecting and the harvests that the game starts by itself when a plant is ripe. The game has no order for a single repair. `incomplete` true means that some controls could not be read, so an order may '

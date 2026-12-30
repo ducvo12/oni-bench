@@ -34,6 +34,7 @@ namespace BenchRun {
             harmony.Patch(AccessTools.Method(typeof(LogicAlarm),"OnLogicValueChanged"),new HarmonyMethod(typeof(RunMod),"BeforeSignal"),null,null,new HarmonyMethod(typeof(RunMod),"AfterSignal"));
             harmony.Patch(AccessTools.Method(typeof(GameUtil),"FocusCameraOnWorld"),new HarmonyMethod(typeof(RunMod),"BeforeCamera"));
             harmony.Patch(AccessTools.Method(typeof(GlobalChoreProvider),"RegisterClearable"),null,new HarmonyMethod(typeof(RunMod),"AfterSweep"));
+            harmony.Patch(AccessTools.Method(typeof(Movable),"MarkForMove"),null,new HarmonyMethod(typeof(RunMod),"AfterMove"));
             harmony.Patch(AccessTools.Method(typeof(FactionAlignment),"SetPlayerTargeted"),new HarmonyMethod(typeof(RunMod),"BeforeTarget"),new HarmonyMethod(typeof(RunMod),"AfterTarget"));
             harmony.Patch(AccessTools.Method(typeof(SuitLocker),"ConfigRequestSuit"),new HarmonyMethod(typeof(RunMod),"BeforeSuit"),new HarmonyMethod(typeof(RunMod),"AfterSuit"));
             foreach(var ask in new[]{AccessTools.Method(typeof(HarvestTool),"OnDragTool"),AccessTools.Method(typeof(HarvestDesignatable),"OnClickHarvestWhenReady")})
@@ -45,6 +46,7 @@ namespace BenchRun {
         static void AfterSignal(LogicAlarm __instance,bool __state){notifiers.After(__instance,__state);}      // also after an exception
         static bool BeforeCamera(){return !notifiers.Inside;}
         static void AfterSweep(Clearable __0){Identity.Swept(__0);}
+        static void AfterMove(Movable __instance){Identity.Relocated(__instance);}
         static void BeforeTarget(FactionAlignment __instance,out bool __state){__state=__instance.IsPlayerTargeted();}
         static void AfterTarget(FactionAlignment __instance,bool __state){Identity.Targeted(__instance,__state);}
         static void BeforeSuit(SuitLocker __instance,out bool __state){__state=Identity.Awaits(__instance);}

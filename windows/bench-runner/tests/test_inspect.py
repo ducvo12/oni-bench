@@ -330,7 +330,7 @@ class InspectTest(unittest.TestCase):
         self.assertEqual([b['type'] for b in got['buildings']], ['Tile'], 'the old tile and its replacement are two things')
         order = got['orders'][0]
         self.assertEqual({k: order[k] for k in order if k != 'id'}, dict(action='build', target='Metal Tile', world=1, x=11, y=34, w=1, h=1, orientation=None, priority=5, progress_pct=25,
-                                                                         status=['Waiting for Copper Ore'], reachable=True, building_id=None))
+                                                                         status=['Waiting for Copper Ore'], reachable=True, building_id=None, debris_id=None))
         self.assertNotEqual(order['id'], got['buildings'][0]['id'])
         self.assertEqual(got['materials'], [dict(order_id=order['id'], material='Copper Ore', requested_kg=100, delivered_kg=40), dict(order_id=order['id'], material='Sandstone', requested_kg=50, delivered_kg=0)])
         got = s.cells((20, 11), (17, 34), (22, 9), (20, 20), filters=['orders'])['orders']

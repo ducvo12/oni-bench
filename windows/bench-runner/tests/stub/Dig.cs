@@ -21,6 +21,7 @@ public static partial class Grid {
         static bool On(GameObject g,int layer){
             if(layer==(int)ObjectLayer.DigPlacer)return g.parts.OfType<Diggable>().Any();
             if(layer==(int)ObjectLayer.MopPlacer)return g.parts.OfType<Moppable>().Any();
+            if(layer==(int)ObjectLayer.MovePlacer)return g.parts.OfType<CancellableMove>().Any(m=>m.isSpawned);
             return g.parts.OfType<Building>().Any(b=>(int)(b.layer??b.Def.ObjectLayer)==layer || (b.layer??b.Def.ObjectLayer)==b.Def.ObjectLayer && b.Def.TileLayer!=ObjectLayer.NumLayers && (int)b.Def.TileLayer==layer) && !g.parts.OfType<Constructable>().Any(c=>!c.isSpawned && g.parts.OfType<Rotatable>().Any());      // one that can be turned is there when it starts
         }
         public GameObject this[int c,int layer]{get{Watch.Cell(c,"objects");return UnityEngine.Object.World.FirstOrDefault(g=>g.Cells().Contains(c) && On(g,layer));}}

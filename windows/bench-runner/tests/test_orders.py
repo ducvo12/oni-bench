@@ -100,7 +100,7 @@ class OrdersTest(unittest.TestCase):
     # ---- what is listed
 
     def test_every_action(self):
-        s = self.open('Valve', steps=['mop=6,50', *(f'mark={a},{n}' for a, n in MARKS)])
+        s = self.open('Valve', steps=['mop=6,50', *(f'mark={a},{n}' for a, n in MARKS), 'ore=Cuprite,Brick,5,27', 'haul=Brick,9,28'])
         s.set('Valve', flow_rate=5000)
         rows = s.list()
         self.assertEqual({r['action'] for r in rows}, set(orders.ACTIONS))

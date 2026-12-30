@@ -98,6 +98,15 @@ class Skills:
         return dict(accepted=True, points=0)
 
 
+def move(verb, x, y, keys, level=None):
+    """There is one duplicant who goes anywhere, and nothing that can be brought. test_move.py has the real rules."""
+    if x < 0 or int(y) < 0:
+        return dict(problem='out_of_bounds')
+    keys = [] if keys == 'none' else keys.split(';')
+    refused = [[k, 'object_unavailable'] for k in keys if verb == 'move_debris' or k != Chores.key]
+    return dict(accepted=len(keys) - len(refused), refused=refused, faults=[])
+
+
 class Chores:
     """One duplicant with two categories, enough for the way of a call through the runner. test_chores.py has the real rules."""
     key, names = 'o7777', ['Größe', 'Cooking']
@@ -397,6 +406,8 @@ def game():
                     put('harvest' + op.suffix, json.dumps(reap(crops, verb, x, y, *more) if verb == 'harvest_ids' or x in worlds else {}))
                 elif verb in ('sweep_area', 'sweep_ids'):
                     put('sweep' + op.suffix, json.dumps(tidy(swept, verb, x, y, *more) if verb == 'sweep_ids' or x in worlds else {}))
+                elif verb in ('move_dupes', 'move_debris'):
+                    put('move' + op.suffix, json.dumps(move(verb, int(y), *more) if x in worlds else {}))
                 elif verb == 'mop_area':
                     put('mop' + op.suffix, json.dumps(wipe(mops, y, *more[:3]) if x in worlds else {}))
                 elif verb in ('get_configure', 'configure'):
