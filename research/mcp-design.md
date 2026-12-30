@@ -2,13 +2,13 @@
 
 ## Session recap — December 29, 2026
 
-**Next steps.** Implement the approved Windows follow-ups, then `sweep`, `mop`, chore priorities and schedules.
+**Next steps.** Implement the approved Windows follow-ups, then `sweep`, `mop`, chore priorities, schedules and `move_to`.
 
 **Windows checkpoint.** Windows reported `harvest` pushed to main at `79f14f0`. Offline only. 564 runner tests passed, 432 contract checks passed on rebuild and 50 interface tests ran with 10 skipped. Baseline unchanged. The terminology audit was read-only.
 
 **Follow-up checks.** Cancelling a harvest disables auto-harvest. A plot and its plant share a priority count. Disabling harvest cancels pending uproots. Omitted priority resets affected harvest and dig priorities to 5. The first approved live check should cover headless Printing Pod card generation, paused placement, Yellow Alert and large calls.
 
-**Resume at review 27, `move_to`.** Review 19 approves `set_priority` with native filters and shared priority counts. Review 18 approves `deconstruct` by layer or building ID. Review 16 approves `cancel` by rectangle or order IDs. Reviews 15 and 17 combine single placement and drag paths in `build`. Review 14 approves `dig` with signed rectangles and world-boundary clipping. Reviews 13, 29 and 30 approve `get_printables` and `choose_printable`, including rejection. Reviews 12 and 26 approve `get_skills` and `learn_skill` together for First Night, following research. Review 11 defers `get_progress`. Keep `get_events` on hold until the `advance` review (32).
+**Resume at review 31, `batch`.** Review 19 approves `set_priority` with native filters and shared priority counts. Review 18 approves `deconstruct` by layer or building ID. Review 16 approves `cancel` by rectangle or order IDs. Reviews 15 and 17 combine single placement and drag paths in `build`. Review 14 approves `dig` with signed rectangles and world-boundary clipping. Reviews 13, 29 and 30 approve `get_printables` and `choose_printable`, including rejection. Reviews 12 and 26 approve `get_skills` and `learn_skill` together for First Night, following research. Review 11 defers `get_progress`. Keep `get_events` on hold until the `advance` review (32).
 
 - **Working offline.** `get_map` has 41 boards including conditional radiation. `get_status` has eight sections. The two tools share world and object IDs. Live verification is outstanding. Keep the six-tool baseline as the default.
 - **Offline tested on Windows.** `get_reports` covers current and historical Daily Reports, metric selection and optional expansions per metric.
@@ -51,7 +51,7 @@ For each tool, start with the pinned schema and the actual C# handler. Identify 
 
 ## Shared order priority convention
 
-For `dig`, `build`, `deconstruct`, `harvest`, `sweep` and `mop`, make `priority` optional. Include this wording in each agent-facing parameter description and declare the default in the schema.
+For `dig`, `build`, `deconstruct`, `harvest`, `sweep`, `mop` and debris-only `move_to`, make `priority` optional. Include this wording in each agent-facing parameter description and declare the default in the schema.
 
 > Accepts integers 1–9 or `"!"` for Yellow Alert. Omitting priority applies 5, overwriting existing priorities wherever the native action sets priority.
 
@@ -402,7 +402,7 @@ Include native power use and generation, consumption and production rates, heat,
 
 ## Review 7 — `get_orders`
 
-**Approved scope.** Provide a quick read-only list of outstanding player-visible orders. Include build (including utilities), dig, deconstruct, sweep, mop, harvest, uproot, wrangle, attack, disinfect and empty pipe. Omit repairs because there is no one-time repair order. Include pending configuration work such as enabling or disabling a building and adjusting a valve. Count a requested change once. Exclude completed and cancelled orders, routine automatic work and internal delivery or work steps.
+**Approved scope.** Provide a quick read-only list of outstanding player-visible orders. Include build (including utilities), dig, deconstruct, sweep, debris relocation, mop, harvest, uproot, wrangle, attack, disinfect and empty pipe. Omit repairs because there is no one-time repair order. Include pending configuration work such as enabling or disabling a building and adjusting a valve. Count a requested change once. Exclude completed and cancelled orders, routine automatic work and internal delivery or work steps.
 
 **Approved First Night contract.** Default to all visible pending orders in the active map world, including blocked and unreachable orders outside the viewport. Optional `world` selects another viewable world without moving the map. Match any value within each of `actions`, `targets` and `priorities`, and require all supplied filters to match. Use the map’s compact `orders` columns (`id`, `action`, `target`, `x`, `y`, `w`, `h`, `priority`). Preserve overlapping orders and return each multi-cell order once. Use `null` for absent priority. No artificial row cap.
 
@@ -610,6 +610,16 @@ Skip this tool for First Night. After First Night, revisit it solely for colony 
 - `{"action":"delete","schedule_id":43}` follows native deletion restrictions and reassignment rules. Never invent a fallback schedule.
 
 **Checks.** Verify native labels, activity coverage, settings and restrictions against the installed panel. Check first and last blocks, current activity readback, malformed timetables without partial edits, duplicate names, stale IDs, mixed assignment outcomes, occupied schedule deletion, cross-world assignments, direct and scripted calls. Expose no hidden assignments, automatic optimization or benchmark-specific advice.
+
+## Review 27 — `move_to` (approved for First Night)
+
+**Selection.** Require exactly one nonempty array, `dupe_ids` or `debris_ids`, plus integer destination `x` and `y`. Optional `world` defaults to the active map world. Reject mixed targeting before acting. Process each distinct ID once. Keep the simulation paused and the viewport unchanged. Respect native destination and world restrictions. Never teleport or substitute a destination.
+
+**Duplicants.** For `{"dupe_ids":[1,2,3],"x":105,"y":98}`, issue native Move To commands with immediate player-visible reachability feedback. Respect incapacitation and native replacement behavior. Reject `priority`. Exclude direct movement commands from `get_orders`, `cancel` and `set_priority`. Provide no workarounds, strategic advice, route hints or internal navigation costs in agent-facing content.
+
+**Debris.** For `{"debris_ids":[42,57],"x":105,"y":98,"priority":7}`, issue native hauling orders to the specified cell. Use the shared priority convention. Expose outstanding player-visible relocation orders through `get_orders` and inspection, with distinct order and item IDs. Support native cancellation and reprioritization through `cancel` and `set_priority`. Keep sweeping to storage separate. Verify native stack handling and report any partial quantity controls for review.
+
+**Feedback and checks.** Keep successes and return the count of accepted commands plus individual failures only, e.g. `{"accepted":2,"errors":{"fields":["id","reason"],"rows":[[3,"unreachable"]]}}`. Acceptance does not establish arrival. Respect fog and stale ID rules. Verify mixed results, repeated commands, priority defaults, cancellation, order identity and scripted calls. Check actual movement after time resumes in an approved live run.
 
 ## Materials dictionary
 
