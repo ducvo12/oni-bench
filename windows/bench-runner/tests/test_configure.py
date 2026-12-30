@@ -334,7 +334,7 @@ class RunnerTest(test_run.RunTest):
 
     def test_configure_through_the_runner(self):
         """Rehearsal.exe with the profile, and the real server. The game, Codex and the model are stand-ins."""
-        done = self.attend('trial', 'configure', '--set', 'profile=map-v1')
+        done = self.attend('trial', 'configure', '--config', 'map-v1')
         self.assertIsNone(done['stopped'], done['stopped'])
         self.assertEqual([c['tool'] for c in done['toolCalls']], ['get_map', 'get_configure', *['configure'] * 6, 'submit'])
         _, look, good, bad, gone, act, copy, both = (json.loads(c['result'][0]) for c in done['toolCalls'][:8])

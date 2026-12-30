@@ -445,7 +445,7 @@ raise ValueError([sent["accepted"], brought["accepted"], stale["errors"]["rows"]
             self.assertIn(word, tool['description'])
 
     def test_profiles(self):
-        new, old = (config.resolve('five-cots', dict(profile=p))['profile'] for p in ('map-v1', 'baseline-v1'))
+        new, old = (config.resolve(c)['profile'] for c in ('map-v1', 'five-cots'))
         self.assertIn('move_to', new['tools'])
         self.assertLessEqual({'move_dupes', 'move_debris'}, set(new['calls']))
         self.assertIn('move', new['bridge'].split('+'))
@@ -458,9 +458,9 @@ class RunnerTest(test_run.RunTest):
 
     def test_moving_through_the_runner(self):
         """Rehearsal.exe with the profile, and the real server. The game, Codex and the model are stand-ins."""
-        out = self.attend('trial', 'moves', '--set', 'profile=map-v1')
+        out = self.attend('trial', 'moves', '--config', 'map-v1')
         self.assertIsNone(out['stopped'], out['stopped'])
-        self.assertEqual([c['tool'] for c in out['toolCalls']], ['get_chore_priorities'] + ['move_to'] * 6 + ['run_script', 'wait', 'get_sandstone', 'submit'])
+        self.assertEqual([c['tool'] for c in out['toolCalls']], ['get_chore_priorities'] + ['move_to'] * 6 + ['run_script', 'advance', 'get_sandstone', 'submit'])
         said = [json.loads(c['result'][0]) for c in out['toolCalls'][1:8]]
         self.assertEqual(said[0], done(1, errors=dict(fields=['id', 'reason'], rows=[[9999, GONE]])))
         self.assertEqual(said[1], done(errors=dict(fields=['id', 'reason'], rows=[[1, GONE]])))

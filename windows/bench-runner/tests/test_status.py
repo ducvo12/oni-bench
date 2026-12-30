@@ -236,10 +236,10 @@ class RunnerTest(test_run.RunTest):
 
     def test_status_through_the_runner(self):
         """Rehearsal.exe with the profile, and the real server. The game, Codex and the model are stand-ins."""
-        done = self.attend('trial', 'status', '--set', 'profile=map-v1')
+        done = self.attend('trial', 'status', '--config', 'map-v1')
         self.assertIsNone(done['stopped'], done['stopped'])
         said = [(c['tool'], c['result'][0]) for c in done['toolCalls']]
-        self.assertEqual([name for name, _ in said], ['get_status', 'get_status', 'wait', 'get_status', 'get_status', 'get_map', 'submit'])
+        self.assertEqual([name for name, _ in said], ['get_status', 'get_status', 'advance', 'get_status', 'get_status', 'get_map', 'submit'])
         first, second, other = (json.loads(said[i][1]) for i in (0, 1, 3))
         self.assertEqual(list(first), ['time', 'population', 'active_world', 'worlds', 'duplicants', 'alerts', 'research', 'schedules', 'printing'])
         self.assertIn('Unknown section', second['error'])

@@ -480,7 +480,7 @@ namespace BenchRun {
         static bool Feature(OccupyArea area){
             return area && area.objectLayers!=null && area.objectLayers.Contains(ObjectLayer.Building);
         }
-        static int[] Occupied(int cell,Building b,OccupyArea area){
+        internal static int[] Occupied(int cell,Building b,OccupyArea area){
             int[] all=b && b.Def!=null?b.Def.PlacementOffsets.Select(o=>Grid.OffsetCell(cell,b.GetRotatedOffset(o))).ToArray():
                 area && area.OccupiedCellsOffsets!=null?area.OccupiedCellsOffsets.Select(o=>Grid.OffsetCell(cell,o)).ToArray():null;
             return all==null || all.Length==0?new[]{cell}:all;

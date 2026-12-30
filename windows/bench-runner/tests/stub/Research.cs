@@ -42,7 +42,7 @@ public sealed class Research {
     static readonly string[] types={"basic","advanced","space","nuclear","orbital"};
     public readonly List<TechInstance> techs=new List<TechInstance>();
     public readonly List<string> stations=new List<string>();
-    public TechInstance active;
+    TechInstance activeResearch;public TechInstance active{get{return activeResearch;}set{activeResearch=value;}}
     List<TechInstance> queued=new List<TechInstance>();
     public TechInstance GetActiveResearch(){return active;}
     public TechInstance Get(Tech tech){return techs.FirstOrDefault(t=>t.tech==tech);}

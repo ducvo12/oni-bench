@@ -290,7 +290,7 @@ raise ValueError([first["marked"], again["already_marked"], len(rows), deep["too
             self.assertIn(word, tool['description'])
 
     def test_profiles(self):
-        new, old = (config.resolve('five-cots', dict(profile=p))['profile'] for p in ('map-v1', 'baseline-v1'))
+        new, old = (config.resolve(c)['profile'] for c in ('map-v1', 'five-cots'))
         self.assertIn('mop', new['tools'])
         self.assertIn('mop_area', new['calls'])
         self.assertIn('mop', new['bridge'].split('+'))
@@ -303,9 +303,9 @@ class RunnerTest(test_run.RunTest):
 
     def test_mop_through_the_runner(self):
         """Rehearsal.exe with the profile, and the real server. The game, Codex and the model are stand-ins."""
-        out = self.attend('trial', 'mop', '--set', 'profile=map-v1')
+        out = self.attend('trial', 'mop', '--config', 'map-v1')
         self.assertIsNone(out['stopped'], out['stopped'])
-        self.assertEqual([c['tool'] for c in out['toolCalls']], ['mop'] * 6 + ['run_script', 'wait', 'get_sandstone', 'submit'])
+        self.assertEqual([c['tool'] for c in out['toolCalls']], ['mop'] * 6 + ['run_script', 'advance', 'get_sandstone', 'submit'])
         said = [json.loads(c['result'][0]) for c in out['toolCalls'][:7]]
         self.assertEqual(said[:4], [counts(2), counts(3, 2, 1, 6), counts(), dict(error='World unavailable')])
         self.assertTrue('y is missing' in said[4]['error'] and 'ids' in said[5]['error'], said[4:6])

@@ -67,7 +67,7 @@ public sealed class Movable:Workable {
         BenchRun.Identity.Relocated(this);                              // as Mod.cs does it
     }
     public void OnClickCancel(){Did.It("cancel haul "+GetComponent<KSelectable>().shown);if(StorageProxy)StorageProxy.GetComponent<CancellableMove>().OnCancel(this);}
-    public void ClearMove(){IsMarkedForMove=false;proxy=null;GetComponent<KSelectable>().group.all.RemoveAll(e=>e.item.Id=="MarkedForMove");}
+    public void ClearMove(){BenchRun.Endings.Moved(this);IsMarkedForMove=false;proxy=null;GetComponent<KSelectable>().group.all.RemoveAll(e=>e.item.Id=="MarkedForMove");}
     // A duplicant takes a part of a marked stack, which gets the same destination.
     public void Split(Movable part){part.proxy=proxy;part.MarkForMove();}
 }

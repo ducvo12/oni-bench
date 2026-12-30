@@ -428,7 +428,7 @@ class RunnerTest(test_run.RunTest):
 
     def test_inspect_through_the_runner(self):
         """Rehearsal.exe with the profile, and the real server. The game, Codex and the model are stand-ins."""
-        done = self.attend('trial', 'inspect', '--set', 'profile=map-v1')
+        done = self.attend('trial', 'inspect', '--config', 'map-v1')
         self.assertIsNone(done['stopped'], done['stopped'])
         self.assertEqual([c['tool'] for c in done['toolCalls']], ['get_map', 'inspect_cell', 'inspect_id', 'inspect_dupe', 'inspect_cell', 'inspect_cell', 'inspect_id', 'submit'])
         _, cell, by_id, dupe, large, bad, gone = (json.loads(c['result'][0]) for c in done['toolCalls'][:7])

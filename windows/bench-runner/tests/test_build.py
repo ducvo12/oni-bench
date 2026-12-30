@@ -744,7 +744,7 @@ raise ValueError([[r["placed"], r["joined_existing"], r["skipped"]] for r in (fi
 
     def test_profiles(self):
         """baseline-v1 has no build, and both keep build_cot."""
-        new, old = (config.resolve('five-cots', dict(profile=p))['profile'] for p in ('map-v1', 'baseline-v1'))
+        new, old = (config.resolve(c)['profile'] for c in ('map-v1', 'five-cots'))
         self.assertEqual(('build' in new['tools'], 'build_cot' in new['tools'], {'place', 'drag'} <= set(new['calls']), 'build' in new['bridge'].split('+')), (True, True, True, True))
         self.assertEqual(('build' in old['tools'], 'build_cot' in old['tools'], bool({'place', 'drag'} & set(old['calls'])), old['bridge']), (False, True, False, 'run-calls/1'))
         self.assertNotIn('build', [t['name'] for t in server.TOOLS])
@@ -755,9 +755,9 @@ class RunnerTest(test_run.RunTest):
 
     def test_build_through_the_runner(self):
         """Rehearsal.exe with the profile, and the real server. The game, Codex and the model are stand-ins."""
-        done = self.attend('trial', 'build', '--set', 'profile=map-v1')
+        done = self.attend('trial', 'build', '--config', 'map-v1')
         self.assertIsNone(done['stopped'], done['stopped'])
-        self.assertEqual([c['tool'] for c in done['toolCalls']], ['build'] * 6 + ['run_script', 'wait', 'get_sandstone', 'submit'])
+        self.assertEqual([c['tool'] for c in done['toolCalls']], ['build'] * 6 + ['run_script', 'advance', 'get_sandstone', 'submit'])
         first, again, tile, world, bad, line, script = (json.loads(c['result'][0]) for c in done['toolCalls'][:7])
         self.assertEqual((first['accepted'], first['materials'], list(first)), (True, ['Sandstone'], ['accepted', 'id', 'materials']))
         self.assertEqual(again, TAKEN)

@@ -558,7 +558,7 @@ raise ValueError([first["errors"]["rows"], first["cancelled"], rest["actions"], 
             self.assertIn(word, tool['description'])
 
     def test_profiles(self):
-        new, old = (config.resolve('five-cots', dict(profile=p))['profile'] for p in ('map-v1', 'baseline-v1'))
+        new, old = (config.resolve(c)['profile'] for c in ('map-v1', 'five-cots'))
         self.assertIn('cancel', new['tools'])
         self.assertLessEqual({'cancel_area', 'cancel_ids'}, set(new['calls']))
         self.assertIn('cancel', new['bridge'].split('+'))
@@ -571,9 +571,9 @@ class RunnerTest(test_run.RunTest):
 
     def test_cancel_through_the_runner(self):
         """Rehearsal.exe with the profile, and the real server. The game, Codex and the model are stand-ins."""
-        out = self.attend('trial', 'cancel', '--set', 'profile=map-v1')
+        out = self.attend('trial', 'cancel', '--config', 'map-v1')
         self.assertIsNone(out['stopped'], out['stopped'])
-        self.assertEqual([c['tool'] for c in out['toolCalls']], ['dig', 'build', *['cancel'] * 5, 'run_script', 'wait', 'get_sandstone', 'submit'])
+        self.assertEqual([c['tool'] for c in out['toolCalls']], ['dig', 'build', *['cancel'] * 5, 'run_script', 'advance', 'get_sandstone', 'submit'])
         said = [json.loads(c['result'][0]) for c in out['toolCalls'][:8]]
         self.assertEqual((said[0]['marked'], said[1]['id']), (2, 1))
         self.assertEqual(said[2], dict(done(build=1), errors=dict(fields=['id', 'reason'], rows=[[9999, GONE]])))
@@ -581,7 +581,7 @@ class RunnerTest(test_run.RunTest):
         self.assertEqual(said[4], done(dig=2))
         self.assertEqual((said[5], 'either' in said[6]['error']), (dict(error='World unavailable'), True))
         self.assertEqual(said[7], [done(dig=1), NONE])
-        self.assertEqual([c['result'][0] for c in out['toolCalls'][8:]], ['269.9', '820', 'Submitted'], 'nothing was dug')
+        self.assertEqual([c['result'][0] for c in out['toolCalls'][8:]], [test_run.SLEPT, '820', 'Submitted'], 'nothing was dug')
         log = (self.folder / 'calls.log').read_text(encoding='utf-8-sig')
         self.assertIn('cancel_ids|o7001', log)
         self.assertIn('cancel_area|1|100|-1|103|210|dig,sweep', log)

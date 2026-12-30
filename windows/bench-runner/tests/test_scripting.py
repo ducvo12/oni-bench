@@ -464,10 +464,10 @@ except ToolError as failed:
     def test_time_and_the_end_stay_outside(self):
         s, asked = self.open(), []
         s.server.mail.ask = lambda line: asked.append(line) or 'Success'
-        for call in 'wait(seconds=30)', 'submit()', 'run_script(code="return 1")':
+        for call in 'advance(seconds=30)', 'submit()', 'run_script(code="return 1")', 'batch(calls=[dict(tool="advance", args=dict(seconds=1))])':
             got = self.fails(s, 'script_error', f'build_cot(x=1, y=2)\n{call}\nbuild_cot(x=3, y=4)')
             self.assertEqual((got['type'], got['completed'], 'not_available_in_scripts' in got['message'], got['line']), ('ToolError', dict(build_cot=1), True, 2))
-        self.assertEqual(asked, ['build_cot|1|2'] * 3)
+        self.assertEqual(asked, ['build_cot|1|2'] * 4)
         self.assertEqual(self.script(s, 'return build_cot(x=1, y=2)'), 'Success')
         s.server.mail.ask = lambda line: 'Error'
         self.assertEqual(self.fails(s, 'script_error', 'build_cot(x=1, y=2)')['message'], 'build_cot: Error')
@@ -559,19 +559,19 @@ class RunnerTest(test_run.RunTest):
 
     def test_scripts_through_the_runner(self):
         """Rehearsal.exe with the profile, and the real server and isolation. The game, Codex and the model are stand-ins."""
-        done = self.attend('trial', 'script', '--set', 'profile=map-v1')
+        done = self.attend('trial', 'script', '--config', 'map-v1')
         self.assertIsNone(done['stopped'], done['stopped'])
-        self.assertEqual([c['tool'] for c in done['toolCalls']], ['get_map', 'write_file', 'run_script', 'get_status', 'run_script', 'wait', 'run_script', 'inspect_id', 'list_files', 'submit'])
+        self.assertEqual([c['tool'] for c in done['toolCalls']], ['get_map', 'write_file', 'run_script', 'get_status', 'run_script', 'advance', 'run_script', 'inspect_id', 'list_files', 'submit'])
         said = [c['result'][0] for c in done['toolCalls']]
         self.assertEqual(json.loads(said[2]), dict(tables=['debris'], applied=dict(sweep_only=True)))
         self.assertNotIn('Research complete', said[3], 'the script saw it')
         self.assertEqual({k: v for k, v in json.loads(said[4]).items() if k in ('type', 'line', 'completed')}, dict(type='ToolError', line=2, completed=dict(dig=1)))
-        self.assertEqual(said[5], '269.9', 'only the direct wait took time')
+        self.assertEqual(said[5], test_run.SLEPT, 'only the direct advance took time')
         self.assertEqual(json.loads(said[6]), [['debris'], dict(n=2)], 'the files stay when time passes')
         self.assertEqual([r[0] for r in json.loads(said[8])['files']['rows']], ['notes/seen.py', 'scripts/look.py'])
         log = (self.folder / 'calls.log').read_text(encoding='utf-8-sig')
         self.assertEqual([line.split('|')[2] for line in log.splitlines()],
-                         ['get_map', 'get_map', 'get_status', 'get_reports', 'inspect_id', 'configure', 'get_status', 'dig_area', 'wait', 'inspect_id', 'submit'], 'each inner call is counted')
+                         ['get_map', 'get_map', 'get_status', 'get_reports', 'inspect_id', 'configure', 'get_status', 'dig_area', 'advance', 'inspect_id', 'submit'], 'each inner call is counted')
         self.assertEqual((self.folder / 'commands.log').read_text().split('\n')[:-1], ['load', 'advance 15 1 Standard', 'advance 30 3 Standard', 'save'])
         # What the model received in the whole run has nothing of what only the script read.
         entries = [json.loads(line) for line in (self.folder / 'server.jsonl').read_text(encoding='utf-8').splitlines()]
@@ -585,7 +585,7 @@ class RunnerTest(test_run.RunTest):
         self.assertEqual(outputs, said[:len(outputs)])
         self.assertNotIn('oxygen_generation', json.dumps(outputs))
         before = self.folder
-        self.attend('trial', 'inspect', '--set', 'profile=map-v1')
+        self.attend('trial', 'inspect', '--config', 'map-v1')
         self.assertTrue((before / 'workspace/scripts/look.py').exists())
         self.assertNotEqual(self.folder, before)
         self.assertFalse((self.folder / 'workspace').exists(), 'a new run has none of it')

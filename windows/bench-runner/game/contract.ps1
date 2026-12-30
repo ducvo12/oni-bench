@@ -141,8 +141,8 @@ Confirm-That (@($game.GetType('WorldInventory').Fields | Where-Object {$_.Name -
 Confirm-That (@($bridgeModule.GetType('Bench.Bridge').Fields | Where-Object {$_.Name -eq 'phase' -and $_.IsStatic -and "$($_.FieldType)" -eq 'System.String'}).Count -eq 1) 'the bridge has the static text field phase'
 Confirm-That (@($own.Types | Where-Object {"$($_.BaseType)" -eq 'KMod.UserMod2'}).Count -eq 1) 'the helper has exactly one mod entry point'
 $used=@($own.GetMemberReferences() | ForEach-Object {"$_"})
-$forbidden=@($used | Where-Object {$_ -match 'BuildingDef::(TryPlace|TryReplaceTile|Build|Instantiate)\(|::KInstantiate|::Instantiate|SimMessages::|::PlaceDig|ObjectLayerIndexer::set_Item|SpeedControlScreen::(Pause|Unpause|SetSpeed|TogglePause)|SaveLoader::|LoadScreen::|::set_timeScale|::set_captureDeltaTime|MaterialNeeds::UpdateNeed|KPlayerPrefs::|DebugHandler::set_|::set_SandboxModeActive|::(ActiveWorldStarWipe|TimelapseModeOverrideActiveWorld|SetDiscovered|LookAtSurface|RevealSurface|RevealHiddenY)\(|Grid::Reveal|Notifier::(Add|Remove)|Notification::(Clear|set_)|NotificationManager::|Messenger::|Research::(Set(?!ActiveResearch\()|Cancel|Complete|GetOrAdd|Add)|ResearchScreen::(?!CancelResearch\()|Immigration::(End|set_)|ReportManager::(ReportValue|OnNightTime)|DailyReport::(GetEntry|AddData|\.ctor)|ReportEntry::(Add|\.ctor)|NoteStorage::|ReportScreen::'})
-Confirm-That ($used.Count -gt 0 -and !$forbidden) "no direct placement, spawning, digging, pausing, saving, loading, revealing, dismissing notifications or changing reports ($($used.Count) member references) $forbidden"
+$forbidden=@($used | Where-Object {$_ -match 'BuildingDef::(TryPlace|TryReplaceTile|Build|Instantiate)\(|::KInstantiate|::Instantiate|SimMessages::|::PlaceDig|ObjectLayerIndexer::set_Item|SpeedControlScreen::(SetSpeed|TogglePause)|SaveLoader::|LoadScreen::|::set_timeScale|::set_captureDeltaTime|MaterialNeeds::UpdateNeed|KPlayerPrefs::|DebugHandler::set_|::set_SandboxModeActive|::(ActiveWorldStarWipe|TimelapseModeOverrideActiveWorld|SetDiscovered|LookAtSurface|RevealSurface|RevealHiddenY)\(|Grid::Reveal|Notifier::(Add|Remove)|Notification::(Clear\(|set_)|NotificationManager::|Messenger::|Research::(Set(?!ActiveResearch\()|Cancel|Complete|GetOrAdd|Add)|ResearchScreen::(?!CancelResearch\()|Immigration::(End|set_)|ReportManager::(ReportValue|OnNightTime)|DailyReport::(GetEntry|AddData|\.ctor)|ReportEntry::(Add|\.ctor)|NoteStorage::|ReportScreen::'})
+Confirm-That ($used.Count -gt 0 -and !$forbidden) "no direct placement, spawning, digging, changing the speed, saving, loading, revealing, dismissing notifications or changing reports ($($used.Count) member references) $forbidden"
 $writes=@($own.Types | Where-Object {$_.Namespace -in 'BenchRun','CotPilot','DigPilot','NativePlacement'} | ForEach-Object {$_.Methods;$_.NestedTypes | ForEach-Object {$_.Methods}} | Where-Object {$_.HasBody} | ForEach-Object {$_.Body.Instructions} |
     Where-Object {"$($_.OpCode)" -match '^stfld|^stsfld' -and "$($_.Operand.DeclaringType.Scope)" -ne "$($own.Name)"} | ForEach-Object {"$($_.Operand)"} |
     Where-Object {$_ -ne 'System.Int32 HarmonyLib.HarmonyMethod::priority'})
@@ -710,8 +710,69 @@ Test-Fact MovePickupableChore .ctor @('PrimaryElement::get_Mass','MovePickupable
 foreach($maker in 'CreateBaseOreTemplates','CreateLooseEntity'){Test-Fact EntityTemplates $maker @('Movable>') @() 'loose items can be moved'}
 $moves=@($own.Types | Where-Object {$_.Namespace -eq 'BenchRun'} | ForEach-Object {$t=$_;Get-Code @($t) | Where-Object {$_ -match '^callv?i?r?t? ' -and $_ -match ' (Movable::(?!get_|Can|Has)|MoveToLocationMonitor/Instance::(?!Has)|CancellableMove::(?!get_)|MoveToLocationTool::|Navigator::(?!CanReach))'} | ForEach-Object {$t.Name+' '+($_ -replace '^\S+ \S+ |\(.*','')}} | Sort-Object -Unique) -join ', '
 Confirm-That ($moves -eq 'CancelOrders CancellableMove::OnCancel, MoveOrder Movable::MoveToLocation, MoveOrder Movable::OnClickCancel, MoveOrder MoveToLocationMonitor/Instance::MoveToLocation') "only move_to moves anybody or anything: $moves"
+# What advance of map-v1 relies on. Endings.cs learns from these methods how an order ends, and AdvanceWatch.cs stops time. Mono can put a short method that others call directly into their code,
+# before Mod.cs gets to it, so all of these have at least 20 bytes or are virtual
+$pausing=@($own.Types | Where-Object {$_.Namespace -eq 'BenchRun'} | ForEach-Object {$t=$_;Get-Code @($t) | Where-Object {$_ -match 'SpeedControlScreen::(Pause|Unpause)\('} | ForEach-Object {$t.Name+' '+($_ -replace '^\S+ \S+ |\(.*','')}} | Sort-Object -Unique) -join ', '
+Confirm-That ($pausing -eq 'AdvanceWatch SpeedControlScreen::Pause, AdvanceWatch SpeedControlScreen::Unpause') "only advance stops time, and nothing starts it: $pausing"
+$hooks='Constructable.FinishConstruction Constructable.OnCleanUp Cancellable.OnCancel CancellableDig.OnCancel Diggable.OnSolidChanged Diggable.OnWorkTick Moppable.TryDestroy StandardChoreBase.Succeed StandardChoreBase.Cancel Clearable.CancelClearing Clearable.OnAbsorb Movable.ClearMove Movable.OnCleanUp Workable.CompleteWork Research.CheckBuyResearch MinionIdentity.OnDied Game.Update' -split ' '
+$odd=@($hooks | Where-Object {$h=$_;$t,$n=$h -split '\.';$x=@($game.GetType($t).Methods | Where-Object {$_.Name -eq $n});$x.Count -ne 1 -or !$x[0].HasBody -or $x[0].HasGenericParameters -or ($x[0].Body.CodeSize -lt 20 -and !$x[0].IsVirtual)})
+Confirm-That (!$odd) "each of the $($hooks.Count) methods that Mod.cs watches for advance exists once and is long enough $odd"
+$source=[IO.File]::ReadAllText("$PSScriptRoot\Mod.cs")
+$mine=@([regex]::Matches($source,'hook\(typeof\((\w+)\),"(\w+)"') | ForEach-Object {$_.Groups[1].Value+'.'+$_.Groups[2].Value})+'Game.Update'
+$odd=@(Compare-Object @($mine | Sort-Object) @($hooks+'BuildingDef.Build' | Sort-Object) | ForEach-Object {"$($_.SideIndicator)$($_.InputObject)"})
+Confirm-That (!$odd) "and these are the ones it watches $odd"
+$build=@($game.GetType('BuildingDef').Methods | Where-Object {$_.Name -eq 'Build' -and (@($_.Parameters | ForEach-Object {"$($_.ParameterType)"}) -join ' ') -eq 'System.Int32 Orientation Storage System.Collections.Generic.IList`1<Tag> System.Single System.String System.Boolean System.Single'})
+Confirm-That ($build.Count -eq 1 -and "$($build[0].ReturnType)" -eq 'UnityEngine.GameObject') 'a blueprint becomes the building that this returns'
+Test-Fact Constructable FinishConstruction @('Constructable::UnmarkArea','UnityEngine.GameObject BuildingDef::Build(System.Int32,Orientation,Storage,System.Collections.Generic.IList`1<Tag>,System.Single,System.String,System.Boolean,System.Single)') @() 'when it is finished'
+Test-Fact Constructable OnCompleteWork @('Constructable::FinishConstruction') @() 'by a duplicant'
+Test-Fact Cancellable OnCancel @('TracesExtesions::DeleteObject') @() 'cancelling takes a blueprint or a marker away'
+$heirs=@($types | Where-Object {"$($_.BaseType)" -eq 'Cancellable'} | ForEach-Object {$_.Name} | Sort-Object) -join ' '
+Confirm-That ($heirs -eq 'CancellableDig CancellableMove') "with two exceptions: $heirs"
+Test-Fact CancellableDig OnCancel @('CancellableDig::DoCancelAnim','CancellableDig::OnAnimationDone') @() 'a dig goes with an animation'
+Test-Fact Diggable OnWorkTick @('Diggable::DoDigTick','Diggable::WillDigTile','Diggable::WillDigBackwall','stfld System.Boolean Diggable::isDigComplete') @() 'a dig is complete when a duplicant has dug it out'
+Test-Fact Diggable OnSolidChanged @('stfld System.Boolean Diggable::isDigComplete') @() 'or when the tile has gone in another way'
+$ends=@(foreach($t in $types){foreach($f in $t.Methods){if($f.HasBody -and @($f.Body.Instructions | Where-Object {"$($_.OpCode) $($_.Operand)" -match '^stfld System.Boolean Diggable::isDigComplete'}).Count){"$($t.Name).$($f.Name)"}}}) | Sort-Object -Unique
+Confirm-That ("$ends" -eq 'Diggable.OnSolidChanged Diggable.OnWorkTick') "nothing else completes a dig: $ends"
+Test-Fact Moppable TryDestroy @('TracesExtesions::DeleteObject') @() 'the marker of a mop goes when it has nothing to mop'
+$heirs=@($types | Where-Object {$n="$($_.BaseType)";while($n -and $n -notmatch '^StandardChoreBase$'){$n=$parents[$n]};$n} | Where-Object {@($_.Methods | Where-Object {$_.Name -in 'Succeed','Cancel' -and $_.IsVirtual}).Count} | ForEach-Object {$_.FullName})
+Confirm-That (!$heirs) "every errand succeeds and is cancelled in the same way $heirs"
+Test-Fact StandardChoreBase Succeed @('StandardChoreBase::RemoveFromProvider','Chore::onComplete','StandardChoreBase::End') @() 'an errand is done'
+Test-Fact StandardChoreBase Cancel @('StandardChoreBase::RemoveFromProvider','StandardChoreBase::End') @('Chore::onComplete') 'or taken back'
+foreach($p in 'Deconstructable','Uprootable','Harvestable','Capturable','Disinfectable','EmptyConduitWorkable','EmptySolidConduitWorkable'){
+    $makes=@(Get-Code @($game.GetType($p)) | Where-Object {$_ -match "^newobj .*WorkChore``1<$p>::\.ctor"})
+    Confirm-That ($makes.Count -gt 0) "the errand of $p is a WorkChore of it"
+}
+Test-Fact Storage Store @('Transform::set_parent','ldc.i4 856640610','Pickupable::TryAbsorb') @() 'an item has the storage as its parent when it is told, or goes into what is there'
+Test-Fact Clearable OnStore @('Clearable::CancelClearing') @() 'a swept item loses its mark when somebody picks it up'
+Test-Fact Clearable CancelClearing @('stfld System.Boolean Clearable::isMarkedForClear') @() 'as it does when it is taken away'
+Test-Fact Clearable OnAbsorb @('GetComponent<Clearable>','Clearable::isMarkedForClear','Clearable::MarkForClear') @() 'and a pile that takes another one in takes its mark over'
+Test-Fact Movable ClearMove @('stfld System.Boolean Movable::isMarkedForMove','Movable::ClearStorageProxy') @() 'an item that is not to be moved any more'
+Test-Fact Movable OnCleanUp @('Movable::isMarkedForMove','CancellableMove::RemoveMovable') @() 'or that is gone'
+Test-Fact Workable CompleteWork @('Workable::OnCompleteWork') @() 'a duplicant has done something at an object'
+Test-Fact Research CheckBuyResearch @('Research::activeResearch','TechInstance::Purchased') @() 'a technology is learned'
+Test-Fact MinionIdentity OnDied @('Components/Cmps`1<MinionIdentity>::Remove') @() 'a duplicant has died'
+Test-Fact DeathMonitor/Instance Kill @('DeathMonitor::death') @() 'of a cause that it knows by then'
+Test-Fact Notification IsReady @('Notification::get_GameTime','Notification::get_Delay') @() 'a notification can come with a delay'
+Test-Fact NotificationScreen Update @('NotificationScreen::pendingNotifications','Notification::IsReady','NotificationScreen::AddNotification','Notification::expires','NotificationScreen::lifetime') @() 'before the screen has it, and some go after a while'
+Test-Fact NotificationScreen OnClick @('Notification::clearOnClick') @() 'or with a click'
+# The titles of alerts in agent/advance.py are texts of the installed game, without links
+$list=[regex]::Matches([IO.File]::ReadAllText("$PSScriptRoot\..\agent\advance.py"),'(?m)^    ([''"])(.+)\1: ''(STRINGS\.[\w.]+)'',$')
+$texts=@{};$context=$null
+foreach($line in [IO.File]::ReadLines((Join-Path $m '..\StreamingAssets\strings\strings_template.pot'))){
+    if($line -match '^msgctxt "(.+)"'){$context=$Matches[1]}elseif($context -and $line -match '^msgid "(.*)"'){$texts[$context]=($Matches[1] -replace '\\"','"' -replace '<[^>]*>','').Trim();$context=$null}
+}
+$odd=@($list | Where-Object {$texts[$_.Groups[3].Value] -cne $_.Groups[2].Value} | ForEach-Object {$_.Groups[2].Value})
+Confirm-That ($list.Count -eq 95 -and !$odd) "all $($list.Count) titles are texts of the game $odd"
+$read=@{};foreach($t in $types){if($t.FullName -notmatch '^STRINGS'){foreach($f in $t.Methods){if($f.HasBody){foreach($i in $f.Body.Instructions){if("$($i.OpCode)" -eq 'ldsfld' -and "$($i.Operand)" -match '^LocString (STRINGS\.\S+)::(\w+)$'){$read[(($Matches[1] -replace '/','.')+'.'+$Matches[2])]=1}}}}}}
+# Those of status items get their text by the name of the item
+$items=@{};foreach($t in $types){foreach($f in $t.Methods){if($f.HasBody){$text=$null;$names=@();foreach($i in $f.Body.Instructions){$x="$($i.OpCode) $($i.Operand)";if($x -match '^ldstr (\w+)$'){$names+=$Matches[1]}elseif($x -match 'StatusItem::AddNotification\('){$names | ForEach-Object {$items[$_.ToUpperInvariant()]=1}}}}}}
+# and those of illnesses by the name of the illness
+$ill=@($game.GetType('Database.Sicknesses').Methods | Where-Object {$_.Name -eq '.ctor'} | ForEach-Object {$_.Body.Instructions} | ForEach-Object {if("$($_.OpCode) $($_.Operand)" -match '^newobj .*Klei\.AI\.(\w+)::'){$Matches[1].ToUpperInvariant()}})
+Test-Fact Klei.AI.Sickness .ctor @('ldstr STRINGS.DUPLICANTS.DISEASES.','ldstr .NAME') @() 'the title of its alert'
+$odd=@($list | ForEach-Object {$_.Groups[3].Value} | Where-Object {!$read[$_] -and !($_ -match '\.DISEASES\.(\w+)\.NAME$' -and $Matches[1] -in $ill) -and !($_ -match 'STATUSITEMS\.(\w+)\.NOTIFICATION' -and $items[$Matches[1]])})
+Confirm-That (!$odd) "and the game uses each of them $odd"
 # Private fields that MapReader.cs reads to tell a reissued order from the old one, the notifications for StatusReader.cs, and the signal for NotifierWatch.cs
-foreach($f in 'NotificationScreen::notifications System.Collections.Generic.List`1<Notification>','Uprootable::chore Chore','Harvestable::chore Chore','Capturable::chore Chore','Disinfectable::chore Chore','EmptyConduitWorkable::chore Chore','EmptySolidConduitWorkable::chore Chore','LogicAlarm::wasOn System.Boolean'){
+foreach($f in 'NotificationScreen::notifications System.Collections.Generic.List`1<Notification>','NotificationScreen::pendingNotifications System.Collections.Generic.List`1<Notification>','Diggable::isDigComplete System.Boolean','Research::activeResearch TechInstance','Uprootable::chore Chore','Harvestable::chore Chore','Capturable::chore Chore','Disinfectable::chore Chore','EmptyConduitWorkable::chore Chore','EmptySolidConduitWorkable::chore Chore','LogicAlarm::wasOn System.Boolean'){
     $t,$n,$k=$f -split '::| '
     Confirm-That (@($game.GetType($t).Fields | Where-Object {$_.Name -eq $n -and !$_.IsPublic -and !$_.IsStatic -and "$($_.FieldType)" -eq $k}).Count -eq 1) "$t.$n is a private $k"
 }

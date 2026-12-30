@@ -442,51 +442,46 @@ class ActionsTest(unittest.TestCase):
         self.assertIsNone(s.step('alarms'))
         s.set('Notifier', zoom=True)
         s.then('signal=Notifier,0', 'signal=Notifier,1', 'signal=Notifier,1')
-        first = dict(n=1, clock=126, pause=False, zoom=True, key=s.keys['Notifier'], world=1, x=17, y=42)
+        first = dict(n=1, clock=126, title='', pause=False, zoom=True, key=s.keys['Notifier'], world=1, x=17, y=42)
         self.assertEqual(s.step('alarms'), dict(triggers=[first], faults=[]), 'only when the signal turns green')
         self.assertIsNone(s.step('alarms'), 'nothing new')
         s.set('Notifier', pause=True, zoom=False)
         s.then('now=1,30', 'signal=Notifier,0', 'signal=Notifier,1')
-        self.assertEqual(s.step('alarms')['triggers'], [first, dict(first, n=2, clock=630, pause=True, zoom=False)], 'with the options of that moment')
+        self.assertEqual(s.step('alarms')['triggers'], [first, dict(first, n=2, clock=630, title='', pause=True, zoom=False)], 'with the options of that moment')
         s.then('gone=nobody', 'signal=Broken Reader,1')
         self.assertEqual(len(s.step('alarms')['triggers']), 3)
 
     def test_a_hidden_notifier_tells_no_place(self):
         code, lines = self.run_reader('seen', 'panels', 'works', 'signal=Hidden Notifier,1', 'alarms')
         self.assertEqual(code, 0, lines)
-        self.assertEqual(json.loads(lines[-1])['triggers'], [dict(n=1, clock=126, pause=True, zoom=True)])
+        self.assertEqual(json.loads(lines[-1])['triggers'], [dict(n=1, clock=126, title='', pause=True, zoom=True)])
 
 
 class NotifiersTest(unittest.TestCase):
-    """agent/notifiers.py: what a trigger means for the saved views. `advance` will use it."""
+    """agent/notifiers.py: what the triggers of an advance mean for the saved views"""
 
     def trigger(self, n=1, pause=False, zoom=True, world=1, x=50, y=60):
         t = dict(n=n, clock=5, pause=pause, zoom=zoom)
         return t if world is None else dict(t, key=f'o{n}', world=world, x=x, y=y)
 
-    def test_new_ones_and_interrupts(self):
-        text = json.dumps(dict(triggers=[self.trigger(1, pause=True), self.trigger(2), self.trigger(3)], faults=[]))
-        self.assertEqual([t['n'] for t in notifiers.new(text, 1)], [2, 3])
-        self.assertEqual(notifiers.new(text, 3), [])
-        self.assertFalse(notifiers.interrupts(notifiers.new(text, 1)), 'zoom alone wakes nobody')
-        self.assertTrue(notifiers.interrupts(notifiers.new(text, 0)))
-        self.assertFalse(notifiers.interrupts([]))
-
     def test_zoom_moves_the_view_of_its_world(self):
+        """That world is the current one afterwards."""
         view = dict(x=10, y=10, w=40, h=20, anchor='center')
         state = dict(world=1, views={'1': view, '2': dict(view, anchor='bottom_left')}, ids={'o9': 1}, last=1)
         before = json.dumps(state)
         after, told = notifiers.zoomed(state, [self.trigger()])
         self.assertEqual(after, dict(state, views=dict(state['views'], **{'1': dict(view, x=50, y=60)})), 'the size stays, and so does everything else')
-        self.assertEqual(told, [dict(world=1, notifier='o1', view=dict(view, x=50, y=60))])
+        self.assertEqual(told, [dict(world=1, x=50, y=60)])
         self.assertEqual(json.dumps(state), before, 'the saved state is not touched here')
         after, told = notifiers.zoomed(state, [self.trigger(world=2)])
         self.assertEqual(after['views']['2'], dict(x=30, y=50, w=40, h=20, anchor='bottom_left'), 'in the middle, whatever the anchor')
-        self.assertEqual((after['world'], after['views']['1']), (1, view), 'the other world and the choice of the current one stay')
+        self.assertEqual((after['world'], after['views']['1'], told), (2, view, [dict(world=2, x=50, y=60)]), 'the view of the other world stays')
         after, told = notifiers.zoomed(state, [self.trigger(world=7)])
         self.assertEqual((after['views']['7']['x'], after['views']['7']['y'], len(told)), (50, 60, 1), 'a world without a view gets one')
         after, told = notifiers.zoomed(state, [self.trigger(1, x=1), self.trigger(2, x=2), self.trigger(3, world=2)])
-        self.assertEqual((after['views']['1']['x'], [t['notifier'] for t in told]), (2, ['o2', 'o3']), 'the last one of each world')
+        self.assertEqual((after['world'], after['views']['1']['x'], [(t['world'], t['x']) for t in told]), (2, 2, [(1, 2), (2, 50)]), 'the last one of each world, and the last one of all at the end')
+        after, told = notifiers.zoomed(state, [self.trigger(1, world=2), self.trigger(2)])
+        self.assertEqual((after['world'], [t['world'] for t in told]), (1, [2, 1]))
 
     def test_no_zoom_no_change(self):
         state = dict(world=1, views={'1': dict(x=50, y=60, w=40, h=20, anchor='center')}, ids={}, last=0)

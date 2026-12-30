@@ -1,6 +1,6 @@
 {
   "name": "map-v1",
-  "version": "1.25.0",
+  "version": "1.26.0",
   "server_name": "oni",
   "server": "agent/map_server.py",
   "uses": [
@@ -29,6 +29,9 @@
     "agent/move.py",
     "agent/configuration.py",
     "agent/inspection.py",
+    "agent/advance.py",
+    "agent/events.py",
+    "agent/batch.py",
     "agent/scripting.py",
     "agent/script_host.py",
     "agent/sandbox.py",
@@ -41,7 +44,7 @@
     "get_cots",
     "dig",
     "build_cot",
-    "wait",
+    "advance",
     "submit",
     "build",
     "cancel",
@@ -73,6 +76,8 @@
     "inspect_cell",
     "inspect_id",
     "inspect_dupe",
+    "get_events",
+    "batch",
     "run_script",
     "read_file",
     "write_file",
@@ -80,7 +85,7 @@
     "list_files",
     "delete_file"
   ],
-  "bridge": "run-calls/1+map+status+reports+resources+buildable+configure+inspect+orders+find+research+skills+printables+dig+build+cancel+deconstruct+priority+harvest+sweep+mop+chores+schedules+move",
+  "bridge": "run-calls/1+map+status+reports+resources+buildable+configure+inspect+orders+find+research+skills+printables+dig+build+cancel+deconstruct+priority+harvest+sweep+mop+chores+schedules+move+advance",
   "calls": [
     "get_sandstone",
     "get_cots",
@@ -101,7 +106,7 @@
     "move_dupes",
     "move_debris",
     "build_cot",
-    "wait",
+    "advance",
     "submit",
     "get_map",
     "get_status",

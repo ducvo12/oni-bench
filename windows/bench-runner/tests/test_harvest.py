@@ -422,7 +422,7 @@ raise ValueError([off, again["unchanged"], stale["errors"]["rows"], on["changed"
             self.assertIn(word, tool['description'])
 
     def test_profiles(self):
-        new, old = (config.resolve('five-cots', dict(profile=p))['profile'] for p in ('map-v1', 'baseline-v1'))
+        new, old = (config.resolve(c)['profile'] for c in ('map-v1', 'five-cots'))
         self.assertIn('harvest', new['tools'])
         self.assertLessEqual({'harvest_area', 'harvest_ids'}, set(new['calls']))
         self.assertIn('harvest', new['bridge'].split('+'))
@@ -435,9 +435,9 @@ class RunnerTest(test_run.RunTest):
 
     def test_harvest_through_the_runner(self):
         """Rehearsal.exe with the profile, and the real server. The game, Codex and the model are stand-ins."""
-        out = self.attend('trial', 'harvest', '--set', 'profile=map-v1')
+        out = self.attend('trial', 'harvest', '--config', 'map-v1')
         self.assertIsNone(out['stopped'], out['stopped'])
-        self.assertEqual([c['tool'] for c in out['toolCalls']], ['harvest'] * 7 + ['run_script', 'wait', 'get_sandstone', 'submit'])
+        self.assertEqual([c['tool'] for c in out['toolCalls']], ['harvest'] * 7 + ['run_script', 'advance', 'get_sandstone', 'submit'])
         said = [json.loads(c['result'][0]) for c in out['toolCalls'][:8]]
         self.assertEqual(said[:4], [done(True, 0, 1, 1), done(False, 1, 0, 1), done(True, 2, 0, 1), done(False, errors=dict(fields=['id', 'reason'], rows=[[9999, GONE]]))])
         self.assertEqual(said[4], dict(error='World unavailable'))

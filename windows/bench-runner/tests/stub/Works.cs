@@ -44,7 +44,7 @@ public sealed class Compostable:Ordered {void OnRefreshUserMenu(object o){Offer(
 public sealed class Carvable:Ordered {Chore chore;protected override void Changed(bool before){chore=asked?chore??new Chore():null;}string buttonLabel="Carve";void OnRefreshUserMenu(object o){Offer("Carve","Cancel Carve","Carve it");}}
 public sealed class Capturable:Ordered {public void MarkForCapture(bool on){asked=on;}Chore chore;protected override void Changed(bool before){chore=asked?chore??new Chore():null;}void OnRefreshUserMenu(object o){Offer("Wrangle","Cancel Wrangle","Capture it");}}
 // Mod.cs calls Targeted after every change
-public sealed class FactionAlignment:Ordered {public void SetPlayerTargeted(bool on){asked=on;}public bool IsPlayerTargeted(){return asked;}protected override void Changed(bool before){BenchRun.Identity.Targeted(this,before);}void OnRefreshUserMenu(object o){Offer("Attack","Cancel Attack","Attack it");}}
+public sealed class FactionAlignment:Ordered {public void SetPlayerTargeted(bool on){asked=on;}public bool IsPlayerTargeted(){return asked;}protected override void Changed(bool before){BenchRun.Identity.Targeted(this,before);BenchRun.Endings.Spared(this,before);}void OnRefreshUserMenu(object o){Offer("Attack","Cancel Attack","Attack it");}}
 public static class HiveHarvestMonitor {public sealed class Instance {bool auto=true;public void OnRefreshUserMenu(){Menued.Button(auto?"Cancel Autoharvest":"Enable Autoharvest","",()=>auto=!auto);}}}
 
 // ---- side buttons

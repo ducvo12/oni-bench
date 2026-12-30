@@ -374,7 +374,7 @@ raise ValueError([first["changed"], again["unchanged"], stale["errors"]["rows"],
             self.assertIn(word, tool['description'])
 
     def test_profiles(self):
-        new, old = (config.resolve('five-cots', dict(profile=p))['profile'] for p in ('map-v1', 'baseline-v1'))
+        new, old = (config.resolve(c)['profile'] for c in ('map-v1', 'five-cots'))
         self.assertIn('set_priority', new['tools'])
         self.assertLessEqual({'prioritize_area', 'prioritize_ids'}, set(new['calls']))
         self.assertIn('priority', new['bridge'].split('+'))
@@ -387,9 +387,9 @@ class RunnerTest(test_run.RunTest):
 
     def test_set_priority_through_the_runner(self):
         """Rehearsal.exe with the profile, and the real server. The game, Codex and the model are stand-ins."""
-        out = self.attend('trial', 'set_priority', '--set', 'profile=map-v1')
+        out = self.attend('trial', 'set_priority', '--config', 'map-v1')
         self.assertIsNone(out['stopped'], out['stopped'])
-        self.assertEqual([c['tool'] for c in out['toolCalls']], ['set_priority'] * 7 + ['run_script', 'wait', 'get_sandstone', 'submit'])
+        self.assertEqual([c['tool'] for c in out['toolCalls']], ['set_priority'] * 7 + ['run_script', 'advance', 'get_sandstone', 'submit'])
         said = [json.loads(c['result'][0]) for c in out['toolCalls'][:8]]
         self.assertEqual(said[:4], [done(7, 1), done('!', 1), done('!', 0, 1), done(8, errors=dict(fields=['id', 'reason'], rows=[[9999, GONE]]))])
         self.assertEqual(said[4], dict(error='World unavailable'))

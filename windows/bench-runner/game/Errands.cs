@@ -13,6 +13,7 @@ namespace BenchRun {
         public string Key;
         public readonly List<Setting> Settings=new List<Setting>();
         public object Token;
+        public Func<object> Now;                                        // the token of the request that waits now, or null. Endings.cs asks for it while time runs
         public bool Unaided{get{return Settings.All(s=>s.Unaided);}}
         // Can the player take it back? A control that is there but cannot be used now does not help.
         public bool Undoable{get{return Settings.All(s=>s.Undo!=null && s.Blocked==null);}}
@@ -37,7 +38,7 @@ namespace BenchRun {
                     if(same!=null){same.Settings.Add(s);continue;}
                     int number=Identity.Request(owner,s.Name,token);
                     if(number==0 || s.Owner!=go)continue;           // the crew is called by its cabin, whatever shows the button
-                    var errand=new Errand{Key=owner+":c"+number,Token=token};
+                    var errand=new Errand{Key=owner+":c"+number,Token=token,Now=()=>s.Waits()?s.Token():null};
                     errand.Settings.Add(s);all.Add(errand);
                 }catch(Exception e){c.Fault(s.Name,e);}
             c.pressed=all;
@@ -61,7 +62,7 @@ namespace BenchRun {
                 int number=Identity.Request(key,Errand.Action+" "+what,now);
                 if(number==0 || at!=go)return;
                 string action=Slug(name(part));
-                var errand=new Errand{Key=key+":c"+number,Token=now};
+                var errand=new Errand{Key=key+":c"+number,Token=now,Now=()=>token(part)};
                 errand.Settings.Add(new Setting{Name=Errand.Action,Get=()=>action,Current=()=>null,Owner=at,Unaided=unaided,Undo=back==null?(System.Action)null:()=>back(part)});
                 pressed.Add(errand);
             }catch(Exception e){Fault(what,e);}

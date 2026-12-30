@@ -1,4 +1,4 @@
-"""The MCP server of the profile map-v1: the tools of server.py, all but dig unchanged, a dig for rectangles, build, cancel, deconstruct, set_priority, harvest, sweep, mop, move_to, get_map, get_status, get_reports, get_resources, get_buildable,
+"""The MCP server of the profile map-v1: the tools of server.py, all but dig and wait unchanged, a dig for rectangles, build, cancel, deconstruct, set_priority, harvest, sweep, mop, move_to, advance instead of wait, get_events, batch, get_map, get_status, get_reports, get_resources, get_buildable,
 get_orders, find, get_research, set_research, get_skills, learn_skill, get_chore_priorities, set_chore_priority, get_schedules, set_schedule, get_printables, choose_printable, get_configure, configure, inspect_cell, inspect_id, inspect_dupe, run_script and the five tools for the files of the workspace.
 
     python -B map_server.py <session folder>
@@ -7,18 +7,23 @@ The readings, dig, build, cancel, deconstruct, set_priority, harvest, sweep, mop
 world, the run's short IDs and the information alerts given so far are in map.state in the session folder, because Codex can start this server more than once. They change only when a call succeeds,
 and never with get_reports, get_resources, get_buildable, the research or the skill tools. get_orders, find, build and the configuration and inspection tools only use the IDs and the current world, and give new IDs to the objects and orders that they name. get_chore_priorities gives IDs to duplicants, the two schedule tools to them and to schedules, get_printables one to an offer, and dig, cancel, deconstruct, set_priority, harvest, sweep, mop, move_to, set_chore_priority and choose_printable change none of this.
 The game side gives worlds their numbers (Worlds in game/MapReader.cs).
-A call that a script makes goes through handle() like one of the agent, so it has the same checks, numbers, log and saved state. Only its answer goes to the script.
+advance lets time run. It can move the view, gives IDs like a reading, and keeps in map.state where get_events finds what happened. Calls that came before its answer are not carried out after it.
+A call that a script or batch makes goes through handle() like one of the agent, so it has the same checks, numbers, log and saved state. Only its answer goes to the script, or into the one of batch.
 """
 import functools
 import json
 import os
+import queue
 from pathlib import Path
 import re
 import sys
+import threading
 import time
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import advance          # noqa: E402
+import batch            # noqa: E402
 import build            # noqa: E402
 import buildable        # noqa: E402
 import cancel           # noqa: E402
@@ -28,6 +33,7 @@ import colony_status    # noqa: E402
 import configuration    # noqa: E402
 import daily_reports    # noqa: E402
 import dig              # noqa: E402
+import events           # noqa: E402
 import find             # noqa: E402
 import harvest          # noqa: E402
 import inspection       # noqa: E402
@@ -43,6 +49,7 @@ import sandbox          # noqa: E402
 import schedules        # noqa: E402
 import scripting        # noqa: E402
 import server           # noqa: E402
+from oni_interface.server import MAX_LINE, McpServer         # noqa: E402
 import skills           # noqa: E402
 import sweep            # noqa: E402
 import workspace        # noqa: E402
@@ -62,6 +69,7 @@ UNAVAILABLE = dict(get_map='The map is unavailable.', get_status='The status is 
                    move_to='The game failed. It is unknown whether something was ordered.',
                    get_configure='The settings are unavailable.', configure='The settings are unavailable. It is unknown whether something was changed.',
                    **{t['name']: 'The inspection is unavailable.' for t in inspection.TOOLS},
+                   advance='The game failed. It is unknown how much time has passed.', get_events='The events are unavailable.', batch='The game failed. It is unknown what was done.',
                    run_script='sandbox_unavailable', **{t['name']: 'The workspace is unavailable.' for t in workspace.TOOLS})
 FILES = [t['name'] for t in workspace.TOOLS]
 
@@ -122,6 +130,27 @@ def tool(available):
                       description='Boards to return. Omit for the five defaults.'))))
 
 
+class Arrivals:
+    """The lines of a binary reader with the moment at which each one came, also while the server is busy with another call."""
+
+    def __init__(self, reader):
+        self.lines, self.at = queue.Queue(), None           # at: when the last line that was returned had come
+        threading.Thread(target=self.pump, args=[reader], daemon=True).start()
+
+    def pump(self, reader):
+        line = True
+        while line:
+            try:
+                line = reader.readline(MAX_LINE + 1)
+            except (OSError, ValueError):
+                line = b''
+            self.lines.put((time.monotonic(), line))
+
+    def readline(self, most=None):
+        self.at, line = self.lines.get()
+        return line
+
+
 class MapServer(server.Server):
     def __init__(self, folder):
         super().__init__(folder)
@@ -131,9 +160,10 @@ class MapServer(server.Server):
         except (OSError, ValueError):       # No run yet, only a question which tools there are.
             self.start = {}
         self.available = map_boards.boards_available(self.start.get('radiation') is True)
-        self.session = type('Tools', (), dict(tools=[*(dig.TOOL if t['name'] == 'dig' else t for t in server.TOOLS), build.TOOL, cancel.TOOL, deconstruct.TOOL, priority.TOOL, harvest.TOOL, sweep.TOOL, mop.TOOL, move.TOOL, tool(self.available), colony_status.TOOL, daily_reports.TOOL, resources.TOOL, buildable.TOOL, orders.TOOL, find.TOOL, *research.TOOLS, *skills.TOOLS, *chores.TOOLS, *schedules.TOOLS, *printables.TOOLS, *configuration.TOOLS,
-                                                      *inspection.TOOLS, scripting.TOOL, *workspace.TOOLS]))
+        self.session = type('Tools', (), dict(tools=[*(dict(dig=dig.TOOL, wait=advance.TOOL).get(t['name'], t) for t in server.TOOLS), build.TOOL, cancel.TOOL, deconstruct.TOOL, priority.TOOL, harvest.TOOL, sweep.TOOL, mop.TOOL, move.TOOL, tool(self.available), colony_status.TOOL, daily_reports.TOOL, resources.TOOL, buildable.TOOL, orders.TOOL, find.TOOL, *research.TOOLS, *skills.TOOLS, *chores.TOOLS, *schedules.TOOLS, *printables.TOOLS, *configuration.TOOLS,
+                                                      *inspection.TOOLS, events.TOOL, batch.TOOL, scripting.TOOL, *workspace.TOOLS]))
         self.faults, self.script = None, None         # script: the workspace and the measured facts of the script that runs now
+        self.batched, self.arrivals, self.woke = False, None, None     # a call of batch runs now, the lines that came in, and when the last advance was over
 
     def read(self, name):
         for wait in [.02] * 50 + [0]:       # Windows can refuse a file while the other side replaces it.
@@ -164,7 +194,7 @@ class MapServer(server.Server):
 
     def lost(self):
         """Why the run takes no calls, or None."""
-        return 'already submitted' if (self.mail.folder / 'submitted').exists() else self.mail.problem()
+        return next((why for name, why in (('submitted', 'already submitted'), ('expired', 'the time is over')) if (self.mail.folder / name).exists()), None) or self.mail.problem()
 
     def still_on(self):
         if self.lost():
@@ -366,6 +396,42 @@ class MapServer(server.Server):
         self.faults = seen and seen['faults']
         return cancel.render(wanted, seen, state['ids']), None
 
+    def advance(self, given):
+        wanted = advance.settle(given)
+        state = self.state()
+        why = self.lost()
+        if why:
+            raise OSError(why)
+        file, bar, left = self.mail.ask(advance.call(wanted, state['ids'])).partition('|')
+        if not bar or not re.fullmatch(r'advance\.[0-9]+', file):
+            raise OSError('the game gave no answer')
+        seen = json.loads(self.read(file))
+        problem = advance.refused(wanted, seen, state['ids'])
+        if problem:
+            raise problem
+        self.faults = seen['faults']
+        return advance.render(seen, file, float(left), state)
+
+    def get_events(self, given):
+        wanted = events.settle(given)
+        state = self.state()
+        if 'world' in wanted:
+            self.ask(colony_status.call(wanted['world'], ['time']), 'colony')           # can it be viewed?
+        else:
+            self.still_on()
+        body, ids = events.render(wanted, json.loads(self.read(state['events'])) if state.get('events') else None, state['ids'], state['last'])
+        return body, dict(state, ids=ids.known, last=ids.last) if ids.last != state['last'] else None
+
+    def batch(self, given):
+        """The text of the answer"""
+        calls = batch.settle(given, [t['name'] for t in self.session.tools])
+        self.still_on()
+        self.batched = True
+        try:
+            return batch.run(calls, self.inner, self.lost)
+        finally:
+            self.batched = False
+
     def configure(self, name, given):
         """get_configure and configure"""
         wanted = configuration.settle(name, given)
@@ -417,7 +483,7 @@ class MapServer(server.Server):
             self.facts = script.facts
 
     def inner(self, name, given):
-        """A call that a script makes: (did it work, the text of the answer). The same way as one of the agent, except that Error is all that the five simple tools say."""
+        """A call that a script or batch makes: (did it work, the text of the answer). The same way as one of the agent, except that Error is all that the five simple tools say."""
         facts, faults = self.facts, self.faults
         result = self.handle(dict(jsonrpc='2.0', id='script', method='tools/call', params=dict(name=name, arguments=given)))['result']
         self.facts, self.faults = facts, faults
@@ -427,10 +493,10 @@ class MapServer(server.Server):
     def reading(self, name, given):
         """(answer, None) or ({'error': ...}, reason for the operator). Nothing is saved before the whole answer exists."""
         try:
-            if name == 'run_script':
-                return self.run_script(given), None
+            if name in ('run_script', 'batch'):
+                return getattr(self, name)(given), None
             body, state = dict(get_map=self.get_map, get_status=self.get_status, get_reports=self.get_reports, get_resources=self.get_resources,
-                               get_buildable=self.get_buildable, get_orders=self.get_orders, find=self.find, get_research=self.get_research, set_research=self.set_research, get_skills=self.get_skills, learn_skill=self.learn_skill, get_chore_priorities=self.get_chore_priorities, set_chore_priority=self.set_chore_priority, get_schedules=self.get_schedules, set_schedule=self.set_schedule, get_printables=self.get_printables, choose_printable=self.choose_printable, dig=self.dig, build=self.build, cancel=self.cancel, deconstruct=self.deconstruct, set_priority=self.set_priority, harvest=self.harvest, sweep=self.sweep, mop=self.mop, move_to=self.move_to,
+                               get_buildable=self.get_buildable, get_orders=self.get_orders, find=self.find, get_research=self.get_research, set_research=self.set_research, get_skills=self.get_skills, learn_skill=self.learn_skill, get_chore_priorities=self.get_chore_priorities, set_chore_priority=self.set_chore_priority, get_schedules=self.get_schedules, set_schedule=self.set_schedule, get_printables=self.get_printables, choose_printable=self.choose_printable, dig=self.dig, build=self.build, cancel=self.cancel, deconstruct=self.deconstruct, set_priority=self.set_priority, harvest=self.harvest, sweep=self.sweep, mop=self.mop, move_to=self.move_to, advance=self.advance, get_events=self.get_events,
                                **{t['name']: functools.partial(self.configure, t['name']) for t in configuration.TOOLS},
                                **{t['name']: functools.partial(self.inspect, t['name']) for t in inspection.TOOLS},
                                **{n: functools.partial(self.files, n) for n in FILES})[name](given)
@@ -447,18 +513,44 @@ class MapServer(server.Server):
 
     def handle(self, message):
         params = message.get('params') if isinstance(message, dict) and message.get('method') == 'tools/call' else None
-        if not isinstance(params, dict) or self._stage != 'ready' or params.get('name') not in UNAVAILABLE or 'id' not in message:
-            return super().handle(message)
+        if not isinstance(params, dict) or self._stage != 'ready' or 'id' not in message or params.get('name') not in [t['name'] for t in self.session.tools]:
+            return McpServer.handle(self, message)          # also for wait, which only baseline-v1 has
+        if self.woke is not None and self.arrivals and self.arrivals.at < self.woke:
+            return self.late(message['id'], params)
+        if params['name'] not in UNAVAILABLE:
+            if not (self.mail.folder / 'expired').exists():
+                return super().handle(message)
+            self.log(params['name'], params.get('arguments'), 'Error', 'the time is over')
+            return self._result(message['id'], dict(content=[dict(type='text', text='Error')], isError=False))
         began, name, given = time.monotonic(), params['name'], params.get('arguments')
         given = {} if given is None else given
         self.faults = self.facts = None
         text, why = self.reading(name, given)
-        kept = {k: v if type(v) is not str or len(v) <= 200 else f'{v[:200]}… {len(v)} characters' for k, v in given.items()} if name in FILES and isinstance(given, dict) else given
-        with open(self.mail.folder / 'server.jsonl', 'a', encoding='utf-8') as log:
-            log.write(json.dumps(dict(at=time.time(), tool=name, arguments=kept, seconds=round(time.monotonic() - began, 3), answer=text[:2000] if name in FILES else text, why=why,
-                                      **(dict(faults=self.faults) if self.faults else {}), **(dict(measured=self.facts) if self.facts else {}),
-                                      **(dict(script=True) if self.script else {}))) + '\n')
+        if name == 'advance' and why is None:
+            self.woke = time.monotonic()
+        self.log(name, given, text, why, began, **(dict(faults=self.faults) if self.faults else {}), **(dict(measured=self.facts) if self.facts else {}),
+                 **(dict(script=True) if self.script else {}), **(dict(batch=True) if self.batched else {}))
         return self._result(message['id'], dict(content=[dict(type='text', text=text)], isError=why is not None))
+
+    def log(self, name, given, text, why, began=None, **more):
+        """One line for the operator. Files are cut short, also in a batch, whose calls have lines of their own except for the simple tools of server.py, which say nothing of the batch."""
+        def short(tool, args):
+            return {k: v if type(v) is not str or len(v) <= 200 else f'{v[:200]}… {len(v)} characters' for k, v in args.items()} if tool in FILES and isinstance(args, dict) else args
+        kept = short(name, given)
+        if name == 'batch' and why is None:
+            kept = dict(calls=[dict(c, args=short(c['tool'], c['args'])) for c in given['calls']])
+        with open(self.mail.folder / 'server.jsonl', 'a', encoding='utf-8') as log:
+            log.write(json.dumps(dict(at=time.time(), tool=name, arguments=kept, seconds=round(time.monotonic() - began, 3) if began else 0, answer=text[:2000] if name in FILES or name == 'batch' else text, why=why, **more)) + '\n')
+
+    def late(self, key, params):
+        """A call that was made before the agent knew what the advance has brought. It belongs to the turn that is over."""
+        text = json.dumps(dict(error='turn_ended', message='This call was made before `advance` was over, so it was not carried out.'))
+        self.log(params['name'], params.get('arguments'), text, 'made before the end of an advance')
+        return self._result(key, dict(content=[dict(type='text', text=text)], isError=True))
+
+    def serve(self, reader, writer):
+        self.arrivals = Arrivals(reader)
+        super().serve(self.arrivals, writer)
 
 
 if __name__ == '__main__':

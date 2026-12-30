@@ -66,7 +66,7 @@ bench-runner\game\BenchRunner.exe attend trial         # one Codex session, uses
 ```
 
 A person has to attend. `start-approval.txt` in `bench-runner` needs a line `APPROVED`. Each step then waits for a file in the session folder, as
-[bench-runner/README.md](bench-runner/README.md) explains. Rehearse first. `--set profile=map-v1` adds `build`, `cancel`, `deconstruct`, `set_priority`, `harvest`, `sweep`, `mop`, `move_to`, `get_map`, `get_status`, `get_reports`, `get_resources`,
+[bench-runner/README.md](bench-runner/README.md) explains. Rehearse first. `--config map-v1` has `advance` instead of `wait` and adds `get_events`, `batch`, `build`, `cancel`, `deconstruct`, `set_priority`, `harvest`, `sweep`, `mop`, `move_to`, `get_map`, `get_status`, `get_reports`, `get_resources`,
 `get_buildable`, `get_orders`, `find`, `get_research`, `set_research`, `get_skills`, `learn_skill`, `get_chore_priorities`, `set_chore_priority`, `get_schedules`, `set_schedule`, `get_printables`, `choose_printable`, `get_configure`, `configure`, `inspect_cell`, `inspect_id`, `inspect_dupe`, `run_script` and five tools for files.
 Its scripts need 64-bit Windows and the normal Python from python.org, not the one from the Microsoft Store. `python -B bench-runner\agent\scripting.py check` says whether they can run.
 

@@ -332,7 +332,7 @@ return [offer['options'][0]['name'], took]
         self.assertEqual((tools['get_printables']['inputSchema']['properties'], tools['choose_printable']['inputSchema']['required']), ({}, ['offer_id', 'choice']))
         for code in printables.SAID:
             self.assertIn(code, tools['choose_printable']['description'])
-        new, old = (config.resolve('five-cots', dict(profile=p))['profile'] for p in ('map-v1', 'baseline-v1'))
+        new, old = (config.resolve(c)['profile'] for c in ('map-v1', 'five-cots'))
         for name in 'get_printables', 'choose_printable':
             self.assertTrue(name in new['tools'] and name in new['calls'])
         self.assertIn('printables', new['bridge'].split('+'))
@@ -344,10 +344,10 @@ class RunnerTest(test_run.RunTest):
 
     def test_printables_through_the_runner(self):
         """Rehearsal.exe with the profile, and the real server. The game, Codex and the model are stand-ins. The run goes on with one duplicant more."""
-        done = self.attend('trial', 'printables', '--set', 'profile=map-v1')
+        done = self.attend('trial', 'printables', '--config', 'map-v1')
         self.assertIsNone(done['stopped'], done['stopped'])
         self.assertTrue(done['submitted'])
-        self.assertEqual([c['tool'] for c in done['toolCalls']], ['choose_printable', 'get_printables', 'get_printables', 'choose_printable', 'choose_printable', 'run_script', 'wait', 'get_sandstone', 'choose_printable', 'submit'])
+        self.assertEqual([c['tool'] for c in done['toolCalls']], ['choose_printable', 'get_printables', 'get_printables', 'choose_printable', 'choose_printable', 'run_script', 'advance', 'get_sandstone', 'choose_printable', 'submit'])
         said = [c['result'][0] for c in done['toolCalls']]
         early, first, again, wrong, nowhere, script = map(json.loads, said[:6])
         self.assertEqual(early['error'], 'offer_not_retrieved')
@@ -364,7 +364,7 @@ class RunnerTest(test_run.RunTest):
 
     def test_somebody_else_still_stops_the_run(self):
         """Only a choice may change the number of duplicants while the game is paused."""
-        self.attend('trial', 'crowd', '--set', 'profile=map-v1')
+        self.attend('trial', 'crowd', '--config', 'map-v1')
         self.assertIn('STOPPED Not paused with', self.text)
 
 

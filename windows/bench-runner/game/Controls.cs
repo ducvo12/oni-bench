@@ -309,8 +309,8 @@ namespace BenchRun {
                 Lever("notification_type",new[]{"bad","neutral","threatening"},new[]{NotificationType.Bad,NotificationType.Neutral,NotificationType.DuplicantThreatening},
                     ()=>alarm.notificationType,v=>{alarm.notificationType=v;alarm.UpdateNotification(true);});
                 // NotifierWatch.cs sees when it triggers and keeps the game's own camera out of it.
-                Flag("pause",()=>alarm.pauseOnNotify,v=>{alarm.pauseOnNotify=v;alarm.UpdateNotification(true);},"Stop the game when it triggers. `wait` cannot go on after such a stop: the run ends.");
-                Flag("zoom",()=>alarm.zoomOnNotify,v=>{alarm.zoomOnNotify=v;alarm.UpdateNotification(true);},"Move the map view to this building when it triggers. `wait` does not do that yet.");
+                Flag("pause",()=>alarm.pauseOnNotify,v=>{alarm.pauseOnNotify=v;alarm.UpdateNotification(true);},"Stop the game when it triggers. This always ends `advance`.");
+                Flag("zoom",()=>alarm.zoomOnNotify,v=>{alarm.zoomOnNotify=v;alarm.UpdateNotification(true);},"Move the map view to this building when it triggers. `advance` tells you about it.");
             }
         }
         void Switches(){

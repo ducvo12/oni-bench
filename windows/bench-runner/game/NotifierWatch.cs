@@ -13,16 +13,20 @@ using UnityEngine;
 // agent has no camera. agent/notifiers.py turns a zoom into a change of the saved map view.
 //
 //   alarms         {"triggers":[...],"faults":[...]}, everything since the start of the run, written once time stands still.
-//                  A trigger: n, clock, pause, zoom, and only for a building that the player can see: key, world, x, y
+//                  A trigger: n, clock, title, pause, zoom, and only for a building that the player can see: key, world, x, y
 namespace BenchRun {
     internal sealed class NotifierWatch {
         static readonly FieldInfo on=MapReader.Field(typeof(LogicAlarm),"wasOn");
         readonly Worlds worlds;
         readonly Func<double> clock;
         readonly List<Dictionary<string,object>> triggers=new List<Dictionary<string,object>>();
+        readonly List<LogicAlarm> alarms=new List<LogicAlarm>();    // of each trigger
         readonly List<string> faults=new List<string>();
         bool news;
         public bool Inside;                                         // the game is handling a signal of a notifier
+        public int Count {get{return triggers.Count;}}
+        public Dictionary<string,object> this[int n] {get{return triggers[n-1];}}
+        public int Last(LogicAlarm alarm){return alarms.LastIndexOf(alarm)+1;}      // the number of its latest trigger, or 0
         public NotifierWatch(Worlds shared,Func<double> time){worlds=shared;clock=time;}
 
         public bool Before(LogicAlarm alarm){Inside=true;return (bool)on.GetValue(alarm);}
@@ -32,8 +36,8 @@ namespace BenchRun {
             try{
                 if(before || !(bool)on.GetValue(alarm))return;      // only the moment in which the signal turns green
                 news=true;
-                var t=new Dictionary<string,object>{{"n",triggers.Count+1},{"clock",clock()},{"pause",alarm.pauseOnNotify},{"zoom",alarm.zoomOnNotify}};
-                triggers.Add(t);
+                var t=new Dictionary<string,object>{{"n",triggers.Count+1},{"clock",clock()},{"title",MapReader.Clean(alarm.notificationName)},{"pause",alarm.pauseOnNotify},{"zoom",alarm.zoomOnNotify}};
+                triggers.Add(t);alarms.Add(alarm);
                 var go=alarm.gameObject;
                 var all=worlds.All();
                 if(!MapReader.Shown(go,all.Values))return;

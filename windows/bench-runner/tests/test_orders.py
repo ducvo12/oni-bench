@@ -625,7 +625,7 @@ class OrdersTest(unittest.TestCase):
 
     def test_profiles(self):
         """Only map-v1 has it."""
-        new, old = (config.resolve('five-cots', dict(profile=p))['profile'] for p in ('map-v1', 'baseline-v1'))
+        new, old = (config.resolve(c)['profile'] for c in ('map-v1', 'five-cots'))
         self.assertIn('get_orders', new['tools'])
         self.assertIn('get_orders', new['calls'])
         self.assertNotIn('orders', json.dumps([old[k] for k in ('tools', 'calls', 'bridge', 'uses') if k in old]))
@@ -636,7 +636,7 @@ class RunnerTest(test_run.RunTest):
 
     def test_orders_through_the_runner(self):
         """Rehearsal.exe with the profile, and the real server. The game, Codex and the model are stand-ins."""
-        done = self.attend('trial', 'orders', '--set', 'profile=map-v1')
+        done = self.attend('trial', 'orders', '--config', 'map-v1')
         self.assertIsNone(done['stopped'], done['stopped'])
         self.assertEqual([c['tool'] for c in done['toolCalls']], ['get_orders'] * 4 + ['get_map', 'run_script', 'submit'])
         first, some, other, bad, view, script = (json.loads(c['result'][0]) for c in done['toolCalls'][:6])

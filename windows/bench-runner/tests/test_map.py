@@ -205,7 +205,7 @@ class MapTest(unittest.TestCase):
             world.has_radiation = radiation
             s = self.open(world)
             tools = {t['name']: t for t in s.server.session.tools}
-            self.assertEqual(list(tools), config.resolve('five-cots', dict(profile='map-v1'))['profile']['tools'])
+            self.assertEqual(list(tools), config.resolve('map-v1')['profile']['tools'])
             text, schema = tools['get_map']['description'], tools['get_map']['inputSchema']['properties']
             listed = schema['overlays']['items']['enum']
             self.assertEqual('radiation' in listed, radiation)
@@ -715,9 +715,9 @@ class MapTest(unittest.TestCase):
     # ---- the other tools and the dictionary
 
     def test_the_simple_tools_are_unchanged(self):
-        """All but dig, which test_dig.py has."""
+        """All but dig and advance, which have tests of their own."""
         s = self.open(World())
-        self.assertEqual([t for t in s.server.session.tools[:6] if t['name'] != 'dig'], [t for t in server.TOOLS if t['name'] != 'dig'])
+        self.assertEqual([t for t in s.server.session.tools[:6] if t['name'] not in ('dig', 'advance')], [t for t in server.TOOLS if t['name'] not in ('dig', 'wait')])
         s.server.mail.ask = lambda line: 'got ' + line
         self.assertEqual(s.raw('build_cot', dict(x=3, y=4)), dict(content=[dict(type='text', text='got build_cot|3|4')], isError=False))
         self.assertEqual(s.raw('build_cot', dict(x=3))['content'][0]['text'], 'Error')
@@ -743,7 +743,7 @@ class RunnerTest(test_run.RunTest):
 
     def test_profile_through_the_runner(self):
         """Rehearsal.exe with the profile, and the real server. The game, Codex and the model are stand-ins."""
-        done = self.attend('trial', 'map', '--set', 'profile=map-v1')
+        done = self.attend('trial', 'map', '--config', 'map-v1')
         self.assertIsNone(done['stopped'], done['stopped'])
         said = [(c['tool'], c['result'][0]) for c in done['toolCalls']]
         self.assertEqual([name for name, _ in said], ['get_map', 'get_map', 'dig', 'get_map', 'get_map', 'get_map', 'get_map', 'submit'])

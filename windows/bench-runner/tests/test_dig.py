@@ -326,7 +326,7 @@ raise ValueError([got, len(found)])'''))
 
     def test_profiles(self):
         """baseline-v1 keeps its own dig."""
-        new, old = (config.resolve('five-cots', dict(profile=p))['profile'] for p in ('map-v1', 'baseline-v1'))
+        new, old = (config.resolve(c)['profile'] for c in ('map-v1', 'five-cots'))
         self.assertIn('dig', new['tools'])
         self.assertEqual(('dig_area' in new['calls'], 'dig' in new['calls'], 'dig' in new['bridge'].split('+')), (True, False, True))
         self.assertEqual(('dig_area' in old['calls'], 'dig' in old['calls'], old['bridge']), (False, True, 'run-calls/1'))
@@ -338,23 +338,23 @@ class RunnerTest(test_run.RunTest):
 
     def test_rehearsal(self):
         """The scripted rehearsal also works with the dig of this profile."""
-        self.attend('rehearse', 'good', '--set', 'profile=map-v1')
+        self.attend('rehearse', 'good', '--config', 'map-v1')
         log = (self.folder / 'scripted.log').read_text(encoding='utf-8')
         self.assertNotIn('FAIL', log)
         self.assertIn("dig {'x': 103, 'y': 206} -> {\"marked\":1,", log)
 
     def test_dig_through_the_runner(self):
         """Rehearsal.exe with the profile, and the real server. The game, Codex and the model are stand-ins."""
-        done = self.attend('trial', 'dig', '--set', 'profile=map-v1')
+        done = self.attend('trial', 'dig', '--config', 'map-v1')
         self.assertIsNone(done['stopped'], done['stopped'])
-        self.assertEqual([c['tool'] for c in done['toolCalls']], ['dig'] * 5 + ['run_script', 'wait', 'get_sandstone', 'submit'])
+        self.assertEqual([c['tool'] for c in done['toolCalls']], ['dig'] * 5 + ['run_script', 'advance', 'get_sandstone', 'submit'])
         first, more, none, world, bad, script = (json.loads(c['result'][0]) for c in done['toolCalls'][:6])
         self.assertEqual(first, counts(marked=2))
         self.assertEqual(more, dict(marked=2, already_marked=2, not_solid=10, undiggable=20, occupied=0, unrevealed=6, insufficient_skill=1))
         self.assertEqual(none, NONE)
         self.assertEqual((world, 'x is missing' in bad['error']), (dict(error='World unavailable'), True))
         self.assertEqual(script, [1, 0])
-        self.assertEqual([c['result'][0] for c in done['toolCalls'][6:]], ['269.9', str(820 + 400 * 5), 'Submitted'])
+        self.assertEqual([c['result'][0] for c in done['toolCalls'][6:]], [test_run.SLEPT, str(820 + 400 * 5), 'Submitted'])
         log = (self.folder / 'calls.log').read_text(encoding='utf-8-sig')
         self.assertIn('dig_area|1|102|206|103|206|!', log)
         self.assertIn('dig_area|1|-1|205|1000000|206|5', log)

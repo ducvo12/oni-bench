@@ -39,6 +39,19 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(digest(server.TOOLS), 'd4434ca430b30397efad96954ee7bce85f8828b05f7c73abed20f8dace12e11b')
         self.assertEqual((run['settings']['speed'], run['settings']['game_seconds'], run['save']['duplicants']), (3, 300, 3))
 
+    def test_the_same_run_with_the_other_profile(self):
+        """map-v1 has no wait, so it comes with the text for advance. Everything else is that of the baseline."""
+        ours, base = config.resolve('map-v1'), config.resolve()
+        self.assertEqual({k: v for k, v in ours['settings'].items() if v != base['settings'][k]}, dict(profile='map-v1', objective='five-cots-advance'))
+        texts = [(HERE.parent / f'objectives/{n}.txt').read_text(encoding='utf-8') for n in ('five-cots', 'five-cots-advance')]
+        self.assertEqual(texts[0].replace('wait submit', 'advance submit').replace('while wait runs. All waits', 'while advance runs. All advances'), texts[1])
+        setup, limits, _ = contestant.session_of(ours)
+        self.assertEqual((setup.alone, setup.tool_timeout_s, limits.idle_s), (('advance',), 260, 260), 'an advance can take the whole time at once')
+        self.assertEqual(contestant.session_of(base)[0].alone, ())
+        self.assertTrue({'advance', 'get_events', 'batch'} <= set(setup.tools) and 'wait' not in setup.tools)
+        with self.assertRaises(config.Invalid):
+            config.resolve('five-cots', dict(profile='map-v1'))
+
     def test_overrides(self):
         run = config.resolve('five-cots', dict(model='gpt-6.3-astra', effort='high', web=False, speed=1, game_seconds=900, tokens=5000, wall_minutes=30))
         setup, limits, base = contestant.session_of(run)

@@ -354,7 +354,7 @@ class FindTest(unittest.TestCase):
 
     def test_profiles(self):
         """Only map-v1 has it."""
-        new, old = (config.resolve('five-cots', dict(profile=p))['profile'] for p in ('map-v1', 'baseline-v1'))
+        new, old = (config.resolve(c)['profile'] for c in ('map-v1', 'five-cots'))
         self.assertTrue('find' in new['tools'] and 'find' in new['calls'] and 'find' in new['bridge'].split('+'))
         self.assertNotIn('list_buildings', new['tools'])
         self.assertNotIn('find', json.dumps([old[k] for k in ('tools', 'calls', 'bridge', 'uses') if k in old]))
@@ -365,7 +365,7 @@ class RunnerTest(test_run.RunTest):
 
     def test_find_through_the_runner(self):
         """Rehearsal.exe with the profile, and the real server. The game, Codex and the model are stand-ins."""
-        done = self.attend('trial', 'find', '--set', 'profile=map-v1')
+        done = self.attend('trial', 'find', '--config', 'map-v1')
         self.assertIsNone(done['stopped'], done['stopped'])
         self.assertEqual([c['tool'] for c in done['toolCalls']], ['find'] * (len(find.KINDS) + 5) + ['run_script', 'submit'])
         *kinds, near, view, other, bad, wrong, script = (json.loads(c['result'][0]) for c in done['toolCalls'][:-1])

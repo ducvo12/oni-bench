@@ -214,7 +214,7 @@ class RunnerTest(test_run.RunTest):
 
     def test_resources_through_the_runner(self):
         """Rehearsal.exe with the profile, the real server and the real isolation of scripts. The game, Codex and the model are stand-ins."""
-        done = self.attend('trial', 'resources', '--set', 'profile=map-v1')
+        done = self.attend('trial', 'resources', '--config', 'map-v1')
         self.assertIsNone(done['stopped'], done['stopped'])
         self.assertEqual([c['tool'] for c in done['toolCalls']], ['get_resources'] * 4 + ['run_script', 'submit'])
         every, some, gone, bad, script = (json.loads(c['result'][0]) for c in done['toolCalls'][:5])

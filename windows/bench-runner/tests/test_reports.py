@@ -167,8 +167,8 @@ class ReportsTest(unittest.TestCase):
 
     def test_tool_description(self):
         s = self.open()
-        self.assertEqual([t['name'] for t in s.server.session.tools], [t['name'] for t in server.TOOLS] + ['build', 'cancel', 'deconstruct', 'set_priority', 'harvest', 'sweep', 'mop', 'move_to', 'get_map', 'get_status', 'get_reports', 'get_resources', 'get_buildable', 'get_orders', 'find', 'get_research', 'set_research', 'get_skills', 'learn_skill', 'get_chore_priorities', 'set_chore_priority', 'get_schedules', 'set_schedule', 'get_printables', 'choose_printable', 'get_configure', 'configure', 'inspect_cell', 'inspect_id', 'inspect_dupe',
-                                                                                                              'run_script', 'read_file', 'write_file', 'edit_file', 'list_files', 'delete_file'])
+        self.assertEqual([t['name'] for t in s.server.session.tools], ['advance' if t['name'] == 'wait' else t['name'] for t in server.TOOLS] + ['build', 'cancel', 'deconstruct', 'set_priority', 'harvest', 'sweep', 'mop', 'move_to', 'get_map', 'get_status', 'get_reports', 'get_resources', 'get_buildable', 'get_orders', 'find', 'get_research', 'set_research', 'get_skills', 'learn_skill', 'get_chore_priorities', 'set_chore_priority', 'get_schedules', 'set_schedule', 'get_printables', 'choose_printable', 'get_configure', 'configure', 'inspect_cell', 'inspect_id', 'inspect_dupe',
+                                                                                                              'get_events', 'batch', 'run_script', 'read_file', 'write_file', 'edit_file', 'list_files', 'delete_file'])
         tool, = [t for t in s.server.session.tools if t['name'] == 'get_reports']
         self.assertIs(tool, daily_reports.TOOL)
         parts = tool['inputSchema']['properties']
@@ -184,7 +184,7 @@ class RunnerTest(test_run.RunTest):
 
     def test_reports_through_the_runner(self):
         """Rehearsal.exe with the profile, and the real server. The game, Codex and the model are stand-ins."""
-        done = self.attend('trial', 'reports', '--set', 'profile=map-v1')
+        done = self.attend('trial', 'reports', '--config', 'map-v1')
         self.assertIsNone(done['stopped'], done['stopped'])
         self.assertEqual([c['tool'] for c in done['toolCalls']], ['get_reports'] * 5 + ['submit'])
         today, some, bad, every, none = (json.loads(c['result'][0]) for c in done['toolCalls'][:5])

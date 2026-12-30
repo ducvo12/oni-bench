@@ -31,8 +31,8 @@ public sealed partial class Clearable {
 //   buried=<name>, refuses=<name>   it is inside a tile, or the game does not take the mark
 public static partial class Program {
     // The game counts who needs the priority of an object
-    public static void Swept(Clearable item){item.Mark(++handles);foreach(var p in item.gameObject.parts.OfType<Prioritizable>())p.idle=false;}
-    public static void Unswept(GameObject go){foreach(var p in go.parts.OfType<Prioritizable>())p.idle=true;}
+    public static void Swept(Clearable item){item.Flag(true);item.Mark(++handles);foreach(var p in item.gameObject.parts.OfType<Prioritizable>())p.idle=false;}
+    public static void Unswept(GameObject go){foreach(var c in go.parts.OfType<Clearable>())c.Flag(false);foreach(var p in go.parts.OfType<Prioritizable>())p.idle=true;}
     static bool Sweeping(BenchRun.Worlds worlds,BenchRun.MapReader reader,string q){
         if(q.StartsWith("sweep_")){
             var order=new BenchRun.SweepOrder(worlds,reader,()=>spent+=slow,()=>blocked);

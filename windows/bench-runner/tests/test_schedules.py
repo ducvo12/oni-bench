@@ -336,7 +336,7 @@ except ToolError as error:
                 self.assertEqual(len(text), 24, 'the examples are whole rows')
 
     def test_profiles(self):
-        new, old = (config.resolve('five-cots', dict(profile=p))['profile'] for p in ('map-v1', 'baseline-v1'))
+        new, old = (config.resolve(c)['profile'] for c in ('map-v1', 'five-cots'))
         both = {'get_schedules', 'set_schedule'}
         self.assertTrue(both <= set(new['tools']) and both <= set(new['calls']) and 'schedules' in new['bridge'].split('+'))
         self.assertFalse(both & {*old['tools'], *old['calls'], *(t['name'] for t in server.TOOLS)})
@@ -348,9 +348,9 @@ class RunnerTest(test_run.RunTest):
 
     def test_schedules_through_the_runner(self):
         """Rehearsal.exe with the profile, and the real server. The game, Codex and the model are stand-ins."""
-        out = self.attend('trial', 'schedules', '--set', 'profile=map-v1')
+        out = self.attend('trial', 'schedules', '--config', 'map-v1')
         self.assertIsNone(out['stopped'], out['stopped'])
-        self.assertEqual([c['tool'] for c in out['toolCalls']], ['get_schedules', 'get_map', *['set_schedule'] * 4, 'run_script', *['set_schedule'] * 2, 'get_schedules', 'wait', 'get_sandstone', 'submit'])
+        self.assertEqual([c['tool'] for c in out['toolCalls']], ['get_schedules', 'get_map', *['set_schedule'] * 4, 'run_script', *['set_schedule'] * 2, 'get_schedules', 'advance', 'get_sandstone', 'submit'])
         first, _, made, moved, short, wrong, script, gone, last, end = (json.loads(c['result'][0]) for c in out['toolCalls'][:10])
         name, blocks = 'Größe "|" =,€', 'SSS' + 'W' * 21 + 'D' * 24
         self.assertEqual(first, dict(current_block=5, legend=dict(LEGEND, S='Größe'), schedules=dict(fields=schedules.FIELDS, rows=[[1, 'Größe "|" €', STANDARD, 0, True, [2]]])))

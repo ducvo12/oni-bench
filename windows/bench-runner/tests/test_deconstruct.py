@@ -363,7 +363,7 @@ raise ValueError([first["marked"], again["already_marked"], stale["errors"]["row
             self.assertIn(word, tool['description'])
 
     def test_profiles(self):
-        new, old = (config.resolve('five-cots', dict(profile=p))['profile'] for p in ('map-v1', 'baseline-v1'))
+        new, old = (config.resolve(c)['profile'] for c in ('map-v1', 'five-cots'))
         self.assertIn('deconstruct', new['tools'])
         self.assertLessEqual({'deconstruct_area', 'deconstruct_ids'}, set(new['calls']))
         self.assertIn('deconstruct', new['bridge'].split('+'))
@@ -376,9 +376,9 @@ class RunnerTest(test_run.RunTest):
 
     def test_deconstruct_through_the_runner(self):
         """Rehearsal.exe with the profile, and the real server. The game, Codex and the model are stand-ins."""
-        out = self.attend('trial', 'deconstruct', '--set', 'profile=map-v1')
+        out = self.attend('trial', 'deconstruct', '--config', 'map-v1')
         self.assertIsNone(out['stopped'], out['stopped'])
-        self.assertEqual([c['tool'] for c in out['toolCalls']], ['deconstruct'] * 6 + ['run_script', 'wait', 'get_sandstone', 'submit'])
+        self.assertEqual([c['tool'] for c in out['toolCalls']], ['deconstruct'] * 6 + ['run_script', 'advance', 'get_sandstone', 'submit'])
         said = [json.loads(c['result'][0]) for c in out['toolCalls'][:7]]
         self.assertEqual(said[:3], [done(1), done(0, 1), done(errors=dict(fields=['id', 'reason'], rows=[[9999, GONE]]))])
         self.assertEqual(said[3], dict(error='World unavailable'))

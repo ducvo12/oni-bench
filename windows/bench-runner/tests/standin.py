@@ -315,8 +315,41 @@ def inspection(verb, asked, *more):
     return dict(tables=tables, places=[], faults=[])
 
 
+class Watch:
+    """One advance, enough for its way through the runner. test_advance.py has the real rules. Somebody is always idle, and in two scenarios something happens after a while."""
+    def __init__(self):
+        self.on = self.over = False
+        self.why = []
+
+    def arm(self, clock, seconds, asked):
+        """(the outcome, the text or None)"""
+        asked = json.loads(base64.urlsafe_b64decode(asked + '=' * (-len(asked) % 4)))
+        orders = asked['orders'] or {}
+        if orders.get('keys'):
+            return 'refused', json.dumps(dict(refused=[[k, 'object_unavailable'] for k in orders['keys']]))
+        self.start, self.until, self.why, self.on, self.over = clock, clock + float(seconds), [], True, False
+        if 'dupe_idle' in asked['events'] or orders:
+            self.why = [dict(type='dupe_idle', dupes=[Chores.key])] if 'dupe_idle' in asked['events'] else [dict(type='orders_resolved', completed=[], cancelled=[])]
+            return 'over', self.wake(clock)
+        return 'armed', None
+
+    def tick(self, clock):
+        """Has time to stop?"""
+        if scenario in ('wakes', 'death') and clock >= self.start + 20:
+            self.why = [dict(type='alert', severity='critical', title='Größe "|" €', world=1, key='o7101')] if scenario == 'wakes' else [
+                dict(type='duplicant_death', key=Chores.key, name='Größe', cause='Suffocation', world=1)]
+        self.over = bool(self.why) or clock >= self.until
+        return self.over
+
+    def wake(self, clock):
+        ran, self.on = clock - self.start, False
+        rows = [dict(cycle=1, seconds=80, event='order_completed', world=1, key='o7001:x', details=dict(action='build'), made='o7999'),
+                dict(cycle=1, seconds=80, event='alert_raised', world=None, key=None, details=dict(severity='critical', title='Größe "|" €'), made=None)] if ran else []
+        return json.dumps(dict(elapsed=round(ran, 3), time=dict(cycle=1, seconds=int(clock), is_night=False), interrupts=self.why, triggers=[], rows=rows, faults=[]))
+
+
 def game():
-    tree, school, will, shifts, pod, blueprints, wrecks, swept, mops, levels, crops = Research(), Skills(), Chores(), Schedules(), Pod(), [], set(), set(), set(), {}, {}
+    tree, school, will, shifts, pod, watch, blueprints, wrecks, swept, mops, levels, crops = Research(), Skills(), Chores(), Schedules(), Pod(), Watch(), [], set(), set(), set(), {}, {}
     g = dict(phase='Ready', note='Ready', clock=76.1, goal=0, done=0, stock=820.0, digs=set(), plans=[], cots=[], dug=0)
 
     def report():
@@ -330,7 +363,7 @@ def game():
             return ';'.join(f'{900 + i}:Bed:{x},{y}:SandStone' for i, (x, y) in enumerate(at))
         counted = g['clock'] > 76.1
         put('host.state', f'clock={g["clock"]:.6f}\nwhy={"" if counted else "stock not counted yet"}\ndone={g["done"]}\n' + (
-            f'cost=200.000000\nfree={g["stock"] - 200 * len(g["plans"]):.6f}\ntotal={g["stock"]:.6f}\nplans={cots(g["plans"])}\ncots={cots(g["cots"])}\ndigs=\n' if counted else ''))
+            f'cost=200.000000\nfree={g["stock"] - 200 * len(g["plans"]):.6f}\ntotal={g["stock"]:.6f}\nplans={cots(g["plans"])}\ncots={cots(g["cots"])}\ndigs=\n' if counted else '') + (f'advance={"over" if watch.over else "on"}\n' if watch.on else ''))
 
     (folder / 'Player.log').write_text('started\n')
     put('host.id', (HERE.parent / 'game/expected.txt').read_text(encoding='utf-8-sig'))
@@ -346,11 +379,16 @@ def game():
         if (folder / 'stop').exists():
             g.update(phase='Closed', note='Stopped by controller')
         elif g['phase'] == 'Running':
-            g['clock'] += 10
+            g['clock'] += 60 if scenario == 'stretches' else 10
             if scenario == 'dialog' and g['goal'] > 100 and g['goal'] - g['clock'] < 15:
                 g.update(phase='Paused', note='Stopped early')
-            elif g['clock'] >= g['goal']:
-                g.update(phase='Paused', note='Target reached', clock=g['goal'] + .02)
+            elif g['clock'] >= g['goal'] or watch.on and watch.tick(g['clock']):
+                if scenario == 'death' and watch.on and watch.why:
+                    pod.printed -= 1
+                note = 'Target reached' if g['clock'] >= g['goal'] else 'Stopped early'
+                g.update(phase='Paused', note=note, clock=g['clock'] if watch.on and watch.why else (min(g['goal'], watch.until) if watch.on else g['goal']) + .02)
+                if watch.on:
+                    watch.tick(g['clock'])
                 if g['clock'] > 95:
                     g['stock'] += 400 * len(g['digs']) - 200 * len(g['plans'])
                     g['cots'] += g['plans']
@@ -368,7 +406,14 @@ def game():
                 parts = op.read_text(encoding='utf-8-sig').split('|')
                 _, verb, x, y, *more = parts + [''] * (4 - len(parts))
                 at, ok = verb in ('dig', 'build', 'map') and (int(x), int(y)), True
-                if verb == 'get_map':
+                outcome = 'x'
+                if verb == 'advance':
+                    outcome, text = watch.arm(g['clock'], x, y)
+                    if text:
+                        put('advance' + op.suffix, text)
+                elif verb == 'woke':
+                    put('advance.' + x, watch.wake(g['clock']))
+                elif verb == 'get_map':
                     put('map' + op.suffix, json.dumps(worlds[x].answer(y, *more) if x in worlds else {}))
                 elif verb == 'get_status':
                     put('colony' + op.suffix, json.dumps(colony.answer(x, y)))
@@ -435,7 +480,7 @@ def game():
                     g['plans'] += [at] * ok
                 g['done'] += 1
                 state()
-                put(op.name + '.done', f'ok={"yes" if ok else "no"}\noutcome=x\ndetail=\nfault=no\nclock.before={g["clock"]:.6f}\nclock.after={g["clock"]:.6f}\n'
+                put(op.name + '.done', f'ok={"yes" if ok else "no"}\noutcome={outcome}\ndetail=\nfault=no\nclock.before={g["clock"]:.6f}\nclock.after={g["clock"]:.6f}\n'
                     + (f'people={RUN["save"]["duplicants"] + pod.printed}\n' if verb == 'choose_printable' else ''))
             state()
     report()
@@ -448,7 +493,7 @@ def play():
     from test_run import MOVES, play_real
     done, model = play_real(folder, MOVES[scenario])
     (folder / 'model.json').write_text(json.dumps([r['body'] for r in model.requests]))
-    return 0 if done['stopped'] is None and done['submitted'] else 1
+    return 0 if done['stopped'] is None and (done['submitted'] or done['expired']) else 1
 
 
 if role == 'game':

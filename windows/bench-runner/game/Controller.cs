@@ -31,7 +31,7 @@ namespace BenchRun {
         // What this build can do for a profile. A new call needs code here and in Host.cs, and then a new name for the set.
         const string Bridge="run-calls/1";
         static readonly string[] Handled={"get_sandstone","get_cots","dig","build_cot","wait","submit"};
-        const string Reading=Bridge+"+map+status+reports+resources+buildable+configure+inspect+orders+find+research+skills+printables+dig+build+cancel+deconstruct+priority+harvest+sweep+mop+chores+schedules+move";
+        const string Reading=Bridge+"+map+status+reports+resources+buildable+configure+inspect+orders+find+research+skills+printables+dig+build+cancel+deconstruct+priority+harvest+sweep+mop+chores+schedules+move+advance";
         const string Metric="(calorie_generation|stress_change|disease_status|attribute_increases|errands|domesticated_critters|wild_critters|rocket_missions_underway|work_time|travel_time|personal_time|idle_time|oxygen_generation|power_usage|power_wasted)";
         const string Point="(-1|[0-9]{1,7}),(-1|[0-9]{1,7})";
         const string Plan=@"[1-9][0-9]{0,3}\|[A-Za-z0-9_-]{1,2000}\|(-|[a-z0-9_]{1,30})\|[1-9!]\|(-|[A-Za-z0-9_-]{2,2000}(,[A-Za-z0-9_-]{2,2000}){0,9})\|";   // the choice in the construction menu
@@ -81,7 +81,8 @@ namespace BenchRun {
             {"configure",new[]{"configure.",@"\Aconfigure\|"+Thing+@"\|[A-Za-z0-9_-]{1,200000}\z"}},
             {"inspect_cell",new[]{"inspect.",@"\Ainspect_cell\|[1-9][0-9]{0,3}\|"+Tile+"(;"+Tile+@")*\|"+Filter+"(,"+Filter+@")*\z"}},
             {"inspect_id",new[]{"inspect.",@"\Ainspect_id\|"+Thing+"(,"+Thing+@")*\z"}},
-            {"inspect_dupe",new[]{"inspect.",@"\Ainspect_dupe\|"+Thing+"(,"+Thing+@")*\z"}}};
+            {"inspect_dupe",new[]{"inspect.",@"\Ainspect_dupe\|"+Thing+"(,"+Thing+@")*\z"}},
+            {"advance",new[]{"advance.",@"\Aadvance\|[1-9][0-9]{0,5}\|[A-Za-z0-9_-]{1,200000}\z"}}};      // time runs, see AdvanceWatch.cs. The answer also has the time left
         sealed class Chosen {
             public string Text,Source,Pin,Rehearsal,Line;
             public string[] Calls;
@@ -224,12 +225,15 @@ namespace BenchRun {
             double deadline=Session.Now+150,last=0,since=0,mark=-1,left=c.Budget,asked=0;
             int calls=0,ops=0,seconds=0;            // calls answered, orders sent to the helper, length of the running wait
             bool ordered=false;                     // the current call has an order out
+            int armed=0;                            // the order that began the advance, once the helper watches it
+            double want=0,passed=0;                   // how long that advance may be, and what has passed of it
             int people=c.People,before=people;      // duplicants alive. They differ until the bridge has counted one that the Printing Pod made
             Console.WriteLine("Session "+s.Folder);
             Action<string,string> answer=(text,detail)=>{
                 Log(s,(calls+1)+"|"+ask+"|"+text+"|clock="+still+"|left="+Session.F(left)+"|ms="+(int)((Session.Now-asked)*1000)+"|"+detail);
                 calls++;s.Publish("answer."+calls,text);ask=null;ordered=false;
             };
+            Func<string> tenths=()=>(Math.Floor(left*10)/10).ToString("0.0",Session.Ci);
             try{
                 Require(Hash(s.Input)==c.Pin,"Copy differs");
                 Backup(s);
@@ -270,10 +274,12 @@ namespace BenchRun {
                         if(Gate(s,"review")){s.Send("ack-mods");review=true;deadline=now+60;}else wait="review";
                     }else if(phase=="Paused"){
                         double t=Number(a[5]);
+                        bool stretch=step==Step.Playing && seconds>0 && armed>0;
+                        if(stretch && t!=mark)people=before=Int32.Parse(a[7]);         // a death is something to play on with
                         if(a[7]==people.ToString())before=people;
                         Require(a[13]=="paused" && Number(a[14])==0 && (a[7]==people.ToString() || a[7]==before.ToString()),"Not paused with "+people+" duplicants");
-                        if(advancing && t==mark)continue;      // the advance has not begun
-                        if(still==null)still=a[5];
+                        if(advancing && t==mark && !(stretch && File.Exists(s.At("host.state")) && Get(s,"host.state").Contains(new KeyValuePair<string,string>("advance","over"))))continue;      // the advance has not begun
+                        if(still==null){still=a[5];since=now;}
                         Require(a[5]==still,"Clock moved");
                         // The helper's reading counts only at this clock, after the last order and with freshly counted stock.
                         Dictionary<string,string> f=File.Exists(s.At("host.state"))?Get(s,"host.state"):null;
@@ -308,18 +314,46 @@ namespace BenchRun {
                             if(!c.Calls.Contains(q[0])){answer("Error","not a call of this profile");continue;}
                             if(q[0]=="wait"){
                                 if(seconds==0){
-                                    int want=Int32.Parse(q[1]);
-                                    if(want<1 || want>left || want>Longest){answer("Error","outside the time left, or too long for one wait");continue;}
-                                    mark=t;still=null;seconds=want;Advance(s,want,c.Speed);
+                                    int length=Int32.Parse(q[1]);
+                                    if(length<1 || length>left || length>Longest){answer("Error","outside the time left, or too long for one wait");continue;}
+                                    mark=t;still=null;seconds=length;Advance(s,length,c.Speed);
                                 }else{
-                                    double ran=t-mark;int want=seconds;seconds=0;left=Math.Max(0,left-ran);
-                                    if(!Arrived(a,ran,want)){ended="a wait ended early or late: "+a[1]+" after "+Session.F(ran);answer("Error",ended);submitted=true;s.Publish("ended",ended);}
-                                    else answer((Math.Floor(left*10)/10).ToString("0.0",Session.Ci),"ran="+Session.F(ran)+" over="+Session.F(ran-want));
+                                    double ran=t-mark;int length=seconds;seconds=0;left=Math.Max(0,left-ran);
+                                    if(!Arrived(a,ran,length)){ended="a wait ended early or late: "+a[1]+" after "+Session.F(ran);answer("Error",ended);submitted=true;s.Publish("ended",ended);}
+                                    else answer(tenths(),"ran="+Session.F(ran)+" over="+Session.F(ran-length));
                                 }
                             }else if(q[0]=="submit"){submitted=true;ended="submitted";s.Publish("submitted","");answer("Submitted","");}
-                            else if(!sure){if(now-asked>40)throw new TimeoutException("The helper gave no reading: "+(f==null?"none":f["why"]));}
+                            else if(!sure){if(now-Math.Max(asked,since)>40)throw new TimeoutException("The helper gave no reading: "+(f==null?"none":f["why"]));}
                             else if(q[0]=="get_sandstone")answer(Number(f["free"]).ToString("0.#",Session.Ci),"total="+f["total"]);
                             else if(q[0]=="get_cots")answer("{\"completed\":"+Cots(f["cots"])+",\"pending\":"+Cots(f["plans"])+"}","");
+                            else if(q[0]=="advance"){
+                                // The helper takes a snapshot, time runs in stretches until the helper stops it or the time is over, and then the helper writes down what has happened.
+                                bool on=false;
+                                if(seconds>0){
+                                    double ran=t-mark;seconds=0;passed+=ran;left=Math.Max(0,left-ran);
+                                    bool over=f.ContainsKey("advance") && f["advance"]=="over" || want-passed<=.001;
+                                    if(!over && a[1]!="Target reached" && ran<1){ended="an advance ended early: "+a[1]+" after "+Session.F(passed);answer("Error",ended);submitted=true;s.Publish("ended",ended);continue;}
+                                    if(over){ops++;s.Publish("op."+ops,s.Id+"|woke|"+armed);}
+                                    on=!over;
+                                }else if(!ordered){
+                                    if(!Regex.IsMatch(ask,Readings[q[0]][1])){answer("Error","invalid advance call");continue;}
+                                    want=Math.Min(Int32.Parse(q[1]),left);passed=0;armed=0;
+                                    ops++;ordered=true;s.Publish("op."+ops,s.Id+"|advance|"+want.ToString("R",Session.Ci)+"|"+q[2]);
+                                }else if(File.Exists(s.At("op."+ops+".done"))){
+                                    var result=Get(s,"op."+ops+".done");
+                                    Require(result["clock.before"]==result["clock.after"],"Clock moved during a reading");
+                                    on=armed==0 && result["ok"]=="yes" && result["outcome"]=="armed";
+                                    if(on)armed=ops;
+                                    else{
+                                        // Before the answer, so whoever sees that finds it
+                                        if(armed>0 && left<.1){submitted=true;ended="the simulation budget ran out";s.Publish("expired","");}
+                                        answer(result["ok"]=="yes"?Readings[q[0]][0]+(armed>0?armed:ops)+"|"+tenths():"Error",result["outcome"]+" ran="+Session.F(passed));
+                                        armed=0;
+                                        Require(result["fault"]!="yes","The advance failed inside ONI: "+result["detail"]);
+                                    }
+                                }
+                                if(on){mark=t;still=null;seconds=(int)Math.Min(Longest,Math.Ceiling(want-passed));Advance(s,seconds,c.Speed);}
+                            }
                             else if(Readings.ContainsKey(q[0])){
                                 if(!ordered){
                                     if(!Regex.IsMatch(ask,Readings[q[0]][1])){

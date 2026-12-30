@@ -57,19 +57,25 @@ def run(folder):
     chosen = config.of_session(folder)
     total = chosen['settings']['game_seconds']
     good, call, scout = [], Client(folder, config.PROJECT / chosen['profile']['server']), facts(folder / 'scout')
+    whole = 'advance' in chosen['profile']['tools']         # of map-v1, in the place of wait
+
+    def pass_time(seconds):
+        """The seconds that are left"""
+        return json.loads(call('advance', seconds=seconds, interrupts=[]))['remaining_seconds'] if whole else float(call('wait', seconds=seconds))
     stock, before = float(call('get_sandstone')), clock()
-    left = float(call('wait', seconds=5))
+    left = pass_time(5)
     call('get_sandstone')
     after = clock()
-    expect(4.999 <= after - before <= 5.75 and abs(total - left - (after - before)) <= .11, f'wait(5) ran {after - before:.3f} s, {left} left')
+    expect(4.999 <= after - before <= 5.75 and abs(total - left - (after - before)) <= .11, f'5 s ran {after - before:.3f} s, {left} left')
     time.sleep(5)
     expect(clock() == after, 'the clock stood still for 5 real seconds')
-    expect((total > 304 or call('wait', seconds=min(300, total)) == 'Error') and clock() == after, 'more than the time left runs nothing')
+    # An advance would use up the time instead
+    expect(whole or (total > 304 or call('wait', seconds=min(300, total)) == 'Error') and clock() == after, 'more than the time left runs nothing')
     x, y = map(int, scout['dig'].split(','))
     expect(dug(call('dig', x=x, y=y)) in ('Success', (1, 0)), 'dig')
     expect(dug(call('dig', x=x, y=y)) in ('Error', (0, 1)), 'the same dig again')
     for _ in range(4):
-        call('wait', seconds=20)
+        pass_time(20)
         now = float(call('get_sandstone'))
         if now > stock:
             break
@@ -79,7 +85,7 @@ def run(folder):
     expect(json.loads(call('get_cots')) == dict(completed=[], pending=[dict(x=x, y=y)]), 'one pending cot')
     expect(float(call('get_sandstone')) == round(now - 200, 1), '200 kg reserved')
     for _ in range(4):
-        call('wait', seconds=30)
+        pass_time(30)
         cots = json.loads(call('get_cots'))
         if cots['completed']:
             break

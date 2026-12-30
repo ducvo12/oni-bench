@@ -277,7 +277,7 @@ except ToolError as error:
             self.assertIn('priorities of', t['description'])
 
     def test_profiles(self):
-        new, old = (config.resolve('five-cots', dict(profile=p))['profile'] for p in ('map-v1', 'baseline-v1'))
+        new, old = (config.resolve(c)['profile'] for c in ('map-v1', 'five-cots'))
         both = {'get_chore_priorities', 'set_chore_priority'}
         self.assertTrue(both <= set(new['tools']) and both <= set(new['calls']) and 'chores' in new['bridge'].split('+'))
         self.assertFalse(both & {*old['tools'], *old['calls'], *(t['name'] for t in server.TOOLS)})
@@ -289,9 +289,9 @@ class RunnerTest(test_run.RunTest):
 
     def test_chores_through_the_runner(self):
         """Rehearsal.exe with the profile, and the real server. The game, Codex and the model are stand-ins."""
-        out = self.attend('trial', 'chores', '--set', 'profile=map-v1')
+        out = self.attend('trial', 'chores', '--config', 'map-v1')
         self.assertIsNone(out['stopped'], out['stopped'])
-        self.assertEqual([c['tool'] for c in out['toolCalls']], ['get_chore_priorities', 'get_map', 'set_chore_priority', 'set_chore_priority', 'set_chore_priority', 'get_chore_priorities', 'run_script', 'wait', 'get_sandstone', 'submit'])
+        self.assertEqual([c['tool'] for c in out['toolCalls']], ['get_chore_priorities', 'get_map', 'set_chore_priority', 'set_chore_priority', 'set_chore_priority', 'get_chore_priorities', 'run_script', 'advance', 'get_sandstone', 'submit'])
         first, _, done, unknown, wrong, some, script = (json.loads(c['result'][0]) for c in out['toolCalls'][:7])
         self.assertEqual(first, dict(priorities=dict(fields=['id', 'name', 'Größe', 'Cooking'], rows=[[1, 'Größe "|" €', 3, 3]])))
         self.assertEqual(done, dict(changed=2, unchanged=0, errors=dict(fields=['id', 'category', 'reason'], rows=[[2, None, NOBODY], [9999, None, GONE]])))

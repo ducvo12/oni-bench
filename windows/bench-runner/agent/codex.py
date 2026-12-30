@@ -41,6 +41,7 @@ class Setup:
     server: str = ''
     tools: tuple = ()
     tool_timeout_s: int = 240
+    alone: tuple = ()           # Tools after which the other calls of the same reply are declined, because the model made them before it knew the answer.
     answer_tokens: int = None   # Longest tool answer the model gets whole. None leaves it to Codex, which cuts out the middle of longer ones.
 
 
@@ -340,6 +341,7 @@ class Contest:
         self.setup, self.watch, self.over, self.provider = setup, watch, over, provider
         self.searches, self.submitted = {}, None
         self.usage, self.calls, self.text, self.approved = Usage(), {}, [], 0
+        self.closed, self.declined = False, []      # closed: a tool of setup.alone has answered, and the reply that called it can have more calls
         self.reported, self.thread, self.turn, self.turns, self.began, self.first = {}, None, None, [], None, None
 
     def run(self, cwd):
@@ -394,7 +396,10 @@ class Contest:
         if 'id' in m and method:
             self._asked(m['id'], method, p)
         elif method == 'thread/tokenUsage/updated':
+            replies = len(self.usage.replies)
             self.usage.add(t, p['tokenUsage'])
+            if len(self.usage.replies) > replies:
+                self.closed = False     # Every reply has one report, so the calls that follow are those of the next one.
             why = self.usage.over(self.limits)
             if why:
                 raise Stop('token_limit', why)
@@ -430,12 +435,16 @@ class Contest:
         meta, form = p.get('_meta') or {}, method == 'mcpServer/elicitation/request'
         yes = (form and p.get('serverName') == self.setup.server and p.get('threadId') == self.thread and p.get('mode') == 'form'
                and meta.get('codex_approval_kind') == 'mcp_tool_call' and meta.get('tool_name') in self.setup.tools and not self.submitted)
+        late = bool(yes and self.closed)
+        if late:
+            yes = False
+            self.declined.append(dict(tool=meta['tool_name'], arguments=meta.get('tool_params')))
         self.approved += yes
         if form:
             self.server.send(dict(id=key, result=dict(action='accept' if yes else 'decline', content={} if yes else None, _meta=None)))
         else:
             self.server.send(dict(id=key, error=dict(code=-32000, message='not allowed')))
-        if not yes and not self.submitted:
+        if not yes and not late and not self.submitted:
             raise Stop('unexpected_request', f'{method} {json.dumps(meta.get("tool_params"))}')
 
     def _item(self, t, done, item):
@@ -452,6 +461,8 @@ class Contest:
             if done:
                 call.update(ended=round(t, 3), status=item['status'], durationMs=item['durationMs'], error=item['error'],
                             result=[c.get('text') for c in (item['result'] or {}).get('content', [])])
+                if item['tool'] in self.setup.alone and not item['error'] and not any((c or '').startswith('{"error"') for c in call['result']):
+                    self.closed = True
                 if not self.submitted and self.over():
                     self.submitted = time.monotonic()
         elif kind == 'webSearch' and self.setup.web:
@@ -477,4 +488,4 @@ class Contest:
                        note='cachedInputTokens is part of inputTokens and reasoningOutputTokens is part of outputTokens. '
                             'Do not add them again.'),
             latency=dict(firstItem=self.first, seconds=round(time.monotonic() - self.began, 3) if self.began else None, turns=self.turns),
-            webSearches=list(self.searches.values()), toolCalls=list(self.calls.values()), approved=self.approved, finalText=self.text[-1] if self.text else None)
+            webSearches=list(self.searches.values()), toolCalls=list(self.calls.values()), approved=self.approved, declined=self.declined, finalText=self.text[-1] if self.text else None)

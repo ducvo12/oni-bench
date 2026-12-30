@@ -25,14 +25,16 @@ import codex                                    # noqa: E402
 import config                                   # noqa: E402
 from codex import AppServer, Contest, Limits, Setup, Stop       # noqa: E402
 
+ENDS = 'submitted', 'expired'               # files of the session: how a call of a tool can end the run as it should. Only an advance can use up the time
 SESSIONS = Path.home() / 'ONI-Bench/BenchRunnerLogs'      # Session.Root in headless/v0.6/Session.cs
 
 
 def session_of(run):
     """What to ask Codex for, the limits and the base instructions."""
     want, profile = run['settings'], run['profile']
-    quiet = max(240, min(600, want['game_seconds']) // want['speed'] + 60)      # real seconds the longest wait may keep Codex silent
-    return (Setup(want['model'], want['effort'], want['web'], profile['server_name'], tuple(profile['tools']), quiet, profile.get('answer_tokens')),
+    whole = 'advance' in profile['tools']       # one call can last for the whole game time, at worst at half the speed. That is how long the bridge waits for it
+    quiet = max(240, (2 * want['game_seconds'] if whole else min(600, want['game_seconds'])) // want['speed'] + 60)      # real seconds the longest wait may keep Codex silent
+    return (Setup(want['model'], want['effort'], want['web'], profile['server_name'], tuple(profile['tools']), quiet, ('advance',) * whole, profile.get('answer_tokens')),
             Limits(wall_s=want['wall_minutes'] * 60, idle_s=quiet, total_tokens=want['tokens']),
             ' '.join([profile['instructions']] + [profile['web_instructions']] * want['web']))
 
@@ -119,7 +121,7 @@ def play(text, setup, limits, base, command, out, game=None, tools=None, others=
     server = contest = stopped = None
     try:
         server = AppServer([*command, *codex.arguments_for(every)], room, out / 'events.jsonl', environment, setup.server)
-        contest = Contest(server, limits, setup, text, base, lambda: lost(game) if game else None, lambda: bool(game) and (game / 'submitted').exists(), provider)
+        contest = Contest(server, limits, setup, text, base, lambda: lost(game) if game else None, lambda: bool(game) and any((game / n).exists() for n in ENDS), provider)
         server.start()
         if provider == 'openai':        # Again, in the very process that will use the plan.
             codex.steady_account(server, limits.used_percent)
@@ -134,7 +136,8 @@ def play(text, setup, limits, base, command, out, game=None, tools=None, others=
     finally:
         if server:
             server.close()
-    done = dict(stopped=stopped, submitted=bool(contest and contest.submitted), limits=dataclasses.asdict(limits), **(contest.summary() if contest else {}))
+    ends = {n: bool(contest and contest.submitted and (game / n).exists()) for n in ENDS}
+    done = dict(stopped=stopped, **ends, limits=dataclasses.asdict(limits), **(contest.summary() if contest else {}))
     (out / 'summary.json').write_text(json.dumps(done, indent=2), encoding='utf-8')
     return done
 
@@ -162,9 +165,9 @@ def trial(folder, program):
         others, _ = ready(program, out, setup, limits)
         done = play(text, setup, limits, base, program, out, folder, config.PROJECT / run['profile']['server'], others)
     except Stop as stop:
-        done = dict(stopped=dict(code=stop.code, detail=stop.detail), submitted=False)
+        done = dict(stopped=dict(code=stop.code, detail=stop.detail), submitted=False, expired=False)
     record(folder, run, done)
-    return 0 if done['stopped'] is None and done['submitted'] else 1
+    return 0 if done['stopped'] is None and any(done[n] for n in ENDS) else 1
 
 
 def main(argv):

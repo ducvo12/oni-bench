@@ -25,7 +25,7 @@ from workspace import ANSWER, PATHS, QUOTA, wrong
 CPU, MEMORY = 5, 256 << 20          # seconds and bytes for one script
 IDLE, WHOLE = 20, 150               # real seconds: without a call and without an end, and in all. Codex waits at least 240 for an answer
 HEAD, ARGUMENTS = 1 << 16, 4 << 20  # bytes of the parts of a question. The MCP server has the same limit for a line
-OUTSIDE = ('wait', 'submit', 'run_script')       # time, the end of the run and more scripts are not for scripts
+OUTSIDE = ('advance', 'submit', 'run_script', 'batch')       # time, the end of the run and what makes calls itself are not for scripts
 CHANGING = ('dig', 'build', 'cancel', 'deconstruct', 'set_priority', 'harvest', 'sweep', 'mop', 'move_to', 'build_cot', 'configure', 'set_research', 'learn_skill', 'set_chore_priority', 'set_schedule', 'choose_printable', 'write_file', 'edit_file', 'delete_file')
 HOST = Path(__file__).with_name('script_host.py')
 WHY = dict(

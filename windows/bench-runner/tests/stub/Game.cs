@@ -64,6 +64,7 @@ namespace UnityEngine {
     }
     public class Component:Object {
         public GameObject gameObject;
+        public Transform transform{get{return gameObject.transform;}}
         public string GetProperName(){return "unused";}
         public T GetComponent<T>(){return gameObject.GetComponent<T>();}
     }
@@ -193,8 +194,8 @@ public sealed class StatusItemGroup {
     public Entry this[int i]{get{return all[i];}}
 }
 public enum NotificationType {Bad=1,Good,BadMinor,Neutral,Tutorial,Messages,DuplicantThreatening,Event,MessageImportant,Custom}
-public sealed class Notification {public NotificationType Type;public string titleText;public Transform clickFocus;public float GameTime;}
-public sealed class NotificationScreen {
+public sealed partial class Notification {public NotificationType Type;public string titleText;public Transform clickFocus;public float GameTime;}
+public sealed partial class NotificationScreen {
     public static readonly NotificationScreen Instance=new NotificationScreen();
     List<Notification> notifications=new List<Notification>();
     public List<Notification> Shown(){return notifications;}
@@ -245,17 +246,17 @@ public sealed class Recipe {
 public sealed partial class Constructable:Workable {public Recipe Recipe=new Recipe();public IList<Tag> SelectedElementsTags=new Tag[0];}
 public sealed partial class Door:KMonoBehaviour {}
 public sealed class SimCellOccupier:KMonoBehaviour {}
-public class Chore {static int next=1000;public int id=++next;public ChoreTarget target;public bool isComplete;}
+public partial class Chore {static int next=1000;public int id=++next;public ChoreTarget target;public bool isComplete;}
 public sealed partial class Deconstructable:Workable {public Tag[] constructionElements;public Chore chore;public bool IsMarkedForDeconstruction(){return chore!=null;}public void CancelDeconstruction(){Program.Jam();chore=null;}}
 public sealed class Uprootable:Workable {
     void OnRefreshUserMenu(object o){if(chore==null)Menued.Button("Uproot","Remove this plant",()=>Mark(1));else Menued.Button("Cancel Uproot","",()=>chore=null);}
     public void ForceCancelUproot(object o){chore=null;Did.It("cancel uproot");}
     public bool canBeUprooted=true;
-    Chore chore;public void Mark(int id){chore=new Chore{id=id};}public bool IsMarkedForUproot{get{return chore!=null;}}}
-public sealed class Harvestable:Workable {Chore chore;public void Mark(int id){chore=new Chore{id=id};}public void OnMarkedForHarvest(){chore=chore??new Chore();}public void Reaped(){chore=null;CanBeHarvested=false;}public void ForceCancelHarvest(object o){if(chore==null)return;chore=null;var d=GetComponent<HarvestDesignatable>();if(d)d.SetHarvestWhenReady(false);}public bool HasChore(){return chore!=null;}public bool CanBeHarvested;}
+    Chore chore;public void Mark(int id){chore=new WorkChore<Uprootable>{id=id,gameObject=gameObject};}public bool IsMarkedForUproot{get{return chore!=null;}}}
+public sealed class Harvestable:Workable {Chore chore;public void Mark(int id){chore=new WorkChore<Harvestable>{id=id,gameObject=gameObject};}public void OnMarkedForHarvest(){chore=chore??new WorkChore<Harvestable>{gameObject=gameObject};}public void Reaped(){chore=null;CanBeHarvested=false;}public void ForceCancelHarvest(object o){if(chore==null)return;chore=null;var d=GetComponent<HarvestDesignatable>();if(d)d.SetHarvestWhenReady(false);}public bool HasChore(){return chore!=null;}public bool CanBeHarvested;}
 public struct HandleVector<T> {public struct Handle {public int index;public bool IsValid(){return index!=0;}}}
 // Mod.cs calls Swept after the game has registered the item. The handle is the game's own and can come back.
-public sealed partial class Clearable:KMonoBehaviour {HandleVector<int>.Handle clearHandle;public void Mark(int n){clearHandle=new HandleVector<int>.Handle{index=n};BenchRun.Identity.Swept(this);}public void CancelClearing(){if(GetComponent<KPrefabID>().tags.Remove("Garbage"))Program.Unswept(gameObject);}}
+public sealed partial class Clearable:KMonoBehaviour {HandleVector<int>.Handle clearHandle;public void Mark(int n){clearHandle=new HandleVector<int>.Handle{index=n};BenchRun.Identity.Swept(this);}public void CancelClearing(){BenchRun.Endings.Swept(this);if(GetComponent<KPrefabID>().tags.Remove("Garbage"))Program.Unswept(gameObject);}}
 public class UtilityNetworkLink:KMonoBehaviour {public CellOffset link1,link2;public void GetCells(int cell,Orientation o,out int a,out int b){a=Grid.OffsetCell(cell,link1);b=Grid.OffsetCell(cell,link2);}}
 public sealed class WireUtilityNetworkLink:UtilityNetworkLink {}
 public sealed class LogicUtilityNetworkLink:UtilityNetworkLink {public LogicWire.BitDepth bitDepth;}
@@ -342,7 +343,7 @@ public sealed class ReceptacleMonitor:KMonoBehaviour {public bool Replanted,work
 public sealed class Edible:KMonoBehaviour {public float Calories;}
 public sealed class Equippable:KMonoBehaviour {}
 public sealed partial class Pickupable:KMonoBehaviour {public Component storage;public bool IsEntombed;}
-public sealed class Diggable:Workable {}
+public sealed partial class Diggable:Workable {}
 public sealed class Moppable:Workable {}
 public sealed class OccupyArea:KMonoBehaviour {public ObjectLayer[] objectLayers;public CellOffset[] OccupiedCellsOffsets;}
 public sealed class MinionIdentity:KMonoBehaviour {public string GetProperName(){return GetComponent<KSelectable>().GetName();}public Equipment equipment=new Equipment();public Equipment GetEquipment(){return equipment;}public HashedString personalityResourceId=new HashedString("Ada");}
@@ -526,7 +527,7 @@ public static partial class Program {
             var pile=Thing("Cuprite","Copper Ore",at+1,22,Box(1,1));
             pile.Add(new Pickupable());pile.Add(new Clearable()).Mark(9);
             var pe=pile.GetComponent<PrimaryElement>();pe.Mass=kg;pe.DiseaseIdx=1;pe.DiseaseCount=50;
-            if(kg==200)pile.GetComponent<KPrefabID>().tags.Add("Garbage");
+            if(kg==200){pile.GetComponent<KPrefabID>().tags.Add("Garbage");pile.GetComponent<Clearable>().Flag(true);}
         }
         if(!rest)return;
         var hatch=Thing("HatchHard","Stone Hatch",at+2,22,Box(1,1));
@@ -564,7 +565,7 @@ public static partial class Program {
         string start=reader.Start();
         Console.WriteLine(start);
         foreach(var q in a.Skip(1)){
-            if(Ordering(worlds,reader,q) || Inspected(worlds,reader,q) || Configured(worlds,reader,q) || Worked(worlds,q) || Stocked(worlds,q) || Listed(worlds,q) || Researched(q) || Learned(worlds,reader,q) || Choosing(worlds,reader,q) || Scheduled(worlds,reader,q) || Printed(worlds,q) || Dug(worlds,q) || Placing(worlds,reader,q) || Taking(worlds,reader,q) || Removing(worlds,reader,q) || Ranking(worlds,reader,q) || Reaping(worlds,reader,q) || Sweeping(worlds,reader,q) || Moving(worlds,reader,q) || Mopping(worlds,q) || Happens(q))continue;
+            if(Halted(q) || Ordering(worlds,reader,q) || Inspected(worlds,reader,q) || Configured(worlds,reader,q) || Worked(worlds,q) || Stocked(worlds,q) || Listed(worlds,q) || Researched(q) || Learned(worlds,reader,q) || Choosing(worlds,reader,q) || Scheduled(worlds,reader,q) || Printed(worlds,q) || Dug(worlds,q) || Placing(worlds,reader,q) || Taking(worlds,reader,q) || Removing(worlds,reader,q) || Ranking(worlds,reader,q) || Reaping(worlds,reader,q) || Sweeping(worlds,reader,q) || Moving(worlds,reader,q) || Advancing(worlds,reader,q) || Mopping(worlds,q) || Happens(q))continue;
             // <world>,<left>,<bottom>,<width>,<height> is a map, <world>:<sections> a status, and reports|<cycles>|<metrics>|<expand> the Daily Reports
             Watch.On=true;
             string text=q.StartsWith("reports|")?BenchRun.ReportReader.Read(("s|get_"+q).Split('|')):q.Contains(':')?colony.Read(("s|get_status|"+q.Replace(':','|')).Split('|')):reader.Read(("s|get_map|"+q.Replace(',','|')).Split('|'));

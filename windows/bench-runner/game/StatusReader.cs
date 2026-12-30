@@ -65,7 +65,7 @@ namespace BenchRun {
         }
 
         // ---- the sections
-        static object Clock(){
+        internal static object Clock(){
             var clock=GameClock.Instance;
             return new{cycle=clock.GetCycle()+1,seconds=Math.Min(599,(int)clock.GetTimeSinceStartOfCycle()),is_night=clock.IsNighttime()};
         }
@@ -119,7 +119,7 @@ namespace BenchRun {
             }
             return rows.ToArray();
         }
-        static string Severity(NotificationType type){
+        internal static string Severity(NotificationType type){
             switch(type){
                 case NotificationType.DuplicantThreatening:return "critical";
                 case NotificationType.Bad:return "bad";

@@ -65,10 +65,12 @@ namespace BenchRun {
         }
         // Did the player order this errand, or does it come from the setting to harvest whatever is ripe? One from before the run counts as that.
         public static bool Automatic(Harvestable ripe){
-            object it;
-            var set=ripe.GetComponent<HarvestDesignatable>();
             var chore=(Chore)MapReader.harvestChore.GetValue(ripe);
-            return set && set.HarvestWhenReady && chore!=null && !asked.TryGetValue(chore,out it);
+            return chore!=null && Automatic(ripe.GetComponent<HarvestDesignatable>(),chore);
+        }
+        public static bool Automatic(HarvestDesignatable set,Chore chore){
+            object it;
+            return set && set.HarvestWhenReady && !asked.TryGetValue(chore,out it);
         }
 
         // ---- schedules, which are no objects of the world

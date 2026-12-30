@@ -13,7 +13,8 @@ using NativePlacement;      // NativeBuild
 using UnityEngine;
 
 // The game side of a run: numbered native orders and a state reading, only while the v0.6 bridge holds the colony paused.
-// It never pauses, resumes, saves or loads. The screen of the Printing Pod pauses once more while PrintableReader.cs has it open.
+// It never resumes, saves or loads. It pauses in two places: AdvanceWatch.cs ends an advance of map-v1 with the pause of the game, and the screen of the Printing Pod
+// pauses once more while PrintableReader.cs has it open.
 //
 //   host.state     what holds now: clock, last finished order, stock, blueprints, cots. why= is empty when stock is freshly counted
 //   op.<n>         from the controller: <session>|<verb>|<x>|<y>. Verbs: dig, build, map. Taken in order, each once
@@ -41,6 +42,7 @@ using UnityEngine;
 //                  or <session>|mop_area|<world>|<left>|<bottom>|<right>|<top>|<priority>, which writes mop.<n>. See MopArea.cs,
 //                  or <session>|move_dupes|<world>|<x>|<y>|<none or duplicants> or <session>|move_debris|<world>|<x>|<y>|<none or items>|<priority>, which write move.<n>. See MoveOrder.cs,
 //                  or <session>|get_printables|all or <session>|choose_printable|<offer>|<card or reject>|<world or 0>, which write printables.<n>. See PrintableReader.cs.
+//                  or <session>|advance|<seconds>|<request> and <session>|woke|<n>, before and after time runs, which write advance.<n>. See AdvanceWatch.cs.
 //                  All only after map with x=1, which writes map.start. dig_area, place, drag, cancel_area, cancel_ids, deconstruct_area, deconstruct_ids, prioritize_area, prioritize_ids, harvest_area, harvest_ids, sweep_area, sweep_ids, mop_area, move_dupes, move_debris, configure, set_research, learn_skill, set_chore_priority, set_schedule and choose_printable are the only ones of them
 //                  that change something. The first get_printables of an offer makes the game roll its cards
 //   op.<n>.done    its outcome. After choose_printable also people=, how many duplicants live now
@@ -54,7 +56,7 @@ namespace BenchRun {
         static readonly FieldInfo piles=typeof(WorldInventory).GetField("Inventory",Hidden);
         readonly Session s;
         readonly Func<string> phase;
-        readonly Action<NotifierWatch> watch;
+        readonly Action<NotifierWatch,AdvanceWatch> watch;
         string last;
         NativeDig dig;
         NativeBuild build;
@@ -63,8 +65,8 @@ namespace BenchRun {
         int frame=-1,pausedFrame=-1,startFrame,done;
         double pausedClock,startClock,nextLook;
 
-        public Host(Session session,Func<string> bridgePhase,Action<NotifierWatch> watchNotifiers){
-            s=session;phase=bridgePhase;watch=watchNotifiers;
+        public Host(Session session,Func<string> bridgePhase,Action<NotifierWatch,AdvanceWatch> watchGame){
+            s=session;phase=bridgePhase;watch=watchGame;
             if(pauses==null || piles==null)throw new MissingFieldException("pauseCount or Inventory");
         }
         static double Clock {get{return GameClock.Instance.GetTimeAsDouble();}}
@@ -280,6 +282,7 @@ namespace BenchRun {
         ChoreReader chores;
         ScheduleReader schedules;
         NotifierWatch notifiers;
+        AdvanceWatch advance;
         void Take(){
             int n=done+1;
             string request=s.Read("op."+n);
@@ -298,6 +301,19 @@ namespace BenchRun {
                 else if(q[1]=="mop_area")mopping=mopper.Start(q);
                 else if(q[1]=="move_dupes" || q[1]=="move_debris")moving=mover.Start(q);
                 else printing=printables.Start(q);
+                return;
+            }
+            // The answer to an advance has the number of the order that armed it.
+            if(maps!=null && q[0]==s.Id && (q[1]=="advance" && q.Length==4 || q[1]=="woke" && q.Length==3)){
+                if(!s.Fresh("heartbeat",5) || advance.Armed!=(q[1]=="woke"))throw new FormatException("No controller, or an advance in the wrong place");
+                using(new FileStream(s.At("op."+n+".taken"),FileMode.CreateNew,FileAccess.Write,FileShare.None)){}
+                startFrame=frame;startClock=Clock;
+                string outcome="woken",text;
+                try{
+                    text=q[1]=="advance"?advance.Arm(q,out outcome):advance.Finish();
+                    if(text!=null)s.Publish("advance."+(q[1]=="advance"?n:Int32.Parse(q[2])),text);
+                }catch(Exception e){Done(false,"advance unavailable",e.GetType().Name+". "+e.Message,q[1]=="woke");return;}
+                Done(true,outcome,null,false);
                 return;
             }
             string file=maps==null || q[0]!=s.Id || q.Length<3?null:q[1]=="get_map"?"map":q[1]=="get_status"?"colony":q[1]=="get_reports"?"reports":q[1]=="get_resources"?"resources":q[1]=="get_buildable"?"buildable":q[1]=="get_configure" || q[1]=="configure"?"configure":
@@ -320,7 +336,7 @@ namespace BenchRun {
             else if(m.Groups[2].Value=="build")build=new NativeBuild(new[]{new Order(Survey.Cot,x,y,Survey.Material)});
             else{
                 Map();
-                if(x==1){var worlds=new Worlds();maps=new MapReader(worlds);colony=new StatusReader(worlds);resources=new ResourceReader(worlds);buildable=new BuildReader(worlds);settings=new Configurator(worlds,maps);inspector=new InspectReader(worlds,maps);orders=new OrderReader(worlds,maps);finder=new FindReader(worlds,maps);skills=new SkillReader(worlds,maps);chores=new ChoreReader(skills);schedules=new ScheduleReader();printables=new PrintableReader(worlds,()=>Session.Now,Guid.NewGuid().ToString("N").Substring(0,8));area=new DigArea(worlds,()=>Session.Now,NativeDig.Blocked);blueprint=new BlueprintOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked,w=>Recount(w)==null);canceller=new CancelOrders(worlds,maps,()=>Session.Now,NativeDig.Blocked);remover=new DeconstructOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked);ranker=new PriorityOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked);reaper=new HarvestOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked);sweeper=new SweepOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked);mopper=new MopArea(worlds,()=>Session.Now,NativeDig.Blocked);mover=new MoveOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked);notifiers=new NotifierWatch(worlds,()=>Clock);watch(notifiers);s.Publish("map.start",maps.Start());}
+                if(x==1){var worlds=new Worlds();maps=new MapReader(worlds);colony=new StatusReader(worlds);resources=new ResourceReader(worlds);buildable=new BuildReader(worlds);settings=new Configurator(worlds,maps);inspector=new InspectReader(worlds,maps);orders=new OrderReader(worlds,maps);finder=new FindReader(worlds,maps);skills=new SkillReader(worlds,maps);chores=new ChoreReader(skills);schedules=new ScheduleReader();printables=new PrintableReader(worlds,()=>Session.Now,Guid.NewGuid().ToString("N").Substring(0,8));area=new DigArea(worlds,()=>Session.Now,NativeDig.Blocked);blueprint=new BlueprintOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked,w=>Recount(w)==null);canceller=new CancelOrders(worlds,maps,()=>Session.Now,NativeDig.Blocked);remover=new DeconstructOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked);ranker=new PriorityOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked);reaper=new HarvestOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked);sweeper=new SweepOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked);mopper=new MopArea(worlds,()=>Session.Now,NativeDig.Blocked);mover=new MoveOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked);notifiers=new NotifierWatch(worlds,()=>Clock);advance=new AdvanceWatch(worlds,maps,notifiers,()=>Clock,()=>phase()=="Running",p=>(int)pauses.GetValue(p));watch(notifiers,advance);s.Publish("map.start",maps.Start());}
                 Done(true,"written",null,false);
             }
         }
@@ -337,6 +353,7 @@ namespace BenchRun {
         void State(string why){
             var f=new Facts();
             f.Add("clock",Session.F(Clock));f.Add("why",why);f.Add("done",done.ToString());
+            if(advance!=null && advance.State!=null)f.Add("advance",advance.State);      // must time stay where it is?
             if(why==null){
                 var stock=World.worldInventory;
                 f.Add("cost",Session.F(Assets.GetBuildingDef(Survey.Cot).Mass[0]));
