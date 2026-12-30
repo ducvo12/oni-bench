@@ -2,13 +2,13 @@
 
 ## Session recap — December 29, 2026
 
-**Next steps.** Implement the approved Windows follow-ups, then `sweep`.
+**Next steps.** Implement the approved Windows follow-ups, then `sweep` and `mop`.
 
 **Windows checkpoint.** Windows reported `harvest` pushed to main at `79f14f0`. Offline only. 564 runner tests passed, 432 contract checks passed on rebuild and 50 interface tests ran with 10 skipped. Baseline unchanged. The terminology audit was read-only.
 
 **Follow-up checks.** Cancelling a harvest disables auto-harvest. A plot and its plant share a priority count. Disabling harvest cancels pending uproots. Omitted priority resets affected harvest and dig priorities to 5. The first approved live check should cover headless Printing Pod card generation, paused placement, Yellow Alert and large calls.
 
-**Resume at review 22, `mop`.** Review 19 approves `set_priority` with native filters and shared priority counts. Review 18 approves `deconstruct` by layer or building ID. Review 16 approves `cancel` by rectangle or order IDs. Reviews 15 and 17 combine single placement and drag paths in `build`. Review 14 approves `dig` with signed rectangles and world-boundary clipping. Reviews 13, 29 and 30 approve `get_printables` and `choose_printable`, including rejection. Reviews 12 and 26 approve `get_skills` and `learn_skill` together for First Night, following research. Review 11 defers `get_progress`. Keep `get_events` on hold until the `advance` review (32).
+**Resume at review 24, `set_chore_priority`.** Review 19 approves `set_priority` with native filters and shared priority counts. Review 18 approves `deconstruct` by layer or building ID. Review 16 approves `cancel` by rectangle or order IDs. Reviews 15 and 17 combine single placement and drag paths in `build`. Review 14 approves `dig` with signed rectangles and world-boundary clipping. Reviews 13, 29 and 30 approve `get_printables` and `choose_printable`, including rejection. Reviews 12 and 26 approve `get_skills` and `learn_skill` together for First Night, following research. Review 11 defers `get_progress`. Keep `get_events` on hold until the `advance` review (32).
 
 - **Working offline.** `get_map` has 41 boards including conditional radiation. `get_status` has eight sections. The two tools share world and object IDs. Live verification is outstanding. Keep the six-tool baseline as the default.
 - **Offline tested on Windows.** `get_reports` covers current and historical Daily Reports, metric selection and optional expansions per metric.
@@ -573,6 +573,14 @@ Skip this tool for First Night. After First Night, revisit it solely for colony 
 **Action.** Reuse the pinned upstream `ApiPlayTools.Sweep` marking logic where it matches native eligibility. Mark each distinct eligible loose item once, including separate piles on one cell. Preserve item identities. Let ONI choose storage and permit marking without available storage wherever native rules allow. Apply priority 1–9 or `"!"` to new and existing marks. Omission applies 5, overwriting existing priority. Use `cancel` with sweep order IDs to remove marks.
 
 **Result and checks.** Return both counts even when zero, e.g. `{"marked":14,"already_marked":3}`. Count a priority update on an existing mark only in `already_marked`. Skip ineligible rectangle targets. Keep successful ID selections and report individual failures only in the standard optional `errors` table with `id` and `reason`. Treat hidden and stale IDs as `object_unavailable`. Verify duplicate IDs, shared cells, fog-safe counts, empty and clipped rectangles, missing storage, Yellow Alert, priority reset, order identity, cancellation and scripted calls.
+
+## Review 22 — `mop` (approved for First Night)
+
+**Targeting.** Use one signed, clipped rectangle as in `dig`. Require `x` and `y`. Default `w` and `h` to 1 and `world` to the active map world. Preserve the viewport. Apply the shared priority convention, including for existing marks where the native tool applies priority. No item IDs or material filters.
+
+**Results.** Return all four counts including zeros, e.g. `{"marked":8,"already_marked":2,"too_deep":3,"no_floor":1}`. Count each visible liquid cell at most once. Ignore dry and solid cells. Keep both failure counts even without a dedicated in-game tooltip. Count `no_floor` when a player can see that the liquid lacks supporting flooring. Never infer or disclose hidden support through counts. Use native eligibility and allow unreachable orders wherever ONI does. Use `cancel` to remove mop orders.
+
+**Checks.** Verify the installed game's floor rules and depth threshold, including just below, at and above the upstream 150 kg cutoff. Check existing marks, priority, cancellation, clipped selections, fog below visible liquid and scripted calls.
 
 ## Materials dictionary
 
