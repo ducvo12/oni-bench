@@ -4,9 +4,7 @@ The stand-in construction menu (stub/Blueprint.cs) works as traced in the instal
 the place. That the installed game does so is checked by game/contract.ps1. Real blueprints, and that the menu works without a screen, need a live run.
 """
 import json
-from pathlib import Path
 import re
-import tempfile
 import unittest
 
 import test_run
@@ -103,12 +101,7 @@ class BuildTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.room = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-        cls.run_reader = staticmethod(compiled(Path(cls.room.name)))
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.room.cleanup()
+        cls.run_reader = staticmethod(compiled())
 
     def open(self, *steps, **more):
         s = Builds(self.run_reader, *steps, **more)
@@ -758,7 +751,7 @@ raise ValueError([[r["placed"], r["joined_existing"], r["skipped"]] for r in (fi
 
 
 class RunnerTest(test_run.RunTest):
-    test_trial = test_limits_and_early_ends = None      # these belong to test_run
+    test_rehearsal = test_trial = test_limits_and_early_ends = None     # these belong to test_run
 
     def test_build_through_the_runner(self):
         """Rehearsal.exe with the profile, and the real server. The game, Codex and the model are stand-ins."""

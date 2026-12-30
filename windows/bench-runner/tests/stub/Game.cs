@@ -535,6 +535,8 @@ public static partial class Program {
         ada.Add(new Pickupable());Components.LiveMinionIdentities.Items.Add(ada.Add(new MinionIdentity()));
     }
     public static int Main(string[] a){
+        // .NET fills static fields at some time before they are used, and some of them hold objects. All at once, so that every run gives an object the same number.
+        foreach(var type in typeof(Program).Assembly.GetTypes())if(!type.ContainsGenericParameters)System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(type.TypeHandle);
         foreach(var e in new[]{"Oxygen|Oxygen|Gas|Breathable","SandStone|Sandstone|Solid|BuildableRaw","Cuprite|Copper Ore|Solid|Metal","Water|Water|Liquid|Liquid","Obsidian|Obsidian|Solid|BuildableRaw","Vacuum|Vacuum|Vacuum|","Milk|Brackene|Liquid|Liquid"}){
             var p=e.Split('|');ElementLoader.Add((SimHashes)Enum.Parse(typeof(SimHashes),p[0]),p[1],p[2],p[3]);
         }

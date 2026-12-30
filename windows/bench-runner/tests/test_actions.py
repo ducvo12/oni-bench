@@ -6,8 +6,6 @@ panels is checked by game/contract.ps1. Neither shows what the game does with th
 """
 import base64
 import json
-from pathlib import Path
-import tempfile
 import unittest
 
 import test_run         # noqa: F401  adds agent/ to the path
@@ -51,12 +49,7 @@ class ActionsTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.room = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-        cls.run_reader = staticmethod(build(Path(cls.room.name)))
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.room.cleanup()
+        cls.run_reader = staticmethod(build())
 
     def open(self):
         s = Works(self.run_reader)

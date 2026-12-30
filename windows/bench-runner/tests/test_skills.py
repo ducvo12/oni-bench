@@ -5,9 +5,7 @@ that a click there calls the same method is checked by game/contract.ps1. The re
 """
 import base64
 import json
-from pathlib import Path
 import re
-import tempfile
 import unittest
 
 import test_run
@@ -73,12 +71,7 @@ class SkillsTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.room = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-        cls.run_reader = staticmethod(build(Path(cls.room.name)))
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.room.cleanup()
+        cls.run_reader = staticmethod(build())
 
     def open(self, *steps):
         s = School(self.run_reader, *steps)

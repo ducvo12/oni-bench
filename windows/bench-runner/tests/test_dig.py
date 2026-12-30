@@ -4,9 +4,7 @@ The stand-in dig tool (stub/Dig.cs) works as traced in the installed game: it le
 installed game does so is checked by game/contract.ps1. Real orders, and that a marker starts while the game is paused, need a live run.
 """
 import json
-from pathlib import Path
 import re
-import tempfile
 import unittest
 
 import test_run
@@ -62,12 +60,7 @@ class DigTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.room = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-        cls.run_reader = staticmethod(build(Path(cls.room.name)))
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.room.cleanup()
+        cls.run_reader = staticmethod(build())
 
     def open(self, *steps, **more):
         s = Digs(self.run_reader, *steps, **more)

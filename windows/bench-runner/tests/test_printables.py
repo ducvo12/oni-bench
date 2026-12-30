@@ -6,9 +6,7 @@ them while it is closed, and pauses once more while it is open. That the install
 without graphics needs a live run.
 """
 import json
-from pathlib import Path
 import re
-import tempfile
 import unittest
 
 import test_run
@@ -88,12 +86,7 @@ class PrintablesTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.room = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-        cls.run_reader = staticmethod(build(Path(cls.room.name)))
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.room.cleanup()
+        cls.run_reader = staticmethod(build())
 
     def open(self, *steps, **more):
         s = Pod(self.run_reader, *steps, **more)

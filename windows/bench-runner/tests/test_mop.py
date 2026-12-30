@@ -4,9 +4,7 @@ The stand-in mop tool (stub/Mop.cs) refuses what the installed one refuses and l
 game/contract.ps1. Real orders, and that a marker starts while the game is paused, need a live run.
 """
 import json
-from pathlib import Path
 import re
-import tempfile
 import unittest
 
 import test_run
@@ -66,12 +64,7 @@ class MopTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.room = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-        cls.run_reader = staticmethod(build(Path(cls.room.name)))
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.room.cleanup()
+        cls.run_reader = staticmethod(build())
 
     def open(self, *steps, **more):
         s = Mops(self.run_reader, steps=[FLOOR, *steps], **more)
@@ -306,7 +299,7 @@ raise ValueError([first["marked"], again["already_marked"], len(rows), deep["too
 
 
 class RunnerTest(test_run.RunTest):
-    test_trial = test_limits_and_early_ends = None      # these belong to test_run
+    test_rehearsal = test_trial = test_limits_and_early_ends = None     # these belong to test_run
 
     def test_mop_through_the_runner(self):
         """Rehearsal.exe with the profile, and the real server. The game, Codex and the model are stand-ins."""

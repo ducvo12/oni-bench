@@ -4,8 +4,6 @@ This shows what is found, left out and refused, and how it is written. That the 
 game/contract.ps1 as far as it can be. The readings of a real colony need a live run.
 """
 import json
-from pathlib import Path
-import tempfile
 import unittest
 
 import test_run
@@ -68,12 +66,7 @@ class InspectTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.room = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-        cls.run_reader = staticmethod(build(Path(cls.room.name)))
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.room.cleanup()
+        cls.run_reader = staticmethod(build())
 
     def open(self, *known, steps=()):
         s = Things(self.run_reader, *known, steps=steps)

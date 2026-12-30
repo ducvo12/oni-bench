@@ -5,9 +5,7 @@ a waiting one back by itself, has nothing to do with the priority, and passes fr
 Real harvests need a live run.
 """
 import json
-from pathlib import Path
 import re
-import tempfile
 import unittest
 
 import test_run
@@ -75,12 +73,7 @@ class HarvestTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.room = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-        cls.run_reader = staticmethod(build(Path(cls.room.name)))
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.room.cleanup()
+        cls.run_reader = staticmethod(build())
 
     def open(self, *known, **more):
         s = Crops(self.run_reader, *known, **more)
@@ -438,7 +431,7 @@ raise ValueError([off, again["unchanged"], stale["errors"]["rows"], on["changed"
 
 
 class RunnerTest(test_run.RunTest):
-    test_trial = test_limits_and_early_ends = None      # these belong to test_run
+    test_rehearsal = test_trial = test_limits_and_early_ends = None     # these belong to test_run
 
     def test_harvest_through_the_runner(self):
         """Rehearsal.exe with the profile, and the real server. The game, Codex and the model are stand-ins."""

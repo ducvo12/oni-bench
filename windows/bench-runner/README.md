@@ -366,5 +366,6 @@ a run records the hash of every file it uses. Build again after a change there. 
 - Afterwards the session folder holds `config.json`, `prompt.txt`, `calls.log` (every call, clock, reason), `final.state`, `codex/summary.json`,
   `codex/events.jsonl` and `Bench-<id>.sav`. Create `STOP` here to stop. `BenchRunner.exe cleanup <session>` removes the helper if ONI had to be closed by hand.
 
-Offline: `game\build.ps1`, then `python -B -m unittest test_run test_config test_map test_status test_reports test_resources test_buildable test_reader test_configure test_actions test_inspect test_scripting test_orders test_find test_research test_skills test_printables test_dig test_build test_cancel test_deconstruct test_priority test_harvest test_sweep test_mop test_chores test_schedules test_move` in `tests` (about 49 minutes). They use a stand-in
+Offline: `game\build.ps1`, then `python -B tests\run_all.py`, which runs all modules in `tests` and those of `..\interface`, several at a time (1 to 2 minutes with eight cores). `tests/keeper.cs` runs the
+readers, compiled with the stand-ins of `tests/stub`, in one process with an application domain for each call, so nothing is left of an earlier one. They use a stand-in
 game, a stand-in Codex (`tests/fakecodex.py`) and a mock save. `..\SETUP.md` says how to repeat them with the real Codex program.

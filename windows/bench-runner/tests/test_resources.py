@@ -4,8 +4,6 @@ This shows which rows come back, in which order and with which digits. That the 
 game/contract.ps1. The amounts of a real colony need a live run.
 """
 import json
-from pathlib import Path
-import tempfile
 import unittest
 
 import test_run
@@ -60,12 +58,7 @@ class ResourceTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.room = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-        cls.run_reader = staticmethod(build(Path(cls.room.name)))
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.room.cleanup()
+        cls.run_reader = staticmethod(build())
 
     def open(self, *steps):
         s = Stock(self.run_reader, *steps)

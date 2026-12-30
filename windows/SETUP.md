@@ -29,9 +29,11 @@ Nothing is installed and ONI is not started. Every build of the mod is a new fil
 ## 3. Offline tests
 
 ```powershell
-cd bench-runner\tests; python -B -m unittest test_run test_config test_map test_status test_reports test_resources test_buildable test_reader test_configure test_actions test_inspect test_scripting test_orders test_find test_research test_skills test_printables test_dig test_build test_cancel test_deconstruct test_priority test_harvest test_sweep test_mop test_chores test_schedules test_move; cd ..\..       # about 49 minutes
-cd interface; python -B -m unittest discover -s tests; cd ..
+python -B bench-runner\tests\run_all.py       # 1 to 2 minutes with eight processor cores, and the runner built before
 ```
+
+This runs every module of `bench-runner\tests` and the tests of `interface`, up to eight at a time, and ends with `ALL OK` or the output of what failed. With names, such as
+`run_all.py test_map interface`, it runs only those. `python -B -m unittest test_map` in `bench-runner\tests` works as well.
 
 They use a temporary Klei folder, a mock save, a stand-in game and a stand-in Codex. No account, model or game is contacted. To repeat them with the real Codex
 program, set `$env:ONI_BENCH_CODEX` to its `codex.exe`. It then gets an empty settings folder, no sign-in, and a fake model on this computer.

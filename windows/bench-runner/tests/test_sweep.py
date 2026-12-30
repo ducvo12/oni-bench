@@ -4,9 +4,7 @@ The stand-in game (stub/Sweep.cs) marks items and refuses what the game would re
 a live run.
 """
 import json
-from pathlib import Path
 import re
-import tempfile
 import unittest
 
 import test_run
@@ -72,12 +70,7 @@ class SweepTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.room = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-        cls.run_reader = staticmethod(build(Path(cls.room.name)))
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.room.cleanup()
+        cls.run_reader = staticmethod(build())
 
     def open(self, *known, **more):
         s = Sweeps(self.run_reader, *known, **more)
@@ -349,7 +342,7 @@ raise ValueError([first["marked"], again["already_marked"], len(rows), stale["er
 
 
 class RunnerTest(test_run.RunTest):
-    test_trial = test_limits_and_early_ends = None      # these belong to test_run
+    test_rehearsal = test_trial = test_limits_and_early_ends = None     # these belong to test_run
 
     def test_sweep_through_the_runner(self):
         """Rehearsal.exe with the profile, and the real server. The game, Codex and the model are stand-ins."""

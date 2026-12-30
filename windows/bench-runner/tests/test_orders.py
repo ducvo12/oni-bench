@@ -5,8 +5,6 @@ This shows which orders come back, what a filter does, and that an ID never stan
 That the marks and errands of the installed game are where the reader looks is checked by game/contract.ps1. Real orders need a live run.
 """
 import json
-from pathlib import Path
-import tempfile
 import unittest
 
 import test_run
@@ -85,12 +83,7 @@ class OrdersTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.room = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-        cls.run_reader = staticmethod(build(Path(cls.room.name)))
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.room.cleanup()
+        cls.run_reader = staticmethod(build())
 
     def open(self, *known, steps=()):
         s = Orders(self.run_reader, *known, steps=steps)

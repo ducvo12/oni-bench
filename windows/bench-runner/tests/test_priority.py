@@ -4,9 +4,7 @@ The stand-in game (stub/Priority.cs) sorts things into the filters of the instal
 blueprint to its digs. That the installed game does so is checked by game/contract.ps1. Real changes need a live run.
 """
 import json
-from pathlib import Path
 import re
-import tempfile
 import unittest
 
 import test_run
@@ -65,12 +63,7 @@ class PriorityTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.room = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-        cls.run_reader = staticmethod(build(Path(cls.room.name)))
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.room.cleanup()
+        cls.run_reader = staticmethod(build())
 
     def open(self, *known, **more):
         s = Ranks(self.run_reader, *known, **more)
@@ -390,7 +383,7 @@ raise ValueError([first["changed"], again["unchanged"], stale["errors"]["rows"],
 
 
 class RunnerTest(test_run.RunTest):
-    test_trial = test_limits_and_early_ends = None      # these belong to test_run
+    test_rehearsal = test_trial = test_limits_and_early_ends = None     # these belong to test_run
 
     def test_set_priority_through_the_runner(self):
         """Rehearsal.exe with the profile, and the real server. The game, Codex and the model are stand-ins."""

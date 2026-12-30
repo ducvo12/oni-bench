@@ -392,9 +392,7 @@ return [host.ask(b'{"seconds": 1}', call='wait')[1].decode(), host.ask(b'{}', ca
 class ToolsInScriptsTest(Base):
     @classmethod
     def setUpClass(cls):
-        t = tempfile.TemporaryDirectory()
-        cls.addClassCleanup(t.cleanup)
-        cls.program = staticmethod(build(Path(t.name)))
+        cls.program = staticmethod(build())
 
     def open(self, *known):
         s = Lab(self.program, *known)

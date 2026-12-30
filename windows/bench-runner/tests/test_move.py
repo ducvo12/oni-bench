@@ -4,9 +4,7 @@ The stand-in game (stub/Move.cs) gives duplicants a target and items a mark with
 caller should have asked first. That the installed game does so is checked by game/contract.ps1. Whether somebody arrives needs a live run.
 """
 import json
-from pathlib import Path
 import re
-import tempfile
 import unittest
 
 import test_run
@@ -91,12 +89,7 @@ class MoveTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.room = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-        cls.run_reader = staticmethod(build(Path(cls.room.name)))
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.room.cleanup()
+        cls.run_reader = staticmethod(build())
 
     def open(self, *known, **more):
         s = Moves(self.run_reader, *known, **more)
@@ -461,7 +454,7 @@ raise ValueError([sent["accepted"], brought["accepted"], stale["errors"]["rows"]
 
 
 class RunnerTest(test_run.RunTest):
-    test_trial = test_limits_and_early_ends = None      # these belong to test_run
+    test_rehearsal = test_trial = test_limits_and_early_ends = None     # these belong to test_run
 
     def test_moving_through_the_runner(self):
         """Rehearsal.exe with the profile, and the real server. The game, Codex and the model are stand-ins."""

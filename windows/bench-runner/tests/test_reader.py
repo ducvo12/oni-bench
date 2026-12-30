@@ -3,6 +3,9 @@ and test_inspect.py use the same program. The game's own files are only read: th
 
 This shows what the readers do with visible and hidden things. It does not show that the real classes behave like the stand-ins.
 """
+import atexit
+import base64
+import functools
 import json
 import os
 from pathlib import Path
@@ -26,34 +29,78 @@ KINDS = dict(Bad='bad', Good='info', BadMinor='minor', Neutral='info', Tutorial=
 VIEW = dict(x=18, y=8, w=16, h=18, anchor='bottom_left')        # fog from x = 30 on
 
 
-def build(folder):
-    """Compiles the readers with the stand-ins. Returns what runs them: a colony and the steps to (exit code, lines)."""
-    shutil.copy(JSON, folder)
-    made = subprocess.run([str(COMPILER), '/nologo', '/nowarn:0649,0169,0414', f'/out:{folder / "reader.exe"}', f'/r:{folder / JSON.name}', '/r:netstandard.dll',
-                           *(str(HERE / f'stub/{name}.cs') for name in ('Game', 'Panels', 'Inspect', 'Works', 'Stock', 'Menu', 'Orders', 'Research', 'Skills', 'Printables', 'Dig', 'Blueprint', 'Cancel', 'Deconstruct', 'Priority', 'Harvest', 'Sweep', 'Mop', 'Chores', 'Schedules', 'Move')),
-                           *(str(HERE.parent / f'game/{name}.cs') for name in ('Identity', 'MapReader', 'StatusReader', 'InspectReader', 'OrderReader', 'FindReader', 'ResearchReader', 'SkillReader', 'ChoreReader', 'ScheduleReader', 'PrintableReader', 'DigArea', 'BlueprintOrder', 'CancelOrders', 'DeconstructOrder', 'PriorityOrder', 'HarvestOrder', 'SweepOrder', 'MopArea', 'MoveOrder', 'ReportReader', 'ResourceReader', 'BuildReader', 'Configurator', 'Controls', 'Errands', 'Actions', 'NotifierWatch'))], capture_output=True, text=True)
-    assert made.returncode == 0, made.stdout
+class Reader:
+    """The readers compiled with the stand-ins. A call is a new colony and the steps to do with it, and gives (exit code, lines)."""
 
-    def run(colony, *views):
-        done = subprocess.run([str(folder / 'reader.exe'), colony, *views], capture_output=True, encoding='utf-8')
+    def __init__(self):
+        self.room = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.folder = Path(self.room.name)
+        self.keeper = None
+        atexit.register(self.close)
+        shutil.copy(JSON, self.folder)
+        self.compile('reader.exe', f'/r:{self.folder / JSON.name}', '/r:netstandard.dll',
+                     *(HERE / f'stub/{name}.cs' for name in ('Game', 'Panels', 'Inspect', 'Works', 'Stock', 'Menu', 'Orders', 'Research', 'Skills', 'Printables', 'Dig', 'Blueprint', 'Cancel', 'Deconstruct', 'Priority', 'Harvest', 'Sweep', 'Mop', 'Chores', 'Schedules', 'Move')),
+                     *(HERE.parent / f'game/{name}.cs' for name in ('Identity', 'MapReader', 'StatusReader', 'InspectReader', 'OrderReader', 'FindReader', 'ResearchReader', 'SkillReader', 'ChoreReader', 'ScheduleReader', 'PrintableReader', 'DigArea', 'BlueprintOrder', 'CancelOrders', 'DeconstructOrder', 'PriorityOrder', 'HarvestOrder', 'SweepOrder', 'MopArea', 'MoveOrder', 'ReportReader', 'ResourceReader', 'BuildReader', 'Configurator', 'Controls', 'Errands', 'Actions', 'NotifierWatch')))
+        self.compile('keeper.exe', HERE / 'keeper.cs')
+
+    def compile(self, name, *given):
+        made = subprocess.run([str(COMPILER), '/nologo', '/nowarn:0649,0169,0414', f'/out:{self.folder / name}', *map(str, given)], capture_output=True, text=True)
+        assert made.returncode == 0, made.stdout
+
+    def close(self):
+        if self.keeper:
+            self.keeper.communicate()       # it ends with its input
+        self.room.cleanup()
+
+    def alone(self, *given):
+        """In a process of its own, which takes about ten times as long"""
+        done = subprocess.run([str(self.folder / 'reader.exe'), *given], capture_output=True, encoding='utf-8')
         return done.returncode, done.stdout.splitlines()
-    return run
+
+    def __call__(self, *given):
+        """The same in a process that stays, see keeper.cs. Nothing of an earlier call is left there."""
+        if not self.keeper or self.keeper.poll() is not None:
+            self.keeper = subprocess.Popen([str(self.folder / 'keeper.exe')], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        self.keeper.stdin.write(b''.join(line + b'\n' for line in [b'%d' % len(given), *(base64.b64encode(g.encode()) for g in given)]))
+        self.keeper.stdin.flush()
+        text = b''
+        while b'\0' not in text:
+            line = self.keeper.stdout.readline()
+            if not line:
+                self.keeper.wait()          # and the next call starts a new one
+                raise AssertionError(f'the readers ended at {given}')
+            text += line
+        text, code = text.split(b'\0')
+        return int(code), text.decode('utf-8').splitlines()
+
+
+@functools.lru_cache(None)
+def build():
+    """One Reader for all modules of this run"""
+    return Reader()
 
 
 class ReaderTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.room = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-        run = build(Path(cls.room.name))
+        run = build()
         cls.run_reader = staticmethod(run)
         cls.code, cls.lines = run('seen', '1,18,8,16,18')
         cls.seen = json.loads(cls.lines[1])
         body, _ = map_boards.render(VIEW, EVERY, cls.seen, {}, 0)
         cls.boards = {b['name']: b for b in body['boards']}
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.room.cleanup()
+    def test_nothing_is_left_of_an_earlier_call(self):
+        """The process that stays gives the same as one for each call, in any order, also after a failure and in another language."""
+        view = '1,18,8,16,18'
+        calls = [['seen', view], ['hidden', view], ['seen', 'panels', 'works', 'orders', 'mark=attack,Stone Hatch', 'get_orders|1', 'get_orders|1', view], ['seen', view, 'nonsense=1'], ['seen'],
+                 ['seen', 'culture=de-DE', 'log=CaloriesCreated,14800400,Mealwood', 'reports|today|calorie_generation|'], ['seen', 'log=CaloriesCreated,14800400,Mealwood', 'reports|today|calorie_generation|'],
+                 ['seen', 'discover=5@9', '0:worlds', 'person=Größe "|" €,21,20', '0:duplicants']]
+        alone = [self.run_reader.alone(*c) for c in calls]
+        self.assertEqual([code != 0 for code, _ in alone], [c[-1] == 'nonsense=1' for c in calls])
+        for order in calls, calls[::-1], calls:
+            for c in order:
+                self.assertEqual(self.run_reader(*c), alone[calls.index(c)], c)
 
     def test_hidden_things_are_never_read(self):
         self.assertEqual((self.code, self.lines[2:]), (0, []))

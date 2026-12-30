@@ -4,9 +4,7 @@ The stand-in game (stub/Cancel.cs) works as traced in the installed one: the eve
 a frame later, and it orders its digs again if only they are cancelled. That the installed game does so is checked by game/contract.ps1. Real orders need a live run.
 """
 import json
-from pathlib import Path
 import re
-import tempfile
 import unittest
 
 import test_run
@@ -72,12 +70,7 @@ class CancelTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.room = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-        cls.run_reader = staticmethod(build(Path(cls.room.name)))
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.room.cleanup()
+        cls.run_reader = staticmethod(build())
 
     def open(self, *known, **more):
         s = Cancels(self.run_reader, *known, **more)
@@ -574,7 +567,7 @@ raise ValueError([first["errors"]["rows"], first["cancelled"], rest["actions"], 
 
 
 class RunnerTest(test_run.RunTest):
-    test_trial = test_limits_and_early_ends = None      # these belong to test_run
+    test_rehearsal = test_trial = test_limits_and_early_ends = None     # these belong to test_run
 
     def test_cancel_through_the_runner(self):
         """Rehearsal.exe with the profile, and the real server. The game, Codex and the model are stand-ins."""

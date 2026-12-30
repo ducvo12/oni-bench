@@ -5,8 +5,6 @@ This shows what each kind contains, that nothing behind the fog enters an answer
 has what the reader uses is checked by game/build.ps1 and game/contract.ps1. Real things need a live run.
 """
 import json
-from pathlib import Path
-import tempfile
 import unittest
 
 import test_run
@@ -59,12 +57,7 @@ class FindTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.room = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-        cls.run_reader = staticmethod(build(Path(cls.room.name)))
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.room.cleanup()
+        cls.run_reader = staticmethod(build())
 
     def open(self, *known, steps=()):
         s = Search(self.run_reader, *known, steps=('works', 'orders', *steps))

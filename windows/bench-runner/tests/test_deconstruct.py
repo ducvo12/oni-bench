@@ -4,9 +4,7 @@ The stand-in game (stub/Deconstruct.cs) puts buildings on the filters of the ins
 rules of the installed game is checked by game/contract.ps1. Real orders need a live run.
 """
 import json
-from pathlib import Path
 import re
-import tempfile
 import unittest
 
 import test_run
@@ -72,12 +70,7 @@ class DeconstructTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.room = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-        cls.run_reader = staticmethod(build(Path(cls.room.name)))
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.room.cleanup()
+        cls.run_reader = staticmethod(build())
 
     def open(self, *known, **more):
         s = Wrecks(self.run_reader, *known, **more)
@@ -379,7 +372,7 @@ raise ValueError([first["marked"], again["already_marked"], stale["errors"]["row
 
 
 class RunnerTest(test_run.RunTest):
-    test_trial = test_limits_and_early_ends = None      # these belong to test_run
+    test_rehearsal = test_trial = test_limits_and_early_ends = None     # these belong to test_run
 
     def test_deconstruct_through_the_runner(self):
         """Rehearsal.exe with the profile, and the real server. The game, Codex and the model are stand-ins."""

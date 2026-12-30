@@ -4,8 +4,6 @@ The menu is made up (stub/Menu.cs). This shows which entries come back, in which
 them from where the menu takes them is checked by game/contract.ps1. The real catalogue needs a live run.
 """
 import json
-from pathlib import Path
-import tempfile
 import unittest
 
 import test_run
@@ -73,12 +71,7 @@ class BuildableTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.room = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-        cls.run_reader = staticmethod(build(Path(cls.room.name)))
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.room.cleanup()
+        cls.run_reader = staticmethod(build())
 
     def open(self, *steps):
         s = Catalogue(self.run_reader, *steps)
