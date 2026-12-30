@@ -2,13 +2,13 @@
 
 ## Session recap — December 29, 2026
 
-**Next steps.** Implement the approved Windows follow-ups while design moves to `sweep` and `mop`.
+**Next steps.** Implement the approved Windows follow-ups, then `sweep`.
 
 **Windows checkpoint.** Windows reported `harvest` pushed to main at `79f14f0`. Offline only. 564 runner tests passed, 432 contract checks passed on rebuild and 50 interface tests ran with 10 skipped. Baseline unchanged. The terminology audit was read-only.
 
 **Follow-up checks.** Cancelling a harvest disables auto-harvest. A plot and its plant share a priority count. Disabling harvest cancels pending uproots. Omitted priority resets affected harvest and dig priorities to 5. The first approved live check should cover headless Printing Pod card generation, paused placement, Yellow Alert and large calls.
 
-**Resume at review 21, `sweep`, after the Windows findings.** Review 19 approves `set_priority` with native filters and shared priority counts. Review 18 approves `deconstruct` by layer or building ID. Review 16 approves `cancel` by rectangle or order IDs. Reviews 15 and 17 combine single placement and drag paths in `build`. Review 14 approves `dig` with signed rectangles and world-boundary clipping. Reviews 13, 29 and 30 approve `get_printables` and `choose_printable`, including rejection. Reviews 12 and 26 approve `get_skills` and `learn_skill` together for First Night, following research. Review 11 defers `get_progress`. Keep `get_events` on hold until the `advance` review (32).
+**Resume at review 22, `mop`.** Review 19 approves `set_priority` with native filters and shared priority counts. Review 18 approves `deconstruct` by layer or building ID. Review 16 approves `cancel` by rectangle or order IDs. Reviews 15 and 17 combine single placement and drag paths in `build`. Review 14 approves `dig` with signed rectangles and world-boundary clipping. Reviews 13, 29 and 30 approve `get_printables` and `choose_printable`, including rejection. Reviews 12 and 26 approve `get_skills` and `learn_skill` together for First Night, following research. Review 11 defers `get_progress`. Keep `get_events` on hold until the `advance` review (32).
 
 - **Working offline.** `get_map` has 41 boards including conditional radiation. `get_status` has eight sections. The two tools share world and object IDs. Live verification is outstanding. Keep the six-tool baseline as the default.
 - **Offline tested on Windows.** `get_reports` covers current and historical Daily Reports, metric selection and optional expansions per metric.
@@ -565,6 +565,14 @@ Skip this tool for First Night. After First Night, revisit it solely for colony 
 **Response.** Return `changed`, `unchanged`, `ready_now` and `harvest_when_ready`, plus individual ID failures only. Count ready plants regardless of whether the setting changed. Count a plant once in `changed` if its harvest setting or applied priority changes, even when both change. Otherwise count it in `unchanged`. Exclude failed IDs from the counts.
 
 **Priority.** Apply the supplied priority (1–9 or `"!"`) when enabling or disabling harvest. Omitting priority sets it to 5 and overwrites the existing value. Verify both directions starting at 8, including shared plant and plot priority, an explicit override to 7 and pending uproot cancellation on disable.
+
+## Review 21 — `sweep` (approved for First Night)
+
+**Targeting.** Choose exactly one method. Use a signed, clipped rectangle as in `dig`, e.g. `{"x":100,"y":98,"w":12,"h":4,"priority":7}`. Default each dimension to 1 and `world` to the active map world. Alternatively supply a nonempty array of loose item IDs, e.g. `{"ids":[42,57,83],"priority":8}`. Reject mixed targeting, `world` with IDs and material filters. Leave the viewport unchanged.
+
+**Action.** Reuse the pinned upstream `ApiPlayTools.Sweep` marking logic where it matches native eligibility. Mark each distinct eligible loose item once, including separate piles on one cell. Preserve item identities. Let ONI choose storage and permit marking without available storage wherever native rules allow. Apply priority 1–9 or `"!"` to new and existing marks. Omission applies 5, overwriting existing priority. Use `cancel` with sweep order IDs to remove marks.
+
+**Result and checks.** Return both counts even when zero, e.g. `{"marked":14,"already_marked":3}`. Count a priority update on an existing mark only in `already_marked`. Skip ineligible rectangle targets. Keep successful ID selections and report individual failures only in the standard optional `errors` table with `id` and `reason`. Treat hidden and stale IDs as `object_unavailable`. Verify duplicate IDs, shared cells, fog-safe counts, empty and clipped rectangles, missing storage, Yellow Alert, priority reset, order identity, cancellation and scripted calls.
 
 ## Materials dictionary
 
