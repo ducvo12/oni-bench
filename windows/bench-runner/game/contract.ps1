@@ -406,8 +406,29 @@ foreach($pair in 'PERFECT None','ALRIGHT None','SCUFFED Minor','INJURED Moderate
     $il=@($game.GetType("STRINGS.MISC/STATUSITEMS/HEALTHSTATUS/$n").Methods | Where-Object {$_.Name -eq '.cctor'} | ForEach-Object {$_.Body.Instructions} | ForEach-Object {"$($_.OpCode) $($_.Operand)"})
     Confirm-That ($il -contains "ldstr $word") "injuries of the state $n are $word"
 }
+# What get_chore_priorities and set_chore_priority rely on: the rows, columns and levels of the Priorities screen, and what a click there calls
+Test-Fact TableScreen RefreshRows @('Components::LiveMinionIdentities','Components::MinionStorages','MinionStorage::GetStoredMinionInfo','MinionStorage/Info::serializedMinion','Get<StoredMinionIdentity>','TableScreen::AddRow','TableScreen::AddDefaultRow') @('Grid::IsVisible') 'the rows: the living, then the stored'
+Test-Fact JobsTableScreen OnActivate @('EntityModifierSet::ChoreGroups','ResourceSet`1<ChoreGroup>::resources','ChoreGroup::userPrioritizable','PrioritizationGroupTableColumn::.ctor') @() 'the columns'
+$code=@($game.GetType('JobsTableScreen').Methods | Where-Object {$_.Name -eq 'OnActivate'} | ForEach-Object {$_.Body.Instructions})
+$after=@(for($i=0;$i -lt $code.Count;$i++){if("$($code[$i].OpCode)" -eq 'call' -and "$($code[$i].Operand)" -match 'Enumerable::ThenBy<ChoreGroup'){"$($code[$i+1].OpCode)"}}) -join ' '
+Confirm-That ($after -eq 'pop' -and @($code | Where-Object {"$($_.OpCode)" -eq 'call' -and "$($_.Operand)" -match 'Enumerable::'}).Count -eq 2) "the screen sorts them and does not use that: $after"
+Test-Fact JobsTableScreen InitializeHeader @('Resource::Name') @() 'a column shows the name'
+$code=@($game.GetType('Database.ChoreGroups').Methods | Where-Object {$_.Name -eq '.ctor'} | ForEach-Object {$_.Body.Instructions})
+$groups=@(for($i=2;$i -lt $code.Count;$i++){if("$($code[$i].Operand)" -match 'ChoreGroups::Add\('){$j=$i;while("$($code[$j].OpCode)" -ne 'ldstr' -or "$($code[$j].Operand)" -like 'icon_*'){$j--};"$($code[$j].Operand)$(if("$($code[$i-1].OpCode)" -eq 'ldc.i4.0'){'-'})"}}) -join ' '
+Confirm-That ($groups -eq 'Combat LifeSupport Toggle MedicalAid Rocketry Basekeeping Cook Art Research MachineOperating Farming Ranching Build Dig Hauling Storage Recreation-') "the categories in order, and the one that is not shown: $groups"
+$scale=@($game.GetType('JobsTableScreen').Methods | Where-Object {$_.Name -eq 'get_priorityInfo'} | ForEach-Object {$_.Body.Instructions} | ForEach-Object {if("$($_.OpCode)" -match '^ldc\.i4\.(\d)$'){$matches[1]}elseif("$($_.OpCode) $($_.Operand)" -match '^ldsfld .*JOBSSCREEN/PRIORITY::(\w+)'){$matches[1]}}) -join ' '
+Confirm-That ($scale -eq '0 DISABLED 1 VERYLOW 2 LOW 3 STANDARD 4 HIGH 5 VERYHIGH 5 VERYHIGH') "the levels and their words: $scale"
+Test-Fact JobsTableScreen UpdateWidget @('IPersonalPriorityManager::IsChoreGroupDisabled','IPersonalPriorityManager::GetPersonalPriority','Mathf::Clamp') @() 'no level for a category that is ruled out'
+Test-Fact JobsTableScreen ChangePersonalPriority @('IPersonalPriorityManager::IsChoreGroupDisabled','IPersonalPriorityManager::GetPersonalPriority','IPersonalPriorityManager::SetPersonalPriority') @('advancedPersonalPriorities') 'a click changes nothing there either'
+Test-Fact JobsTableScreen GetPriorityManager @('Immigration::Instance','GetComponent<ChoreConsumer>','isinst StoredMinionIdentity') @() 'who keeps the levels'
+Test-Fact ChoreConsumer IsChoreGroupDisabled @('Klei.AI.Traits::IsChoreGroupDisabled') @('userDisabledChoreGroups') 'only a trait rules a category out, and level 0 does not'
+Test-Fact ChoreConsumer SetPersonalPriority @('Mathf::Clamp','ChoreConsumer::choreGroupPriorities','ChoreConsumer::UpdateChoreTypePriorities','ChoreConsumer::SetPermittedByUser') @('Prioritizable','advancedPersonalPriorities','IsChoreGroupDisabled') 'level 0 also forbids it, and the caller has to ask about traits'
+$nothing=@($game.GetType('StoredMinionIdentity').Methods | Where-Object {$_.Name -eq 'SetPersonalPriority'} | ForEach-Object {$_.Body.Instructions} | ForEach-Object {"$($_.OpCode)"} | Where-Object {$_ -ne 'nop'}) -join ' '
+Confirm-That ($nothing -eq 'ret') "nothing changes for somebody who is stored: $nothing"
+$levels=@($own.Types | Where-Object {$_.Namespace -eq 'BenchRun'} | ForEach-Object {$t=$_;Get-Code @($t) | Where-Object {$_ -match '::(SetPersonalPriority|SetPermittedBy\w+|SetChoreGroupPriorities|ResetPersonalPriorities|ApplyDefaultPersonalPriorities)\(|::advancedPersonalPriorities'} | ForEach-Object {$t.Name+' '+($_ -replace '^\S+ \S+ |\(.*','')}} | Sort-Object -Unique) -join ', '
+Confirm-That ($levels -eq 'ChoreOrder IPersonalPriorityManager::SetPersonalPriority') "only set_chore_priority changes a level, and nothing touches the defaults or the proximity: $levels"
 # Reading must stay reading
-$acts=@(Get-Code @('Identity','MapReader','InspectReader','OrderReader','FindReader','ResearchReader','SkillReader','PrintableReader','BuildReader' | ForEach-Object {$own.GetType("BenchRun.$_")}) | Where-Object {$_ -match '^callv?i?r?t? ' -and $_ -notmatch '(System\.|UnityEngine\.|BenchRun\.|Newtonsoft\.)\S*::' -and $_ -match '::(set_|Set|Apply|Request|Queue|Change|Assign|Unassign|Create(?!Tooltip)|Cancel|Toggle|Update|Select|Config|Clear|On|Trigger|Add|Remove|Drop|Consume|Extract|Master|Grant|Ungrant|Unmaster|Force)'})
+$acts=@(Get-Code @('Identity','MapReader','InspectReader','OrderReader','FindReader','ResearchReader','SkillReader','ChoreReader','PrintableReader','BuildReader' | ForEach-Object {$own.GetType("BenchRun.$_")}) | Where-Object {$_ -match '^callv?i?r?t? ' -and $_ -notmatch '(System\.|UnityEngine\.|BenchRun\.|Newtonsoft\.)\S*::' -and $_ -match '::(set_|Set|Apply|Request|Queue|Change|Assign|Unassign|Create(?!Tooltip)|Cancel|Toggle|Update|Select|Config|Clear|On|Trigger|Add|Remove|Drop|Consume|Extract|Master|Grant|Ungrant|Unmaster|Force)'})
 Confirm-That (!$acts) "the map, inspection, orders, find, the research, the skills and the build catalog call nothing that changes the game $acts"
 # Private members that Controls.cs, Actions.cs and Errands.cs use by name
 $count=0

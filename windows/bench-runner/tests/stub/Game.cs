@@ -10,9 +10,11 @@ public static class Watch {
     public static readonly List<string> Leaks=new List<string>();
     public static bool On;
     static readonly string[] placing={"Building","OccupyArea"};          // enough to find where an object is
+    // A screen of the whole colony shows every duplicant, wherever they are. These parts of them may be read while a tool reads or changes such a screen.
+    public static string[] Listed=new string[0];
     public static void Cell(int c,string what){if(On && Grid.Visible[c]==0)Leaks.Add(what+" of hidden cell "+c);}
     public static void Part(GameObject go,Type t){
-        if(!On || go.prefab || placing.Contains(t.Name) || go.Cells().Any(c=>Grid.Visible[c]!=0))return;
+        if(!On || go.prefab || placing.Contains(t.Name) || Listed.Contains(t.Name) && go.parts.Any(p=>p is MinionIdentity || p is StoredMinionIdentity) || go.Cells().Any(c=>Grid.Visible[c]!=0))return;
         Leaks.Add(t.Name+" of hidden "+go.name);
     }
 }
@@ -350,7 +352,7 @@ public sealed partial class Pickupable:KMonoBehaviour {public Component storage;
 public sealed class Diggable:Workable {}
 public sealed class Moppable:Workable {}
 public sealed class OccupyArea:KMonoBehaviour {public ObjectLayer[] objectLayers;public CellOffset[] OccupiedCellsOffsets;}
-public sealed class MinionIdentity:KMonoBehaviour {public Equipment equipment=new Equipment();public Equipment GetEquipment(){return equipment;}public HashedString personalityResourceId=new HashedString("Ada");}
+public sealed class MinionIdentity:KMonoBehaviour {public string GetProperName(){return GetComponent<KSelectable>().GetName();}public Equipment equipment=new Equipment();public Equipment GetEquipment(){return equipment;}public HashedString personalityResourceId=new HashedString("Ada");}
 public class Brain:KMonoBehaviour {}
 public sealed class CreatureBrain:Brain {public Tag species;}
 public static partial class Components {
@@ -567,7 +569,7 @@ public static partial class Program {
         string start=reader.Start();
         Console.WriteLine(start);
         foreach(var q in a.Skip(1)){
-            if(Ordering(worlds,reader,q) || Inspected(worlds,reader,q) || Configured(worlds,reader,q) || Worked(worlds,q) || Stocked(worlds,q) || Listed(worlds,q) || Researched(q) || Learned(worlds,reader,q) || Printed(worlds,q) || Dug(worlds,q) || Placing(worlds,reader,q) || Taking(worlds,reader,q) || Removing(worlds,reader,q) || Ranking(worlds,reader,q) || Reaping(worlds,reader,q) || Sweeping(worlds,reader,q) || Mopping(worlds,q) || Happens(q))continue;
+            if(Ordering(worlds,reader,q) || Inspected(worlds,reader,q) || Configured(worlds,reader,q) || Worked(worlds,q) || Stocked(worlds,q) || Listed(worlds,q) || Researched(q) || Learned(worlds,reader,q) || Choosing(worlds,reader,q) || Printed(worlds,q) || Dug(worlds,q) || Placing(worlds,reader,q) || Taking(worlds,reader,q) || Removing(worlds,reader,q) || Ranking(worlds,reader,q) || Reaping(worlds,reader,q) || Sweeping(worlds,reader,q) || Mopping(worlds,q) || Happens(q))continue;
             // <world>,<left>,<bottom>,<width>,<height> is a map, <world>:<sections> a status, and reports|<cycles>|<metrics>|<expand> the Daily Reports
             Watch.On=true;
             string text=q.StartsWith("reports|")?BenchRun.ReportReader.Read(("s|get_"+q).Split('|')):q.Contains(':')?colony.Read(("s|get_status|"+q.Replace(':','|')).Split('|')):reader.Read(("s|get_map|"+q.Replace(',','|')).Split('|'));

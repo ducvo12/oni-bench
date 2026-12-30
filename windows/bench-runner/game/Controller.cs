@@ -31,7 +31,7 @@ namespace BenchRun {
         // What this build can do for a profile. A new call needs code here and in Host.cs, and then a new name for the set.
         const string Bridge="run-calls/1";
         static readonly string[] Handled={"get_sandstone","get_cots","dig","build_cot","wait","submit"};
-        const string Reading=Bridge+"+map+status+reports+resources+buildable+configure+inspect+orders+find+research+skills+printables+dig+build+cancel+deconstruct+priority+harvest+sweep+mop";
+        const string Reading=Bridge+"+map+status+reports+resources+buildable+configure+inspect+orders+find+research+skills+printables+dig+build+cancel+deconstruct+priority+harvest+sweep+mop+chores";
         const string Metric="(calorie_generation|stress_change|disease_status|attribute_increases|errands|domesticated_critters|wild_critters|rocket_missions_underway|work_time|travel_time|personal_time|idle_time|oxygen_generation|power_usage|power_wasted)";
         const string Point="(-1|[0-9]{1,7}),(-1|[0-9]{1,7})";
         const string Plan=@"[1-9][0-9]{0,3}\|[A-Za-z0-9_-]{1,2000}\|(-|[a-z0-9_]{1,30})\|[1-9!]\|(-|[A-Za-z0-9_-]{2,2000}(,[A-Za-z0-9_-]{2,2000}){0,9})\|";   // the choice in the construction menu
@@ -69,6 +69,8 @@ namespace BenchRun {
             {"sweep_area",new[]{"sweep.",@"\Asweep_area\|[1-9][0-9]{0,3}(\|(-1|[0-9]{1,7})){4}\|[1-9!]\z"}},
             {"sweep_ids",new[]{"sweep.",@"\Asweep_ids\|"+Thing+"(;"+Thing+@")*\|[1-9!]\z"}},
             {"mop_area",new[]{"mop.",@"\Amop_area\|[1-9][0-9]{0,3}(\|(-1|[0-9]{1,7})){4}\|[1-9!]\z"}},
+            {"get_chore_priorities",new[]{"chores.",@"\Aget_chore_priorities\|(all|none|"+Thing+"(,"+Thing+@")*)\z"}},
+            {"set_chore_priority",new[]{"chores.",@"\Aset_chore_priority\|(none|"+Thing+"(,"+Thing+@")*)\|[A-Za-z0-9_-]{1,2000}=[0-5](,[A-Za-z0-9_-]{1,2000}=[0-5])*\z"}},
             {"cancel_ids",new[]{"cancel.",@"\Acancel_ids\|"+Thing+"(;"+Thing+@")*\z"}},
             {"get_configure",new[]{"configure.",@"\Aget_configure\|"+Thing+@"\|[01]\z"}},
             {"configure",new[]{"configure.",@"\Aconfigure\|"+Thing+@"\|[A-Za-z0-9_-]{1,200000}\z"}},

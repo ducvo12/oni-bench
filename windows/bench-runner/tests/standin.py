@@ -98,6 +98,29 @@ class Skills:
         return dict(accepted=True, points=0)
 
 
+class Chores:
+    """One duplicant with two categories, enough for the way of a call through the runner. test_chores.py has the real rules."""
+    key, names = 'o7777', ['Größe', 'Cooking']
+
+    def __init__(self):
+        self.levels = [3, 3]
+
+    def answer(self, verb, who, levels=''):
+        errors = [k for k in who.split(',') if k not in ('all', 'none', self.key)]
+        if verb == 'get_chore_priorities':
+            return dict(categories=self.names, rows=[dict(key=self.key, name='Größe "|" €', levels=self.levels)] if who == 'all' or self.key in who.split(',') else [], errors=[[k, 'not_duplicant'] for k in errors])
+        wanted = {base64.urlsafe_b64decode(n + '=' * (-len(n) % 4)).decode(): int(v) for n, v in (p.split('=') for p in levels.split(','))}
+        there = {n.casefold(): i for i, n in enumerate(self.names)}
+        if any(n.casefold() not in there for n in wanted):
+            return dict(unknown=[n for n in wanted if n.casefold() not in there], categories=self.names)
+        old = list(self.levels)
+        if self.key in who.split(','):
+            for n, v in wanted.items():
+                self.levels[there[n.casefold()]] = v
+        changed = sum(a != b for a, b in zip(old, self.levels))
+        return dict(changed=changed, unchanged=len(wanted) - changed if self.key in who.split(',') else 0, errors=[[k, None, 'not_duplicant'] for k in errors])
+
+
 class Pod:
     """One offer with a duplicant and a package, enough for the way of a call through the runner. test_printables.py has the real rules."""
     key, printed = 'o0:offer:00c0ffee:1', 0
@@ -236,7 +259,7 @@ def inspection(verb, asked, *more):
 
 
 def game():
-    tree, school, pod, blueprints, wrecks, swept, mops, levels, crops = Research(), Skills(), Pod(), [], set(), set(), set(), {}, {}
+    tree, school, will, pod, blueprints, wrecks, swept, mops, levels, crops = Research(), Skills(), Chores(), Pod(), [], set(), set(), set(), {}, {}
     g = dict(phase='Ready', note='Ready', clock=76.1, goal=0, done=0, stock=820.0, digs=set(), plans=[], cots=[], dug=0)
 
     def report():
@@ -306,6 +329,8 @@ def game():
                     put('research' + op.suffix, json.dumps(tree.answer(verb, x)))
                 elif verb in ('get_skills', 'learn_skill'):
                     put('skills' + op.suffix, json.dumps(school.answer(verb, x, y)))
+                elif verb in ('get_chore_priorities', 'set_chore_priority'):
+                    put('chores' + op.suffix, json.dumps(will.answer(verb, x, y)))
                 elif verb in ('get_printables', 'choose_printable'):
                     put('printables' + op.suffix, json.dumps(pod.answer(verb, x, y)))
                 elif verb == 'dig_area':
