@@ -1,6 +1,7 @@
 // Home: the attempt that is running, and the recent ones.
 import { count, date, fill, h, outcome, seconds, span } from './ui.js';
-import { budgets, stop } from './attempt.js';
+import { stop } from './attempt.js';
+import { budgets } from './budgets.js';
 import { queue } from './queue.js';
 
 export function open(page) {
@@ -31,7 +32,7 @@ export function open(page) {
       const key = JSON.stringify(state.attempts.map(x => [x.id, x.state, x.outcome, x.queued]));
       if (key === shown) return;
       shown = key;
-      fill(recent, h('h2', {}, 'Recent attempts'), state.attempts.length ? table(state.attempts.slice(0, 20)) : h('div.empty', {}, h('p', {}, 'No attempts yet.'), h('a.button.primary', { href: '#/new' }, 'New benchmark')));
+      fill(recent, h('h2', {}, 'Recent attempts'), state.attempts.length ? [table(state.attempts.slice(0, 20)), h('p.more', {}, h('a', { href: '#/history' }, 'All attempts, compare and export'))] : h('div.empty', {}, h('p', {}, 'No attempts yet.'), h('a.button.primary', { href: '#/new' }, 'New benchmark')));
     }
   };
 }

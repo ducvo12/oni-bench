@@ -71,6 +71,8 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
 
     def say(self, value, status=200):
+        if isinstance(value, desk.Download):
+            return self.send(status, value.data, value.kind, Content_Disposition=f'attachment; filename="{value.name}"')
         if isinstance(value, bytes):            # a picture, which is packed already
             return self.send(status, value, Content_Encoding='gzip')
         self.send(status, json.dumps(value, ensure_ascii=False).encode('utf-8', 'backslashreplace'))
@@ -188,6 +190,9 @@ GET = [
     ('choices', lambda d, g: d.choices('again' in g)),
     ('setup', lambda d, g: d.setup()),
     ('notifications', lambda d, g: d.notifications(number(g, 'after'))),
+    ('history', lambda d, g: d.past()),
+    ('compare', lambda d, g: d.compare(g.get('ids'))),
+    ('export', lambda d, g: d.export(g.get('format'), g.get('ids'), g.get('sight', 'whole'))),
     ('tray', lambda d, g: tray(d, number(g, 'after'))),
     ('remote', lambda d, g: dict(d.remote.shown(), listening=d.port), HERE_ONLY),
     (f'attempts/{ID}', lambda d, g, key: d.detail(key)),
@@ -227,6 +232,7 @@ POST = [
     (f'attempts/{ID}/cancel', lambda d, g, key: d.live(d.decide(key, 'cancel'))),
     (f'attempts/{ID}/acknowledge', lambda d, g, key: d.live(d.acknowledge(key))),
     (f'attempts/{ID}/cleanup', lambda d, g, key: d.live(d.cleanup(key))),
+    (f'attempts/{ID}/delete', lambda d, g, key: d.delete(key, g.get('confirm')), HERE_ONLY),
     ('shutdown', lambda d, g: shutdown(d), HERE_ONLY),
 ]
 

@@ -3,16 +3,17 @@ import { api, fill, h, say, toast } from './ui.js';
 import * as home from './home.js';
 import * as form from './form.js';
 import * as attempt from './attempt.js';
+import * as history from './history.js';
 import * as accounts from './accounts.js';
 import * as settings from './settings.js';
 
-const PAGES = [['', 'Home', home], ['new', 'New benchmark', form], ['accounts', 'Accounts', accounts], ['settings', 'Settings', settings]];
+const PAGES = [['', 'Home', home], ['new', 'New benchmark', form], ['history', 'History', history], ['accounts', 'Accounts', accounts], ['settings', 'Settings', settings]];
 const page = document.getElementById('page'), nav = document.getElementById('nav'), now = document.getElementById('now');
 let current = null, state = null, seen = null, lost = false;
 
 function route() {
   const [name, ...rest] = location.hash.replace(/^#\/?/, '').split('/');
-  const found = name === 'attempt' ? [null, 'Attempt', attempt] : PAGES.find(p => p[0] === name) || PAGES[0];
+  const found = name === 'attempt' ? [null, 'Attempt', attempt] : name === 'compare' ? ['history', 'Compare Runs', history.compared] : PAGES.find(p => p[0] === name) || PAGES[0];
   if (current && current.close) current.close();
   for (const a of nav.children) a.setAttribute('aria-current', a.dataset.name === found[0] ? 'page' : 'false');
   document.title = found[1] + ' · ONI Bench';

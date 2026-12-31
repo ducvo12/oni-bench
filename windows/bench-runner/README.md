@@ -449,6 +449,7 @@ command line work as before. **The dashboard has only been tested offline, with 
   `start-approval.txt`, `allow-load`, `allow-warm` and `allow-run`. ONI's notice about changed mods still waits for a person, on the same page.
 - **The Run Viewer** shows the colony, what the agent has seen, everything it does, and the time line, see below. *Each advance* says whether time runs by itself or waits for you.
 - **Stop** ends an attempt as `operator_abort`. It cannot be continued.
+- **History** has every attempt that is kept, compares them and makes files of them for others, see below.
 - **Accounts** and **the queue** have parts of their own below.
 - **Settings** has the checks of `SETUP.md`, the start save, and the notifications. They come up on the page and from the tray icon, and as notifications of the browser if you allow it. Gameplay milestones are off at first.
 - **Exit** in the menu of the icon ends the icon and the background program. A running attempt goes on with all of its limits, and ONI Bench finds it again at the next start. The same holds for closing the browser.
@@ -460,6 +461,7 @@ command line work as before. **The dashboard has only been tested offline, with 
 | `app/service.py` | the web server. Only on 127.0.0.1, with a key that is new at every start. The icon opens the page with it, so open the page from there |
 | `app/desk.py` | settings, presets, attempts, the queue, notifications |
 | `app/viewer.py` | pictures of the colony, the maps that the agent has got, saves and storage, for the pages |
+| `app/exports.py`, `app/private.py` | what is compared, the exported files, and what never goes into them |
 | `app/accounts.py`, `app/remote.py` | which sign-ins there are, and who else than this computer gets an answer |
 | `app/web/` | the pages. No libraries, nothing from the internet |
 | `game/BenchRunner.exe` | plays each attempt in a process of its own, started with `attend trial --config ... --operator <folder of the attempt>` |
@@ -530,12 +532,37 @@ The time for 2 and 3 is not real time of the attempt. It is taken off once, also
 
 ### Storage
 
-The page of an attempt has the bytes that it takes. Nothing is ever deleted by itself, but for the third save from the end. ONI Bench warns when the disk has less free space than the limit in **Settings**.
+The page of an attempt has the bytes that it takes, and **History** those of all of them and the free space. Nothing is ever deleted by itself, but for the third save from the end. ONI Bench warns when the disk has less free space than the limit in
+**Settings**. *Delete* in **History** takes one attempt with its records, pictures, saves and workspace, after a question. It works only on the computer itself, and not while the attempt runs, waits in the queue, needs a decision or has to be cleaned up.
+
+### History and Compare Runs
+
+**History** can be searched, filtered and sorted. An attempt opens in the Run Viewer, and *Duplicate* begins a new one with the same configuration. Two to eight that are over can be compared:
+
+- **Summary** has a column for each, first how it ended and why, then the measurements one by one, the calls by tool, and the configuration with everything that differs marked. There is no score. *Unavailable* is what was not measured, and never 0.
+- **Performance** has the tokens and tool calls over real or simulated time, the simulation over real time, and the calls by tool. The arrow keys read a chart, and each has a table.
+- **Replay** has the colonies side by side at one moment of simulated time. Each shows its last picture at or before that moment and says when it was taken, that there is none, or that the attempt has ended.
+
+### Files for others
+
+*Export* in **History** and in **Compare Runs**:
+
+| Format | What it is |
+|---|---|
+| CSV | one row for each attempt. An empty cell was not measured |
+| JSON | all measurements, and in order what the agent decided, called and got, with its scripts and files as text |
+| Replay | one HTML file for up to eight attempts, with the map and its overlays, the time line, the activity, the charts and the comparison. It opens from the disk in a current browser without ONI, ONI Bench or the internet |
+
+- **What a replay has of the colony** is your choice each time. *The full world* begins with the fog and can take it away, so **whoever has the file has all of the terrain in it**. *Only what was revealed* has for each picture just what the player could see at that moment.
+  The elements, masses and objects of hidden cells are not in the file, no list has a name that only they have, and nothing changes in it if they are different.
+- **No format has** credentials, accounts and their usage, folders of this computer, its name and yours, or private reasoning. `app/exports.py` names every field that goes in, and `app/private.py` goes through all of it, also through JSON inside of an answer, free text, scripts,
+  names and keys. It knows secrets by their form and by the names around them, so it can take out too much, and **a secret that looks like an ordinary word stays in**. Look at a file before you give it away. A summary of reasoning that the provider shows is in it.
+- What was recorded is shown as text and never run. The page of a replay allows only its own script and no address.
 
 ### From another device
 
 Off at first, see [SETUP.md](../SETUP.md#7-the-dashboard-on-another-device). A request that Tailscale Serve passes on is answered only for the name you entered, for a login on your list, and from a device that was paired with a code from this computer.
-Such a device can watch, start, stop and resume. Accounts, sign-ins, start saves, these settings and closing the program stay on the computer. This program listens on 127.0.0.1 only and never changes Tailscale.
+Such a device can watch, start, stop, resume, compare and export. Accounts, sign-ins, start saves, deleting attempts, these settings and closing the program stay on the computer. This program listens on 127.0.0.1 only and never changes Tailscale.
 
 ## What needs game-side support first
 

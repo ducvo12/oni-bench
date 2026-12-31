@@ -1,12 +1,15 @@
 // The Run Viewer: the map of the colony or what the agent has seen of it, everything that the agent does, and the time line. For an attempt that goes on and for one that is over.
 // source gives it everything: load(mark), picture(point), events(after) and entry(seq). Nothing here can change the attempt.
-import { act, count, fill, h, none, put, say, seconds } from './ui.js';
+import { api, count, fill, h, none, put, say, seconds } from './ui.js';
 import { OVERLAYS, map, targets } from './map.js';
 
 const KIND = { start: 'the start', woke: 'before the decisions', decided: 'after the decisions', orders: 'now', final: 'the end' };
 export const label = p => p.kind === 'final' || p.kind === 'start' ? KIND[p.kind][0].toUpperCase() + KIND[p.kind].slice(1) : `Turn ${p.turn}, ${KIND[p.kind]}`;
 
-// given: total (simulated seconds), strip (an element above the map), moved(point, live) after every change of the point
+// The source for an attempt that the dashboard has
+export const live = id => ({ load: mark => api(`attempts/${id}/viewer?mark=${mark || ''}`), picture: p => api(`attempts/${id}/snapshots/${p.file}`), events: after => api(`attempts/${id}/activity?after=${after}`), entry: seq => api(`attempts/${id}/activity/${seq}`) });
+
+// given: total (simulated seconds), strip (an element above the map), moved(point, live) after every change of the point, and fog (false if the pictures have nothing behind it)
 export function viewer(source, given) {
   const state = { overlay: '', reveal: false, blueprints: true, orders: true, actions: true, follow: false, world: null, view: 'colony' }, kept = new Map();
   let data = { mark: null, points: [], maps: [], views: [], ids: {} }, at = -1, live = true, shown = null, hovered = null, busy = false, closed = false, playing = 0, wanted = 0, spoken = '';
@@ -22,7 +25,7 @@ export function viewer(source, given) {
     [, reveal] = box('reveal', 'Reveal the fog', 'Only for you. The agent sees none of it');
   const side = h('aside.side', {}), toggle = h('button', { type: 'button', 'aria-expanded': 'true', onclick: () => { side.hidden = !side.hidden; toggle.setAttribute('aria-expanded', String(!side.hidden)); toggle.textContent = side.hidden ? 'Show the activity' : 'Hide the activity'; } }, 'Hide the activity');
   const zoom = by => () => state.view === 'agent' ? agent.zoom(by) : colony.zoom(by);
-  const mapTools = h('span.set', {}, h('label', {}, 'Overlay ', overlay), blueprints, orders, actions, following, reveal);
+  const mapTools = h('span.set', {}, h('label', {}, 'Overlay ', overlay), blueprints, orders, actions, following, given.fog === false ? null : reveal);
   const tools = h('div.tools', {}, h('span.switch', { role: 'group', 'aria-label': 'View' }, first, second), h('label', {}, 'World ', world), mapTools,
     h('span.set.last', {}, h('button', { type: 'button', 'aria-label': 'Smaller', onclick: zoom(1 / 1.3) }, '−'), h('button', { type: 'button', 'aria-label': 'Larger', onclick: zoom(1.3) }, '+'), h('button', { type: 'button', onclick: () => state.view === 'agent' ? agent.zoom(0) : colony.home() }, 'Fit'), toggle));
   const line = timeline(n => { stop(); select(n); }, () => { stop(); live = true; select(data.points.length - 1); }, play);

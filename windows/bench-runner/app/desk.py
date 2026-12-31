@@ -14,12 +14,14 @@ Everything here is for the operator and stays on this computer, in ~/ONI-Bench/D
                   session           the folder of the run in ~/ONI-Bench/BenchRunnerLogs, written by BenchRunner.exe
                   runner.log, STOP
 
+Deleting an attempt takes its folder here and that of the run. Nothing else ever deletes one.
+
 The agent never sees any of it. Its own files are in the folder workspace of the session.
 
 Attempts run one at a time. The queue starts the next one only after an ordinary end: success, failure, surrender or a budget that ran out. After a technical failure, a stop by the operator
 or anything that keeps the next attempt from starting, it waits for the operator, and nothing is ever tried again by itself.
 """
-from collections import deque
+from collections import deque, namedtuple
 import ctypes
 from ctypes import wintypes
 import json
@@ -45,6 +47,7 @@ import ending           # noqa: E402
 import history          # noqa: E402
 import saves            # noqa: E402
 import accounts         # noqa: E402
+import exports          # noqa: E402
 import remote           # noqa: E402
 import viewer           # noqa: E402
 
@@ -57,6 +60,8 @@ QUIET = subprocess.CREATE_NO_WINDOW
 KINDS = dict(config.KEYS, agent=str)
 PRIVATE = re.compile(r'[\w.+-]+@[\w-]+(?:\.[\w-]+)+|\b(?:sk|sess|rt)-[\w-]{12,}|\beyJ[\w.-]{20,}')      # mail addresses, keys and tokens, should a program ever print one
 INSPECT = 'auto', 'manual'
+TOGETHER = 8                # attempts that are compared or in one replay. There are as many colours
+Download = namedtuple('Download', 'name kind data')
 # After an end there is nothing to go on with: the programs keep no conversation, and what a save brings back has other numbers than the agent knows.
 NO_RESUME = 'This attempt cannot be resumed. {} {}'
 GONE = 'The conversation of the agent ended with its program, and nothing can prove that a loaded save would have the same objects, orders and alerts that it knew.'
@@ -188,7 +193,7 @@ class Desk:
         self.data, self.runner, self.environment = Path(data).resolve(), Path(runner), environment
         self.lock, self.tails, self.told, self.count = threading.RLock(), {}, deque(maxlen=200), 0
         self.kept, self.disk_low, self.stopping, self.child = {}, False, threading.Event(), None
-        self.gate, self.held, self.stages, self.told_wait = threading.Lock(), {}, {}, None         # gate: one start at a time. The others are what the last look has seen of a running attempt
+        self.sizes, self.gate, self.held, self.stages, self.told_wait = {}, threading.Lock(), {}, {}, None         # gate: one start at a time. The others are what the last look has seen of a running attempt
         (self.data / 'attempts').mkdir(parents=True, exist_ok=True)
         self.accounts, self.remote = accounts.Accounts(self.data, load, keep, need, plain), remote.Remote(self.data / 'remote.json', load, keep, need)
         self.settings = self.whole(load(self.data / 'settings.json', {}))
@@ -704,6 +709,82 @@ class Desk:
         if isinstance(name, str) and re.fullmatch('[0-9a-f]{64}', name) and (session / 'history.files' / name).is_file():
             found = dict(found, text=(session / 'history.files' / name).read_bytes().decode('utf-8', 'replace'))
         return found
+
+    # ---- the attempts that are kept, side by side and as files
+    def past(self):
+        """Every attempt with what it takes on the disk"""
+        with self.lock:
+            rows = [(a, self.session(a), dict(id=a['id'], name=a['name'], state=a['state'], custom=a['custom'], date=a['began'] or a['created'], benchmark=a['request']['benchmark'], objective=self.objective(a), outcome=a.get('outcome'),
+                                              result=a.get('result'), keeps=self.keeps(a), **{k: a['request']['sets'][k] for k in ('agent', 'model', 'effort')})) for a in self.attempts.values()]
+            disk = self.disk()
+        for a, session, row in rows:
+            size = self.sizes.get(a['id'])
+            if size is None:
+                size = sum(viewer.storage(folder)['all'] for folder in (session, self.folder(a)) if folder and folder.is_dir())
+                if a['state'] == 'over':
+                    self.sizes[a['id']] = size          # It does not change any more.
+            row['storage'] = size
+        return dict(attempts=[row for _, _, row in rows], disk=disk, words=WORDS)
+
+    @staticmethod
+    def objective(a):
+        return a['request']['benchmark'].replace('-', ' ').title()
+
+    def records(self, ids, least=1, most=200):
+        """[(what is compared of it, its folder, its history)] of attempts that are over, in the order of ids"""
+        ids = list(dict.fromkeys(ids.split(','))) if isinstance(ids, str) and ids else []
+        need(least <= len(ids) <= most, f'Choose {least} to {most} attempts.')
+        out = []
+        for a in map(self.get, ids):
+            need(a['state'] == 'over', f'{a["name"]} is not over yet.')
+            session = self.session(a)
+            session = session if session and (session / 'config.json').is_file() else None         # else it ended before there was anything
+            events = list(self.tail(session).read()) if session else []
+            out.append((exports.record(a, self.objective(a), session, events), session, events))
+        return out
+
+    def compare(self, ids):
+        return dict(attempts=[r for r, _, _ in self.records(ids, 2, TOGETHER)], words=WORDS)
+
+    def export(self, kind, ids, sight):
+        need(kind in exports.FORMATS and sight in ('whole', 'revealed'), 'There is no such format.')
+        return Download(*exports.make(kind, self.records(ids, most=TOGETHER if kind == 'replay' else 200), sight == 'whole', WORDS, [self.remote.settings.get('host'), *(self.remote.settings.get('users') or [])]))
+
+    def keeps(self, a):
+        """Why it cannot be deleted now, or None"""
+        session = self.session(a)
+        return ('It is running.' if a['state'] == 'running' else 'It is in the queue.' if a['id'] in self.queue['items'] else 'ONI was still open at the end. Clean up first.' if a.get('dirty') else
+                'Decide first what happens after its technical failure.' if a.get('decision') == 'open' else 'Its folder is not one of the runner.' if session and not self.owned(session) else None)
+
+    def owned(self, session):
+        """Is this the folder of a run and nothing else? Only such a folder is ever deleted."""
+        root = session.parent
+        return bool(re.fullmatch('[0-9a-f]{32}', session.name)) and (root == contestant.SESSIONS or root.parent == self.data and bool(re.fullmatch('offline-[0-9a-f]{32}', root.name))) and (not session.exists() or session.resolve() == session)
+
+    def delete(self, key, confirm):
+        """Everything that an attempt has left on this computer. Only the operator asks for it, for one attempt at a time."""
+        need(confirm == key, 'Deleting needs your confirmation.')
+        with self.lock:
+            a = self.get(key)
+            why, session = self.keeps(a), self.session(a)
+            need(not why, why)
+            if session and session.exists():
+                away = session.with_name(session.name + '.deleted')
+                try:
+                    session.rename(away)            # all of it or nothing: this fails if a file is open
+                except OSError:
+                    raise Wrong('A file of this attempt is open in another program. Nothing was deleted.') from None
+                shutil.rmtree(away, ignore_errors=True)
+            shutil.rmtree(self.folder(a), ignore_errors=True)
+            need(not (self.folder(a) / 'attempt.json').exists(), 'Not all files could be deleted. Try it again.')
+            del self.attempts[key]
+            self.tails.pop(str(session), None)
+            self.sizes.pop(key, None)
+            for other in self.attempts.values():
+                if key in (other.get('next'), other.get('after')):
+                    other.update({k: None for k in ('next', 'after') if other.get(k) == key})
+                    self.store(other)
+        return dict(deleted=key)
 
     # ---- the watch
     def finish(self, a):

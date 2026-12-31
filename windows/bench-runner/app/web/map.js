@@ -1,5 +1,5 @@
 // The graphical map of one picture of the colony, drawn on a canvas with simple shapes. It needs nothing but the picture: no server, no game and no files of the game.
-// A picture has everything that is there. What the fog hides is drawn only if the operator asks for it.
+// A picture has everything that is there. What the fog hides is drawn only if the operator asks for it. In a picture that has only what was revealed, a hidden cell has the element -2.
 import { fill, h, put } from './ui.js';
 
 // ---- colours. The ground of the map is dark in both themes, as in the game
@@ -63,7 +63,7 @@ function paint(l, overlay) {
   for (let i = 0; i < l.w * l.h; i++) {
     const e = l.element[i], solid = e >= 0 && state[e] === 'Solid';
     let c;
-    if (e < 0) c = rgb(OUTSIDE);
+    if (e === -1) c = rgb(OUTSIDE);
     else if (!open(l, i)) c = rgb(FOG);
     else {
       const own = l.built[i] === '1' ? rgb(BUILT) : tint[e], dim = solid ? mix(ground, own, .3) : ground, id = l.palette[e];
@@ -337,7 +337,7 @@ const number = (o, ids) => ids && ids[o.key] ? `#${ids[o.key]}` : '';
 
 function short(l, x, y, ids) {
   const i = place(l, x, y);
-  if (i < 0 || l.element[i] < 0) return null;
+  if (i < 0 || l.element[i] === -1) return null;
   if (!open(l, i)) return [`${x}, ${y}`, 'Not revealed'];
   const all = things(l, x, y).filter(o => o.kind !== 'port' && o.kind !== 'bridge');
   return [`${x}, ${y}`, `${l.elements[l.palette[l.element[i]]].name}, ${mass(l.kg[i])}, ${l.temperature[i]} °C`, ...all.slice(0, 5).map(o => `${called(o)} ${number(o, ids)}`.trim()), ...(all.length > 5 ? [`and ${all.length - 5} more`] : [])];
@@ -345,7 +345,7 @@ function short(l, x, y, ids) {
 
 function describe(l, [x, y], ids) {
   const i = place(l, x, y), out = h('div', {}, h('h3', {}, `Tile ${x}, ${y}`));
-  if (l.element[i] < 0) return put(out, h('p.quiet', {}, 'Outside this world'));
+  if (l.element[i] === -1) return put(out, h('p.quiet', {}, 'Outside this world'));
   if (!open(l, i)) return put(out, h('p.quiet', {}, 'Not revealed'));
   const facts = [['Element', l.elements[l.palette[l.element[i]]].name], ['Mass', mass(l.kg[i])], ['Temperature', `${l.temperature[i]} °C`]], germs = [];
   for (let n = 0; n < l.germ.length; n += 3) if (l.germ[n] === i) germs.push(`${l.germs[l.germ[n + 1]]}, ${l.germ[n + 2].toLocaleString('en-US')}`);
