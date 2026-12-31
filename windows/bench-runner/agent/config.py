@@ -25,6 +25,9 @@ PROFILE = dict(name=str, version=str, server_name=str, server=str, uses=list, to
 # Recorded with every run, and checked again when the contestant starts.
 ALWAYS = ('bench-runner/agent/codex.py bench-runner/agent/contestant.py bench-runner/agent/config.py bench-runner/game/BenchRunner.exe '
           'bench-runner/game/RunHelper.dll bench-runner/game/expected.txt headless/v0.6/BenchHeadless/BenchHeadless.dll').split()
+# An objective can have a file <name>.json beside its text. Then the game itself evaluates the attempt, and these are the rules. See game/Evaluation.cs and ending.py.
+EVALUATION = dict(evaluator=str, duplicants=int, cots=int, warmup_seconds=int, web=bool)
+JUDGED = [f'bench-runner/agent/{n}.py' for n in ('judged', 'ending', 'history', 'results')]
 NAME = '[a-z0-9][a-z0-9.-]{0,40}'
 
 
@@ -126,12 +129,29 @@ def check_model(want):
 
 
 def load_objective(path):
-    """First line "needs: tool tool", then a line ---, then the prompt with {game_seconds}, {wall_minutes} and {map} where wanted."""
+    """First line "needs: tool tool", then a line ---, then the prompt with {game_seconds}, {tokens}, {wall_minutes} and {map} where wanted."""
     head, line, text = path.read_text(encoding='utf-8-sig').partition('\n---\n')
     need(line and head.startswith('needs:') and '\n' not in head and text.strip(), f'objective {path.name} must start with "needs: ..." and a line ---')
-    unknown = set(re.findall(r'\{(\w*)\}', text)) - {'game_seconds', 'wall_minutes', 'map'}
+    unknown = set(re.findall(r'\{(\w*)\}', text)) - {'game_seconds', 'tokens', 'wall_minutes', 'map'}
     need(not unknown, f'objective {path.name}: unknown {sorted(unknown)}')
     return head[6:].split(), text
+
+
+def evaluation_of(objective, want, profile, save):
+    """(the rules, their file), or (None, None) for an objective that the operator judges"""
+    path, name = objective.with_suffix('.json'), objective.stem
+    ends = 'surrender' in profile['tools']
+    if not path.is_file():
+        need(not ends, f'profile {profile["name"]} is only for objectives with an evaluation')
+        return None, None
+    rules = load(path, 'evaluation')
+    fields(rules, EVALUATION, f'evaluation {name}')
+    need(rules['evaluator'] == 'barracks' and rules['cots'] > 0 and 0 <= rules['warmup_seconds'] <= 600, f'evaluation {name}: a value is out of range')
+    need(ends, f'objective {name} needs a profile with surrender')
+    need(want['web'] == rules['web'], f'objective {name} needs web = {json.dumps(rules["web"])}, because its text says so')
+    need(save['duplicants'] == rules['duplicants'], f'objective {name} needs a save with {rules["duplicants"]} duplicants')
+    need(save.get('seed'), f'objective {name} needs a save with its seed. Register it with agent/saves.py')
+    return rules, path
 
 
 def save_list(library):
@@ -192,16 +212,17 @@ def resolve(config=DEFAULT, sets=None):
     saves = load(save_list(library), 'save list')
     need(want['save'] in saves, f'unknown save: {want["save"]}')
     save = saves[want['save']]
-    fields(save, dict(path=str, sha256=str, duplicants=int), f'save {want["save"]}')
+    fields(save, dict(path=str, sha256=str, duplicants=int, **({'seed': str} if isinstance(save, dict) and 'seed' in save else {})), f'save {want["save"]}')        # seed: see saves.py
     start = inside(PROJECT / save['path'])
     need(start.suffix == '.sav' and digest(start) == save['sha256'], f'save {want["save"]} is not the listed file')
+    rules, judge = evaluation_of(objective, want, profile, save)
     check_model(want)
 
-    files = [*sources, file, server, *uses, *([script] if script else []), objective, save_list(library).resolve(), *(inside(PROJECT / f) for f in ALWAYS)]
+    files = [*sources, file, server, *uses, *([script] if script else []), objective, save_list(library).resolve(), *(inside(PROJECT / f) for f in ALWAYS), *([judge, *(inside(PROJECT / f) for f in JUDGED)] if rules else [])]
     out = dict(runner=VERSION, config=sources[0].stem, overrides=sets, settings=want,
                profile=dict(profile, server=relative(server), uses=[relative(u) for u in uses], rehearsal=relative(script) if script else None,
                             **(dict(answer_tokens=answer) if answer else {})),
-               objective=relative(objective), save=save, files={relative(f): digest(f) for f in files})
+               objective=relative(objective), save=save, **(dict(evaluation=rules) if rules else {}), files={relative(f): digest(f) for f in files})
     return dict(out, id=identity(out))
 
 

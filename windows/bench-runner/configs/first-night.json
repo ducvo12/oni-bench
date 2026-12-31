@@ -1,0 +1,12 @@
+{
+  "profile": "first-night",
+  "objective": "first-night",
+  "save": "first-night",
+  "model": "gpt-6.2-sol",
+  "effort": "low",
+  "web": true,
+  "speed": 3,
+  "game_seconds": 599,
+  "tokens": 200000,
+  "wall_minutes": 30
+}

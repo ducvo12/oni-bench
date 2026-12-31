@@ -67,7 +67,7 @@ public static partial class Program {
     static BenchRun.AdvanceWatch wake;
     static bool runs,clockless;
     // Nothing happens any more once the watch has stopped the game.
-    static bool Halted(string q){return wake!=null && wake.Armed && wake.Over && !new[]{"woke=","pauses=","breaks=off"}.Contains(q);}
+    static bool Halted(string q){return wake!=null && wake.Armed && wake.Over && !new[]{"woke=","pauses=","breaks=off","ended="}.Contains(q);}
     static double Time(){if(clockless)throw new InvalidOperationException("no clock");return GameClock.Instance.cycle*600+Math.Round(GameClock.Instance.seconds,2);}
     static BenchRun.NotifierWatch Alarms(BenchRun.Worlds worlds){return watch=watch??new BenchRun.NotifierWatch(worlds,()=>GameClock.Instance.cycle*600+Math.Round(GameClock.Instance.seconds));}
     static void Tick(float seconds){
@@ -170,7 +170,7 @@ public static partial class Program {
             case "let":Of(n[0]).GetComponent<FactionAlignment>().asked=false;break;
             case "study":var before=BenchRun.Endings.Studied(Research.Instance);Research.Instance.Finish();BenchRun.Endings.Studied(before);break;
             case "dies":
-                var who=Of(n[0]);
+                var who=Of(n[0]);who.GetComponent<KPrefabID>().tags.Add("Dead");
                 if(n.Length>1)who.machines.Add(new DeathMonitor.Instance{death=new Death{Name=n[1]}});
                 BenchRun.Endings.Died(who.GetComponent<MinionIdentity>());
                 Components.LiveMinionIdentities.Items.Remove(who.GetComponent<MinionIdentity>());

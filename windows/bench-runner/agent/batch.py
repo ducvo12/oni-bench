@@ -23,7 +23,7 @@ def wrong(message, code='invalid_parameter', **more):
     return Refusal(dict(error=code, message=message, **more))
 
 
-def settle(given, tools):
+def settle(given, tools, outside=OUTSIDE):
     """[(tool, arguments)]. tools: the names of those of this run."""
     if not isinstance(given, dict):
         raise wrong('The arguments must be an object.')
@@ -37,7 +37,7 @@ def settle(given, tools):
         if not isinstance(c, dict) or set(c) != {'tool', 'args'} or not isinstance(c['tool'], str) or not isinstance(c['args'], dict):
             raise wrong('A call has exactly tool, a name, and args, an object.', call=n)
     for n, c in enumerate(calls):
-        if c['tool'] in OUTSIDE:
+        if c['tool'] in outside:
             raise wrong('This tool can only be called by itself.', 'not_available_in_batch', call=n, tool=c['tool'])
         if c['tool'] not in tools:
             raise wrong('There is no such tool.', 'unknown_tool', call=n, tool=c['tool'][:60])

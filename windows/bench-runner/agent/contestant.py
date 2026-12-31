@@ -81,6 +81,7 @@ def prompt(folder, run):
     want, text = run['settings'], config.load_objective(config.PROJECT / run['objective'])[1]
     for key in 'game_seconds', 'wall_minutes':
         text = text.replace('{%s}' % key, str(want[key]))
+    text = text.replace('{tokens}', f'{want["tokens"]:,}')
     if '{map}' in text:
         text = text.replace('{map}', map_text((folder / 'map').read_text(encoding='utf-8-sig')))
     whole, file = f'{session_of(run)[2]}\n\n{text}\n', folder / 'prompt.txt'
@@ -112,16 +113,16 @@ def inspect(program, folder, setup, limits):
         server.close()
 
 
-def play(text, setup, limits, base, command, out, game=None, tools=None, others=(), environment=None, provider='openai', settings=None):
-    """command starts the app server program. game is the session folder and tools the profile's server script, or None. Never raises Stop."""
+def play(text, setup, limits, base, command, out, game=None, tools=None, others=(), environment=None, provider='openai', settings=None, make=Contest, reasoning=True):
+    """command starts the app server program. game is the session folder and tools the profile's server script, or None. make: Contest or judged.Judged. Never raises Stop."""
     room = out / 'empty'            # The session's working folder. Nothing is in it.
     room.mkdir()
     serve = [sys.executable, '-B', str(tools), str(game)] if game else None
     every = dict(codex.contest_settings(out / 'catalog.json', setup, serve, others), **(settings or {}))
     server = contest = stopped = None
     try:
-        server = AppServer([*command, *codex.arguments_for(every)], room, out / 'events.jsonl', environment, setup.server)
-        contest = Contest(server, limits, setup, text, base, lambda: lost(game) if game else None, lambda: bool(game) and any((game / n).exists() for n in ENDS), provider)
+        server = AppServer([*command, *codex.arguments_for(every)], room, out / 'events.jsonl', environment, setup.server, reasoning)
+        contest = make(server, limits, setup, text, base, lambda: lost(game) if game else None, lambda: bool(game) and any((game / n).exists() for n in ENDS), provider)
         server.start()
         if provider == 'openai':        # Again, in the very process that will use the plan.
             codex.steady_account(server, limits.used_percent)
@@ -129,6 +130,8 @@ def play(text, setup, limits, base, command, out, game=None, tools=None, others=
     except Stop as stop:
         if not (contest and contest.submitted):
             stopped = dict(code=stop.code, detail=stop.detail)
+            if contest:
+                contest.failed(stop.code, stop.detail)
             if contest and server.process.poll() is None:
                 contest.interrupt()
     except (KeyError, TypeError, ValueError) as error:
@@ -159,6 +162,9 @@ def record(folder, run, done):
 
 def trial(folder, program):
     run = config.of_session(folder)
+    if 'evaluation' in run:
+        import judged
+        return judged.trial(folder, program, run)
     (setup, limits, base), text, out = session_of(run), prompt(folder, run), folder / 'codex'
     out.mkdir()                     # Fails if a session was already played here. There is no second try.
     try:

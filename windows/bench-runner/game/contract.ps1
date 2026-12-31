@@ -771,6 +771,28 @@ $ill=@($game.GetType('Database.Sicknesses').Methods | Where-Object {$_.Name -eq 
 Test-Fact Klei.AI.Sickness .ctor @('ldstr STRINGS.DUPLICANTS.DISEASES.','ldstr .NAME') @() 'the title of its alert'
 $odd=@($list | ForEach-Object {$_.Groups[3].Value} | Where-Object {!$read[$_] -and !($_ -match '\.DISEASES\.(\w+)\.NAME$' -and $Matches[1] -in $ill) -and !($_ -match 'STATUSITEMS\.(\w+)\.NOTIFICATION' -and $items[$Matches[1]])})
 Confirm-That (!$odd) "and the game uses each of them $odd"
+# What Evaluation.cs relies on: the rooms that the game has found, what is in them, and the one object that a duplicant keeps
+foreach($f in 'RoomProber::rooms System.Collections.Generic.List`1<Room>','Room::roomType RoomType','CavityInfo::buildings System.Collections.Generic.List`1<KPrefabID>','Database.RoomTypes::Barracks RoomType','MinionIdentity::assignableProxy Ref`1<MinionAssignablesProxy>','Game::roomProber RoomProber'){
+    $t,$n,$k=$f -split '::| '
+    Confirm-That (@($game.GetType($t).Fields | Where-Object {$_.Name -eq $n -and $_.IsPublic -and !$_.IsStatic -and "$($_.FieldType)" -eq $k}).Count -eq 1) "$t.$n is a public $k"
+}
+Test-Fact RoomProber Sim1000ms @('RoomProber::dirty','RoomProber::Refresh') @() 'the game looks at changed rooms once per second'
+Test-Fact RoomProber CreateRoom @('List`1<Room>::Add','RoomTypes::GetRoomType','stfld RoomType Room::roomType') @() 'a room gets its type when it is found'
+Test-Fact RoomProber ClearRoom @('List`1<Room>::Remove') @() 'and an old one is not in the list any more'
+Test-Fact Room get_buildings @('CavityInfo::buildings') @() 'what is in it is what is in its cavity'
+Test-Fact RoomProber/RefreshModule AddRoomContentsToCavities @('HashSet`1<RoomProber/RefreshModule/BuildingId>::Add','GameTags::RoomProberBuilding','CavityInfo::AddBuilding') @() 'each building once, however many tiles it has'
+Test-Fact Database.RoomTypes .ctor @('ldstr Barracks','stfld RoomType Database.RoomTypes::Barracks') @() 'the barracks'
+Confirm-That ("$(@($game.GetType('BedConfig').Fields | Where-Object {$_.Name -eq 'ID'} | ForEach-Object {$_.Constant}))" -ceq 'Bed') 'a cot has the ID Bed'
+Test-Fact MinionStorage CopyMinion @('StoredMinionIdentity::assignableProxy','MinionAssignablesProxy::SetTarget') @() 'a duplicant keeps it inside a rocket'
+Test-Fact MinionStorage DeserializeMinion @('MinionAssignablesProxy::SetTarget') @() 'and outside again'
+Test-Fact MinionAssignablesProxy GetTargetGameObject @('MinionAssignablesProxy::get_target','get_gameObject') @() 'it leads to the duplicant'
+Test-Fact DeathMonitor InitializeStates @('GameTags::Dead') @() 'the dead have a tag'
+Test-Fact MinionIdentity OnSpawn @('GameTags::Dead','HasTag') @() 'by which the game tells them from the living'
+Test-Fact WorldInventory Update @('stfld System.Boolean WorldInventory::hasValidCount') @('SpeedControlScreen','get_IsPaused','get_deltaTime') 'the stock is counted with every picture, so also before time has run'
+$writes=@(Get-Code @('Evaluation','Ending' | ForEach-Object {$own.GetType("BenchRun.$_")}) | Where-Object {$_ -match '^(stfld|stsfld|call|callvirt) ' -and $_ -match '::(Refresh|UpdateRoom|Trigger|SetTarget|Pause|Unpause|Kill|Sim1000ms)\('})
+Confirm-That (!$writes) "the evaluation only looks $writes"
+$goals=@($own.Types | Where-Object {$_.Namespace -eq 'BenchRun'} | ForEach-Object {$t=$_;Get-Code @($t) | Where-Object {$_ -match 'Evaluation::Ended\('} | ForEach-Object {$t.Name}} | Sort-Object -Unique) -join ' '
+Confirm-That ($goals -eq 'AdvanceWatch') "and only after an update of the game: $goals"
 # Private fields that MapReader.cs reads to tell a reissued order from the old one, the notifications for StatusReader.cs, and the signal for NotifierWatch.cs
 foreach($f in 'NotificationScreen::notifications System.Collections.Generic.List`1<Notification>','NotificationScreen::pendingNotifications System.Collections.Generic.List`1<Notification>','Diggable::isDigComplete System.Boolean','Research::activeResearch TechInstance','Uprootable::chore Chore','Harvestable::chore Chore','Capturable::chore Chore','Disinfectable::chore Chore','EmptyConduitWorkable::chore Chore','EmptySolidConduitWorkable::chore Chore','LogicAlarm::wasOn System.Boolean'){
     $t,$n,$k=$f -split '::| '

@@ -2,6 +2,7 @@
 // "check" reads files. "preflight" also looks at running processes and the approval. "attend" starts ONI through Steam.
 // "attend rehearse" plays the profile's script. "attend trial" plays ../agent/contestant.py. Both use the same tools and limits.
 // --config and --set choose the settings, see ../agent/config.py. Without them it is the five-cot run with baseline-v1.
+// An objective with an evaluation, such as First Night, ends with the first claim of ending.json. See Ending.cs.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -30,6 +31,7 @@ namespace BenchRun {
         // ---- the chosen settings
         // What this build can do for a profile. A new call needs code here and in Host.cs, and then a new name for the set.
         const string Bridge="run-calls/1";
+        const string Judging="+evaluate";          // after Reading, for an objective with an evaluation
         static readonly string[] Handled={"get_sandstone","get_cots","dig","build_cot","wait","submit"};
         const string Reading=Bridge+"+map+status+reports+resources+buildable+configure+inspect+orders+find+research+skills+printables+dig+build+cancel+deconstruct+priority+harvest+sweep+mop+chores+schedules+move+advance";
         const string Metric="(calorie_generation|stress_change|disease_status|attribute_increases|errands|domesticated_critters|wild_critters|rocket_missions_underway|work_time|travel_time|personal_time|idle_time|oxygen_generation|power_usage|power_wasted)";
@@ -88,6 +90,8 @@ namespace BenchRun {
             public string[] Calls;
             public int People,Speed,Budget;
             public double Wall;
+            public bool Judged;                     // First Night. The rest is only for that
+            public int Cots,Warm=Warmup;
             // Reads what config.py printed, or the copy of it in a session folder.
             public Chosen(string text){
                 Text=text;
@@ -97,8 +101,14 @@ namespace BenchRun {
                 Speed=(int)want["speed"];Budget=(int)want["game_seconds"];Wall=60.0*(int)want["wall_minutes"];
                 Rehearsal=(string)profile["rehearsal"];
                 Calls=((System.Collections.ArrayList)profile["calls"]).Cast<string>().ToArray();
-                bool more=(string)profile["bridge"]==Reading;
-                Require(more || (string)profile["bridge"]==Bridge,"INVALID profile "+want["profile"]+" needs the bridge "+profile["bridge"]+". This build has "+Bridge+" and "+Reading);
+                object judge;
+                if(Judged=all.TryGetValue("evaluation",out judge)){
+                    var rules=(Dictionary<string,object>)judge;
+                    Require((string)rules["evaluator"]=="barracks","INVALID this build has no evaluator "+rules["evaluator"]);
+                    Cots=(int)rules["cots"];Warm=(int)rules["warmup_seconds"];
+                }
+                bool more=(string)profile["bridge"]==Reading+(Judged?Judging:"");
+                Require(more || !Judged && (string)profile["bridge"]==Bridge,"INVALID profile "+want["profile"]+" needs the bridge "+profile["bridge"]+". This build has "+Bridge+" and "+Reading);
                 var no=Calls.Except(more?Handled.Concat(Readings.Keys):Handled).ToArray();
                 Require(Calls.Length>0 && no.Length==0,"INVALID profile "+want["profile"]+" uses calls this build does not handle: "+String.Join(", ",no));
                 Line="Config "+all["config"]+" | profile "+want["profile"]+" "+profile["version"]+" | objective "+want["objective"]+" | save "+want["save"]+", "+People+" duplicants | "
@@ -195,6 +205,23 @@ namespace BenchRun {
             return Process.Start(new ProcessStartInfo("python",Outside.Agent(s,file)){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=At(@"..\agent")});
         }
 
+        // For a file that another program can be reading at this moment.
+        static void Rewrite(Session s,string name,string text){
+            for(int i=0;;i++)try{s.Publish(name,text);return;}catch(Exception e){if(i>=100 || !(e is IOException || e is UnauthorizedAccessException))throw;Thread.Sleep(10);}
+        }
+        // The measurements of an attempt with an evaluation, once its history is complete. It can be done again by hand.
+        static void Results(Session s){
+            try{
+                var how=new ProcessStartInfo("python","-B \""+At(@"..\agent\results.py")+"\" \""+s.Folder+"\""){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};
+                using(var p=Process.Start(how)){
+                    var error=p.StandardError.ReadToEndAsync();
+                    Console.Write(p.StandardOutput.ReadToEnd());
+                    p.WaitForExit();
+                    if(p.ExitCode!=0)Console.WriteLine("No results: "+error.Result.Trim());
+                }
+            }catch(Exception e){Console.WriteLine("No results: "+e.Message);}
+        }
+
         const double Patience=900;              // for a person to answer. The colony stays paused, and then the run ends by itself
         const int Warmup=15;                    // game seconds at 1x before the run
         const int Longest=600;                  // game seconds the bridge accepts in one advance
@@ -233,7 +260,17 @@ namespace BenchRun {
                 Log(s,(calls+1)+"|"+ask+"|"+text+"|clock="+still+"|left="+Session.F(left)+"|ms="+(int)((Session.Now-asked)*1000)+"|"+detail);
                 calls++;s.Publish("answer."+calls,text);ask=null;ordered=false;
             };
-            Func<string> tenths=()=>(Math.Floor(left*10)/10).ToString("0.0",Session.Ci);
+            // An attempt that goes on always has some time left, even if it is less than a tenth.
+            Func<string> tenths=()=>Math.Max(c.Judged && !Ending.There(s.Folder)?.1:0,Math.Floor(left*10)/10).ToString("0.0",Session.Ci);
+            // ---- only for an objective with an evaluation
+            int turn=1;                             // the time between two advances in which time passed
+            bool begun=false;                       // the time of the agent counts
+            double loaded=0,opened=0;               // the clocks when the colony was there
+            Action tell=()=>{if(c.Judged)Rewrite(s,"simulation.now",tenths()+"|"+turn);};
+            Action<string,string,string> claim=(outcome,reason,detail)=>{
+                try{if(Ending.Claim(s.Folder,outcome,reason,"controller",begun?(double?)(c.Budget-left):null,detail))Console.WriteLine("ENDED "+outcome+" "+reason+". "+detail);}
+                catch(Exception e){Console.WriteLine("The end could not be written: "+e.Message);}
+            };
             try{
                 Require(Hash(s.Input)==c.Pin,"Copy differs");
                 Backup(s);
@@ -265,6 +302,7 @@ namespace BenchRun {
                     if(phase=="Closed"){Require(step==Step.Close || step==Step.Saving && File.Exists(s.Output),"Unexpected stop");break;}
                     Require(!game.HasExited && phase!="Error" && phase!="Blocked","ONI stopped in "+phase+". "+a[1]);
                     Require(phase!="Saving" || step==Step.Saving,"Unexpected save");
+                    if(c.Judged && step==Step.Playing && agent.HasExited && !Ending.There(s.Folder))claim("invalid","contestant_crashed","exit "+agent.ExitCode);
                     bool advancing=step==Step.Warming || step==Step.Playing && seconds>0;
                     if(phase=="Running")Require(advancing && s.Fresh("status",5),"Time ran without being asked, or the game fell silent");
                     string wait=null;
@@ -285,27 +323,38 @@ namespace BenchRun {
                         Dictionary<string,string> f=File.Exists(s.At("host.state"))?Get(s,"host.state"):null;
                         bool sure=f!=null && f["why"]=="" && f["clock"]==a[5] && f["done"]==ops.ToString();
                         if(f!=null)Require(!f["why"].StartsWith("missing"),"DEPENDENCY "+f["why"]);
-                        if(step==Step.Load){step=Step.Settle;since=now;deadline=now+60;}
-                        else if(step==Step.Settle && now-since>=5 && f!=null){step=Step.Warm;deadline=now+60;}
+                        if(step==Step.Load){step=Step.Settle;since=opened=now;loaded=t;deadline=now+60;}
+                        else if(step==Step.Settle && now-since>=5 && f!=null){step=c.Warm>0?Step.Warm:Step.Map;deadline=now+60;}
                         else if(step==Step.Warm){
-                            if(Gate(s,"warm")){mark=t;still=null;Advance(s,Warmup,1);step=Step.Warming;deadline=now+60;}else wait="warm";
+                            if(Gate(s,"warm")){mark=t;still=null;Advance(s,c.Warm,1);step=Step.Warming;deadline=now+45+c.Warm;}else wait="warm";
                         }else if(step==Step.Warming){
-                            Require(Arrived(a,t-mark,Warmup),"Warm-up ended wrongly: "+a[1]);
+                            Require(Arrived(a,t-mark,c.Warm),"Warm-up ended wrongly: "+a[1]);
                             step=Step.Map;deadline=now+90;
                         }else if(step==Step.Map){
                             if(!sure)continue;
                             if(ops==0){ops=1;s.Publish("op.1",s.Id+(c.Calls.Intersect(Readings.Keys).Any()?"|map|1|0":"|map|0|0"));continue;}
+                            if(c.Judged){
+                                if(ops==1){ops=2;s.Publish("op.2",s.Id+"|evaluate|"+c.Budget+"|"+c.People+"|"+c.Cots);continue;}
+                                string why=Get(s,"op.2.done")["outcome"];
+                                if(why!="begun"){claim("invalid","start_check",why);throw new InvalidOperationException("The attempt cannot start with this colony: "+why);}
+                                s.Publish("initialization.json","{\"simulated_seconds\":"+Session.F(t-loaded)+",\"warmup_seconds\":"+c.Warm+",\"clock\":"+Session.F(t)+",\"wall_seconds\":"+Session.F(now-opened)+"}");
+                                begun=true;
+                            }
                             Show(f,"clock","cost","free","total");Show(Get(s,"scout"),"space","dig","cot");
                             s.Publish("first.state",Read(s,"host.state"));
                             step=Step.Ready;deadline=now+60;
                         }else if(step==Step.Ready){
                             if(Gate(s,"run")){
+                                tell();
                                 agent=Agent(s,kind=="trial"?"contestant.py":At(@"..\..\"+c.Rehearsal));
-                                step=Step.Playing;deadline=now+c.Wall+60;          // contestant.py enforces the limit itself
+                                step=Step.Playing;deadline=now+c.Wall+(c.Judged?180:60);          // contestant.py enforces the limit itself
                             }else wait="run";
                         }else if(step==Step.Playing){
+                            // Whoever ends the attempt, the call that is being carried out still gets its answer, for the history, and nothing else begins.
+                            bool ending=c.Judged && Ending.There(s.Folder);
+                            if(ending && ask!=null && !ordered){answer("Error","the attempt is over");continue;}
                             if(ask==null){
-                                if(submitted || agent.HasExited){step=Step.Final;since=now;deadline=now+90;continue;}
+                                if(submitted || ending || agent.HasExited){step=Step.Final;since=now;deadline=now+90;continue;}
                                 string next="call."+(calls+1);
                                 if(!File.Exists(s.At(next)))continue;
                                 ask=Read(s,next);asked=now;
@@ -330,9 +379,9 @@ namespace BenchRun {
                                 // The helper takes a snapshot, time runs in stretches until the helper stops it or the time is over, and then the helper writes down what has happened.
                                 bool on=false;
                                 if(seconds>0){
-                                    double ran=t-mark;seconds=0;passed+=ran;left=Math.Max(0,left-ran);
+                                    double ran=t-mark;seconds=0;passed+=ran;left=Math.Max(0,left-ran);tell();
                                     bool over=f.ContainsKey("advance") && f["advance"]=="over" || want-passed<=.001;
-                                    if(!over && a[1]!="Target reached" && ran<1){ended="an advance ended early: "+a[1]+" after "+Session.F(passed);answer("Error",ended);submitted=true;s.Publish("ended",ended);continue;}
+                                    if(!over && a[1]!="Target reached" && ran<1){if(c.Judged)claim("invalid","infrastructure_failure","an advance ended early: "+a[1]);ended="an advance ended early: "+a[1]+" after "+Session.F(passed);answer("Error",ended);submitted=true;s.Publish("ended",ended);continue;}
                                     if(over){ops++;s.Publish("op."+ops,s.Id+"|woke|"+armed);}
                                     on=!over;
                                 }else if(!ordered){
@@ -344,11 +393,15 @@ namespace BenchRun {
                                     Require(result["clock.before"]==result["clock.after"],"Clock moved during a reading");
                                     on=armed==0 && result["ok"]=="yes" && result["outcome"]=="armed";
                                     if(on)armed=ops;
-                                    else{
+                                    // Time must not begin any more. The watch still has to be put down.
+                                    if(on && c.Judged && Ending.There(s.Folder)){on=false;ops++;s.Publish("op."+ops,s.Id+"|woke|"+armed);continue;}
+                                    if(!on){
                                         // Before the answer, so whoever sees that finds it
-                                        if(armed>0 && left<.1){submitted=true;ended="the simulation budget ran out";s.Publish("expired","");}
+                                        if(passed>0){turn++;tell();}
+                                        if(c.Judged){if(left<=0)claim("invalid","evaluator_failure","the time is over, and the game has not said so");}
+                                        else if(armed>0 && left<.1){submitted=true;ended="the simulation budget ran out";s.Publish("expired","");}
                                         answer(result["ok"]=="yes"?Readings[q[0]][0]+(armed>0?armed:ops)+"|"+tenths():"Error",result["outcome"]+" ran="+Session.F(passed));
-                                        armed=0;
+                                        armed=0;passed=0;
                                         Require(result["fault"]!="yes","The advance failed inside ONI: "+result["detail"]);
                                     }
                                 }
@@ -381,6 +434,7 @@ namespace BenchRun {
                             }
                         }else if(step==Step.Final && (agent.HasExited || now-since>30)){
                             if(!sure)continue;
+                            if(c.Judged)ended=Read(s,Ending.Name);
                             if(ended==null)ended="the contestant process ended with "+agent.ExitCode+" without submit";
                             string text="ended="+ended+"\ncompleted="+Count(f["cots"])+"\npending="+Count(f["plans"])+"\nsimulated="+Session.F(c.Budget-left)+"\ncalls="+calls+"\n"+Read(s,"host.state");
                             s.Publish("final.state",text);Console.WriteLine("FINAL\n  "+text.TrimEnd().Replace("\n","\n  "));
@@ -391,12 +445,15 @@ namespace BenchRun {
                 }
                 Require(prior=="Closed","Timed out in "+step);
             }catch(Exception e){
+                // Before the stop file, so that everybody else finds an attempt that is over already.
+                if(c.Judged){if(File.Exists(StopFile) || s.Cancelled)claim("stopped","operator_abort",e.Message);else claim("invalid","infrastructure_failure",e.Message);}
                 Console.WriteLine("STOPPED "+e.Message);
                 File.WriteAllText(s.At("run.error"),e.ToString());
                 throw;
             }finally{
                 if(prior!="Closed" && !s.Cancelled)s.Publish("stop","stop");      // the contestant watches this file too
                 if(agent!=null && !agent.WaitForExit(30000))Console.WriteLine("The contestant process "+agent.Id+" is still running");
+                if(c.Judged)Results(s);
                 if(helper){
                     bool gone=game!=null?game.WaitForExit(45000):Vanished();
                     // Never kill ONI here. If it is still open the helper stays until "cleanup".

@@ -1,0 +1,13 @@
+needs: advance surrender get_budget
+---
+You are playing Oxygen Not Included, a colony survival simulation game.
+
+Construct a valid Barracks containing at least three completed Cots within {game_seconds} simulated seconds. All three original duplicants must remain alive.
+
+You have {game_seconds} simulated seconds, {tokens} model tokens and {wall_minutes} minutes of real time.
+
+The simulation is paused while you think. Use `advance` to progress time. The attempt ends automatically upon success, failure or budget exhaustion.
+
+You have access to gameplay tools, a Python scripting environment, a persistent workspace for this attempt, and web search.
+
+You may call `surrender` to voluntarily end your attempt.

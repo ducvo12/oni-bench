@@ -152,6 +152,8 @@ class Arrivals:
 
 
 class MapServer(server.Server):
+    unavailable, outside_batch, outside_scripts = UNAVAILABLE, batch.OUTSIDE, scripting.OUTSIDE        # night_server.py has others
+
     def __init__(self, folder):
         super().__init__(folder)
         self._info = dict(name='oni', version='1.26.0')
@@ -424,7 +426,7 @@ class MapServer(server.Server):
 
     def batch(self, given):
         """The text of the answer"""
-        calls = batch.settle(given, [t['name'] for t in self.session.tools])
+        calls = batch.settle(given, [t['name'] for t in self.session.tools], self.outside_batch)
         self.still_on()
         self.batched = True
         try:
@@ -461,11 +463,14 @@ class MapServer(server.Server):
         body, ids = inspection.render(name, wanted, seen, state['ids'], state['last'])
         return body, dict(state, ids=ids.known, last=ids.last) if ids.last != state['last'] else None
 
+    def own_files(self):
+        return workspace.Workspace(self.mail.folder)
+
     def files(self, name, given):
         """The five tools of the workspace"""
         given = workspace.settle(name, given)
         self.still_on()
-        body = getattr(self.script[0] if self.script else workspace.Workspace(self.mail.folder), name)(**given)
+        body = getattr(self.script[0] if self.script else self.own_files(), name)(**given)
         if not self.script and name in ('read_file', 'list_files') and len(json.dumps(body, ensure_ascii=False)) > workspace.ANSWER:
             raise workspace.wrong('too_large', f'The answer would have more than {workspace.ANSWER} characters. Use a script.')
         return body, None
@@ -474,7 +479,7 @@ class MapServer(server.Server):
         """The text of the result, which is JSON already"""
         wanted = scripting.settle(given)
         self.still_on()
-        script = scripting.Script(self.mail.folder, workspace.Workspace(self.mail.folder), [t['name'] for t in self.session.tools], self.inner, self.lost)
+        script = scripting.Script(self.mail.folder, self.own_files(), [t['name'] for t in self.session.tools], self.inner, self.lost, outside=self.outside_scripts)
         self.script = script.files, script.facts
         try:
             return script.run(wanted)
@@ -509,7 +514,7 @@ class MapServer(server.Server):
         except map_boards.Refused as error:
             return json.dumps(dict(error=str(error)), ensure_ascii=False), str(error)
         except Exception as error:          # A fault here must neither end the server nor tell the agent about hidden things.
-            return json.dumps(dict(error=UNAVAILABLE[name])), repr(error)
+            return json.dumps(dict(error=self.unavailable[name])), repr(error)
 
     def handle(self, message):
         params = message.get('params') if isinstance(message, dict) and message.get('method') == 'tools/call' else None
@@ -517,7 +522,7 @@ class MapServer(server.Server):
             return McpServer.handle(self, message)          # also for wait, which only baseline-v1 has
         if self.woke is not None and self.arrivals and self.arrivals.at < self.woke:
             return self.late(message['id'], params)
-        if params['name'] not in UNAVAILABLE:
+        if params['name'] not in self.unavailable:
             if not (self.mail.folder / 'expired').exists():
                 return super().handle(message)
             self.log(params['name'], params.get('arguments'), 'Error', 'the time is over')

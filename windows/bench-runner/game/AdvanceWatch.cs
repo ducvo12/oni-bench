@@ -18,6 +18,8 @@ using UnityEngine;
 //
 // The bridge runs the game in stretches. Tick() comes after every update of the game and before the bridge looks at the pause, so the first tick in which a condition
 // holds is the last one that runs. The agent sees one advance, however many stretches it took.
+//
+// In an attempt with an evaluation, that comes first: when the attempt is over, time stops whatever the agent wants to be woken for.
 namespace BenchRun {
     internal sealed class AdvanceWatch {
         static readonly FieldInfo shown=MapReader.Field(typeof(NotificationScreen),"notifications"),waiting=MapReader.Field(typeof(NotificationScreen),"pendingNotifications");
@@ -37,6 +39,7 @@ namespace BenchRun {
         public bool Over {get;private set;}                         // time must not run any more
         public string State {get{return !Armed?null:Over?"over":"on";}}
         public string Fault {get;private set;}                      // Tick itself failed, so nothing is known about the conditions
+        public Evaluation Goal;                                     // of First Night, or null
         double start,until;
         int first,seen;                                             // the triggers of notifiers before it, and those that are dealt with
         bool ready;                                                 // the offer of the Printing Pod
@@ -108,6 +111,7 @@ namespace BenchRun {
             if(!Armed || Over || !running())return;
             var speed=SpeedControlScreen.Instance;
             try{
+                if(Goal!=null && Goal.Ended()){Last();Stop(speed);return;}
                 Look();
                 if(reasons.Count==0 && speed.IsPaused)Because("pause",new{type="game_paused"});
                 if(reasons.Count==0 && clock()<until)return;
@@ -116,6 +120,11 @@ namespace BenchRun {
                 Fault=e.GetType().Name+". "+e.Message;
                 Stop(speed);
             }
+        }
+        // For the history of an attempt that is over. Whatever goes wrong here, the outcome stays.
+        void Last(){
+            try{Look();}
+            catch(Exception e){Failed("end",e);}
         }
         // One pause and no more, which is what the bridge can take back.
         void Stop(SpeedControlScreen speed){
@@ -274,7 +283,7 @@ namespace BenchRun {
         public string Finish(){
             if(Fault!=null){string why=Fault;Clear();throw new InvalidOperationException(why);}
             double now=clock();
-            if(now>start)Look();
+            if(now>start){if(Goal!=null && Goal.Over)Last();else Look();}
             string text=JsonConvert.SerializeObject(new{elapsed=Math.Round(now-start,3),time=StatusReader.Clock(),interrupts=reasons.Select(r=>r.Value),
                 triggers=Enumerable.Range(first+1,notifiers.Count-first).Select(n=>notifiers[n]),rows,faults});
             Clear();

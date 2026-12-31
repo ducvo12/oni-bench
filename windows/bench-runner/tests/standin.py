@@ -11,6 +11,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent / 'agent'), str(HERE)]
+import ending           # noqa: E402
 role, folder, scenario = Path(sys.argv[1]).name, Path(sys.argv[2]), sys.argv[3]
 RUN = json.loads((folder / 'config.json').read_text(encoding='utf-8-sig'))
 MAP = '\n'.join(['x0|100', 'ground|s|Sandstone', 'thing|Printing Pod|104|107|206|209',
@@ -348,7 +349,34 @@ class Watch:
         return json.dumps(dict(elapsed=round(ran, 3), time=dict(cycle=1, seconds=int(clock), is_night=False), interrupts=self.why, triggers=[], rows=rows, faults=[]))
 
 
+class Judge:
+    """The evaluation of First Night, enough for its way through the runner. Every finished cot is in one Barracks. test_first_night.py has the real rules."""
+    on = False
+
+    def begin(self, clock, seconds, people, cots):
+        if scenario == 'fn_orders':
+            return 'there are 2 outstanding orders'
+        self.on, self.start, self.limit, self.cots = True, clock, clock + int(seconds), int(cots)
+        return 'begun'
+
+    def tick(self, g):
+        """Is it over? The cots are there after a minute, or in the last moment."""
+        if not self.on:
+            return False
+        g['clock'] = min(g['clock'], self.limit)
+        if ending.there(folder):
+            return True
+        if g['clock'] >= (self.limit if scenario == 'fn_exact' else self.start + 60):
+            g.update(cots=g['cots'] + g['plans'], plans=[])
+        end = ('failure', 'duplicant_death', 'Größe') if scenario == 'fn_death' and g['clock'] >= self.start + 100 else ('success', 'barracks_completed', 'cots') if len(g['cots']) >= self.cots \
+            else ('failure', 'simulation_deadline', None) if g['clock'] >= self.limit else None
+        if end:
+            ending.claim(folder, *end[:2], 'game', end[2], round(g['clock'] - self.start, 3))
+        return bool(end)
+
+
 def game():
+    judge = Judge()
     tree, school, will, shifts, pod, watch, blueprints, wrecks, swept, mops, levels, crops = Research(), Skills(), Chores(), Schedules(), Pod(), Watch(), [], set(), set(), set(), {}, {}
     g = dict(phase='Ready', note='Ready', clock=76.1, goal=0, done=0, stock=820.0, digs=set(), plans=[], cots=[], dug=0)
 
@@ -361,7 +389,7 @@ def game():
     def state():
         def cots(at):
             return ';'.join(f'{900 + i}:Bed:{x},{y}:SandStone' for i, (x, y) in enumerate(at))
-        counted = g['clock'] > 76.1
+        counted = g['clock'] > 76.1 or 'evaluation' in RUN         # First Night has no warm-up
         put('host.state', f'clock={g["clock"]:.6f}\nwhy={"" if counted else "stock not counted yet"}\ndone={g["done"]}\n' + (
             f'cost=200.000000\nfree={g["stock"] - 200 * len(g["plans"]):.6f}\ntotal={g["stock"]:.6f}\nplans={cots(g["plans"])}\ncots={cots(g["cots"])}\ndigs=\n' if counted else '') + (f'advance={"over" if watch.over else "on"}\n' if watch.on else ''))
 
@@ -382,6 +410,9 @@ def game():
             g['clock'] += 60 if scenario == 'stretches' else 10
             if scenario == 'dialog' and g['goal'] > 100 and g['goal'] - g['clock'] < 15:
                 g.update(phase='Paused', note='Stopped early')
+            elif judge.tick(g):
+                watch.over = True
+                g.update(phase='Paused', note='Stopped early')
             elif g['clock'] >= g['goal'] or watch.on and watch.tick(g['clock']):
                 if scenario == 'death' and watch.on and watch.why:
                     pod.printed -= 1
@@ -389,7 +420,7 @@ def game():
                 g.update(phase='Paused', note=note, clock=g['clock'] if watch.on and watch.why else (min(g['goal'], watch.until) if watch.on else g['goal']) + .02)
                 if watch.on:
                     watch.tick(g['clock'])
-                if g['clock'] > 95:
+                if g['clock'] > 95 and not judge.on:
                     g['stock'] += 400 * len(g['digs']) - 200 * len(g['plans'])
                     g['cots'] += g['plans']
                     g['plans'], g['digs'] = [], set()
@@ -407,7 +438,10 @@ def game():
                 _, verb, x, y, *more = parts + [''] * (4 - len(parts))
                 at, ok = verb in ('dig', 'build', 'map') and (int(x), int(y)), True
                 outcome = 'x'
-                if verb == 'advance':
+                if verb == 'evaluate':
+                    outcome = judge.begin(g['clock'], x, y, *more)
+                    ok = judge.on
+                elif verb == 'advance':
                     outcome, text = watch.arm(g['clock'], x, y)
                     if text:
                         put('advance' + op.suffix, text)
@@ -491,8 +525,12 @@ def game():
 def play():
     """The Codex program of test_run.py, a scripted local model, and the real server."""
     from test_run import MOVES, play_real
+    if 'evaluation' in RUN:
+        from test_first_night import MOVES
     done, model = play_real(folder, MOVES[scenario])
     (folder / 'model.json').write_text(json.dumps([r['body'] for r in model.requests]))
+    if 'evaluation' in RUN:
+        return done['exit']
     return 0 if done['stopped'] is None and (done['submitted'] or done['expired']) else 1
 
 

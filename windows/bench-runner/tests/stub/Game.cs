@@ -163,8 +163,8 @@ public static partial class GameUtil {
     public static void GetBreathableLegend(Element e,float mass,out Color c,out LocString l){c=new Color();l=e.id==SimHashes.Oxygen?STRINGS.UI.OVERLAYS.OXYGEN.LEGEND1:STRINGS.UI.OVERLAYS.OXYGEN.LEGEND4;}
     public static float GetDecorAtCell(int c){Watch.Cell(c,"decor");return 12.4f;}
 }
-public sealed class Room:IAssignableIdentity {public RoomType roomType;public string GetProperName(){return roomType.Id;}}
-public sealed class CavityInfo {public Room room;public int NumCells=48;}
+public sealed partial class Room:IAssignableIdentity {public RoomType roomType;public string GetProperName(){return roomType.Id;}}
+public sealed partial class CavityInfo {public Room room;public int NumCells=48;}
 public sealed partial class RoomProber {public CavityInfo GetCavityForCell(int c){Watch.Cell(c,"room");return c%Grid.WidthInCells==20?new CavityInfo{room=new Room{roomType=Db.Get().RoomTypes.Barracks}}:null;}}
 public sealed class Disease {public string Name;}
 public sealed class Diseases {
@@ -346,7 +346,7 @@ public sealed partial class Pickupable:KMonoBehaviour {public Component storage;
 public sealed partial class Diggable:Workable {}
 public sealed class Moppable:Workable {}
 public sealed class OccupyArea:KMonoBehaviour {public ObjectLayer[] objectLayers;public CellOffset[] OccupiedCellsOffsets;}
-public sealed class MinionIdentity:KMonoBehaviour {public string GetProperName(){return GetComponent<KSelectable>().GetName();}public Equipment equipment=new Equipment();public Equipment GetEquipment(){return equipment;}public HashedString personalityResourceId=new HashedString("Ada");}
+public sealed partial class MinionIdentity:KMonoBehaviour {public string GetProperName(){return GetComponent<KSelectable>().GetName();}public Equipment equipment=new Equipment();public Equipment GetEquipment(){return equipment;}public HashedString personalityResourceId=new HashedString("Ada");}
 public class Brain:KMonoBehaviour {}
 public sealed class CreatureBrain:Brain {public Tag species;}
 public static partial class Components {
@@ -565,7 +565,7 @@ public static partial class Program {
         string start=reader.Start();
         Console.WriteLine(start);
         foreach(var q in a.Skip(1)){
-            if(Halted(q) || Ordering(worlds,reader,q) || Inspected(worlds,reader,q) || Configured(worlds,reader,q) || Worked(worlds,q) || Stocked(worlds,q) || Listed(worlds,q) || Researched(q) || Learned(worlds,reader,q) || Choosing(worlds,reader,q) || Scheduled(worlds,reader,q) || Printed(worlds,q) || Dug(worlds,q) || Placing(worlds,reader,q) || Taking(worlds,reader,q) || Removing(worlds,reader,q) || Ranking(worlds,reader,q) || Reaping(worlds,reader,q) || Sweeping(worlds,reader,q) || Moving(worlds,reader,q) || Advancing(worlds,reader,q) || Mopping(worlds,q) || Happens(q))continue;
+            if(Halted(q) || Judging(worlds,reader,q) || Ordering(worlds,reader,q) || Inspected(worlds,reader,q) || Configured(worlds,reader,q) || Worked(worlds,q) || Stocked(worlds,q) || Listed(worlds,q) || Researched(q) || Learned(worlds,reader,q) || Choosing(worlds,reader,q) || Scheduled(worlds,reader,q) || Printed(worlds,q) || Dug(worlds,q) || Placing(worlds,reader,q) || Taking(worlds,reader,q) || Removing(worlds,reader,q) || Ranking(worlds,reader,q) || Reaping(worlds,reader,q) || Sweeping(worlds,reader,q) || Moving(worlds,reader,q) || Advancing(worlds,reader,q) || Mopping(worlds,q) || Happens(q))continue;
             // <world>,<left>,<bottom>,<width>,<height> is a map, <world>:<sections> a status, and reports|<cycles>|<metrics>|<expand> the Daily Reports
             Watch.On=true;
             string text=q.StartsWith("reports|")?BenchRun.ReportReader.Read(("s|get_"+q).Split('|')):q.Contains(':')?colony.Read(("s|get_status|"+q.Replace(':','|')).Split('|')):reader.Read(("s|get_map|"+q.Replace(',','|')).Split('|'));

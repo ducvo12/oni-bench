@@ -125,6 +125,8 @@ class App:
                 elif item['type'] == 'web_search_call':
                     for step in 'item/started', 'item/completed':
                         self.note(step, item=dict(type='webSearch', id=item['id'], query=item['action']['query'], action=item['action']))
+                elif item['type'] == 'reasoning':
+                    self.note('item/completed', item=dict(type='reasoning', id=item['id'], summary=item['summary'], content=item['content']))
                 elif item['type'] == 'message':
                     self.note('item/completed', item=dict(type='agentMessage', id=item['id'], text=item['content'][0]['text']))
             history += answers

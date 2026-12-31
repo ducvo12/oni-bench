@@ -163,7 +163,8 @@ class Pipes:
 class Script:
     """One call of run_script. call(name, arguments) makes a call of a tool: (did it work, the text of the answer). lost(): why the run cannot go on, or None."""
 
-    def __init__(self, folder, files, tools, call, lost, lock=sandbox.Lock, host=HOST):
+    def __init__(self, folder, files, tools, call, lost, lock=sandbox.Lock, host=HOST, outside=OUTSIDE):
+        self.outside = outside
         self.folder, self.files, self.tools, self.call, self.lost = Path(folder), files, tools, call, lost
         self.name, self.lock, self.host = f'oni-bench-{self.folder.name}', lock, host
         self.completed, self.facts = {}, dict(calls={}, call_seconds=0, observed=0)
@@ -278,7 +279,7 @@ class Script:
 
     def tool(self, name, body):
         """A call of a tool for the script. What it returns goes to the script only."""
-        if name not in self.tools or name in OUTSIDE:
+        if name not in self.tools or name in self.outside:
             return dict(ok=False), json.dumps(dict(error='not_available_in_scripts')).encode()
         try:
             if len(body) > ARGUMENTS:

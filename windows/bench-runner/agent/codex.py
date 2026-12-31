@@ -115,11 +115,23 @@ def scrub(value, own):
     return [scrub(v, own) for v in value] if isinstance(value, list) else value
 
 
+def without_reasoning(value):
+    """A message for the log without the private reasoning of the model. What Codex offers as a summary stays."""
+    if isinstance(value, dict):
+        if value.get('type') == 'reasoning':
+            return {k: v for k, v in value.items() if k in ('id', 'type', 'summary')}
+        if value.get('method') == 'item/reasoning/textDelta':
+            return dict(method=value['method'], params='<private>')
+        return {k: without_reasoning(v) for k, v in value.items()}
+    return [without_reasoning(v) for v in value] if isinstance(value, list) else value
+
+
 class AppServer:
     """One child process speaking JSON lines. Requests go one at a time."""
 
-    def __init__(self, command, cwd, log_path, environment=None, own=''):
-        self.own = own
+    def __init__(self, command, cwd, log_path, environment=None, own='', reasoning=True):
+        """reasoning: may the log have the reasoning of the model, if Codex sends it?"""
+        self.own, self.reasoning = own, reasoning
         self.began = self.last = time.monotonic()
         self._id, self._waiting, self._lines = 0, [], queue.Queue()
         self.log = open(log_path, 'a', encoding='utf-8')
@@ -137,7 +149,7 @@ class AppServer:
         self._lines.put((time.monotonic(), None))
 
     def _record(self, way, message, at):
-        self.log.write(json.dumps(dict(t=round(at - self.began, 4), way=way, message=scrub(message, self.own))) + '\n')
+        self.log.write(json.dumps(dict(t=round(at - self.began, 4), way=way, message=scrub(message if self.reasoning else without_reasoning(message), self.own))) + '\n')
         self.log.flush()
 
     def send(self, message):
@@ -386,9 +398,15 @@ class Contest:
             got = self.server.next(.1)
             if got and self._message(*got):
                 return
-            # That call ended the run. Its own usage report comes right after it, so give that a moment.
-            if self.submitted and (now - self.submitted > 2 or got and got[1].get('method') == 'thread/tokenUsage/updated'):
+            if self._ended(now, got):
                 return self.interrupt()
+
+    def _ended(self, now, got):
+        """Has a call ended the run? Its own usage report comes right after it, so give that a moment."""
+        return self.submitted and (now - self.submitted > 2 or got and got[1].get('method') == 'thread/tokenUsage/updated')
+
+    def failed(self, code, detail):
+        """Told before the turn is interrupted because of a Stop."""
 
     def _message(self, at, m):
         """True at the end of the turn."""

@@ -25,15 +25,15 @@ $pins=[ordered]@{
     '..\..\research\native-placement\NativeBuild.cs'='42B2976FA9826100EA322F1E878456C89BA17D89F54F1DE9E49802F155D1137B'}
 $refs='mscorlib','System','System.Core','netstandard','Newtonsoft.Json','Assembly-CSharp','Assembly-CSharp-firstpass','UnityEngine','UnityEngine.CoreModule','UnityEngine.UI','UnityEngine.UIModule','0Harmony' | ForEach-Object {"/r:$m\$_.dll"}
 $forms='System.Management','System.Windows.Forms','System.Drawing','System.Web.Extensions' | ForEach-Object {"/r:$_.dll"}
-& $c /nologo /nostdlib /noconfig /optimize+ /warn:4 /warnaserror+ /nowarn:1701,1702 /target:library /out:RunHelper.dll @refs "/r:$bridge" Mod.cs Host.cs Identity.cs MapReader.cs StatusReader.cs InspectReader.cs OrderReader.cs FindReader.cs ResearchReader.cs SkillReader.cs ChoreReader.cs ScheduleReader.cs PrintableReader.cs DigArea.cs BlueprintOrder.cs CancelOrders.cs DeconstructOrder.cs PriorityOrder.cs HarvestOrder.cs SweepOrder.cs MopArea.cs MoveOrder.cs ReportReader.cs ResourceReader.cs BuildReader.cs Configurator.cs Controls.cs Errands.cs Actions.cs NotifierWatch.cs AdvanceWatch.cs Endings.cs @($pins.Keys) "$base\Session.cs"
+& $c /nologo /nostdlib /noconfig /optimize+ /warn:4 /warnaserror+ /nowarn:1701,1702 /target:library /out:RunHelper.dll @refs "/r:$bridge" Mod.cs Host.cs Identity.cs MapReader.cs StatusReader.cs InspectReader.cs OrderReader.cs FindReader.cs ResearchReader.cs SkillReader.cs ChoreReader.cs ScheduleReader.cs PrintableReader.cs DigArea.cs BlueprintOrder.cs CancelOrders.cs DeconstructOrder.cs PriorityOrder.cs HarvestOrder.cs SweepOrder.cs MopArea.cs MoveOrder.cs ReportReader.cs ResourceReader.cs BuildReader.cs Configurator.cs Controls.cs Errands.cs Actions.cs NotifierWatch.cs AdvanceWatch.cs Endings.cs Ending.cs Evaluation.cs @($pins.Keys) "$base\Session.cs"
 if($LASTEXITCODE){throw 'Helper build failed'}
 . .\contract.ps1
 [IO.File]::WriteAllText("$PSScriptRoot\expected.txt","$($own.Mvid)|$($bridgeModule.Mvid)")
 $facts='..\..\cot-pilot\game\Facts.cs'
-& $c /nologo /warn:4 /target:exe /main:BenchRun.Controller /out:BenchRunner.exe @forms Controller.cs Outside.cs $facts "$base\Runner.cs" "$base\Session.cs"
+& $c /nologo /warn:4 /target:exe /main:BenchRun.Controller /out:BenchRunner.exe @forms Controller.cs Ending.cs Outside.cs $facts "$base\Runner.cs" "$base\Session.cs"
 if($LASTEXITCODE){throw 'Runner build failed'}
 # The same runner for tests\test_run.py: temporary folders, stand-in game and Codex
-& $c /nologo /warn:4 /define:TEST /target:exe /main:BenchRun.Controller /out:Rehearsal.exe @forms Controller.cs Rehearsal.cs $facts "$base\Runner.cs" "$base\Session.cs"
+& $c /nologo /warn:4 /define:TEST /target:exe /main:BenchRun.Controller /out:Rehearsal.exe @forms Controller.cs Ending.cs Rehearsal.cs $facts "$base\Runner.cs" "$base\Session.cs"
 if($LASTEXITCODE){throw 'Rehearsal build failed'}
 if($Check){
     & .\BenchRunner.exe check

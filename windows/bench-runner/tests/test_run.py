@@ -212,13 +212,20 @@ def play_real(folder, moves):
     (out / 'catalog.json').write_text(json.dumps(codex.one_model_catalog(json.loads(raw.stdout), setup)), encoding='utf-8')
     fake = {'model_provider': 'fake', 'model_providers.fake.name': 'fake', 'model_providers.fake.base_url': model.url,
             'model_providers.fake.wire_api': 'responses', 'model_providers.fake.requires_openai_auth': False}
-    done = contestant.play(contestant.prompt(folder, run), setup, limits, base, program, out, folder, config.PROJECT / run['profile']['server'], (), environment, 'fake', fake)
-    contestant.record(folder, run, done)
+    judged = 'evaluation' in run and __import__('judged')
+    done = contestant.play((judged.begin if judged else contestant.prompt)(folder, run), setup, limits, base, program, out, folder, config.PROJECT / run['profile']['server'], (), environment, 'fake', fake,
+                           **(judged.options(folder) if judged else {}))
+    if judged:
+        done['exit'] = judged.finish(folder, run, done)
+    else:
+        contestant.record(folder, run, done)
     model.close()
     return done, model
 
 
 class RunTest(unittest.TestCase):
+    gates = ['allow-load', 'allow-warm', 'allow-run']
+
     def setUp(self):
         """A temporary Klei folder with the bridge, a user save and an approval."""
         t = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
@@ -253,7 +260,7 @@ class RunTest(unittest.TestCase):
         guard.cancel()
         self.text = ''.join(lines)
         self.assertIn('RESTORED', self.text)
-        self.assertEqual(asked, ['allow-load', 'allow-warm', 'allow-run'])
+        self.assertEqual(asked, self.gates)
         self.answers = [line.split('|') for line in (self.folder / 'calls.log').read_text(encoding='utf-8-sig').splitlines()] if (self.folder / 'calls.log').exists() else []
         summary = self.folder / 'codex/summary.json'
         return json.loads(summary.read_text()) if summary.exists() else None

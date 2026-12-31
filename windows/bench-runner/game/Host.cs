@@ -43,6 +43,7 @@ using UnityEngine;
 //                  or <session>|move_dupes|<world>|<x>|<y>|<none or duplicants> or <session>|move_debris|<world>|<x>|<y>|<none or items>|<priority>, which write move.<n>. See MoveOrder.cs,
 //                  or <session>|get_printables|all or <session>|choose_printable|<offer>|<card or reject>|<world or 0>, which write printables.<n>. See PrintableReader.cs.
 //                  or <session>|advance|<seconds>|<request> and <session>|woke|<n>, before and after time runs, which write advance.<n>. See AdvanceWatch.cs.
+//                  or <session>|evaluate|<seconds>|<duplicants>|<cots>, once and only for an attempt with an evaluation. The time that the agent has begins. See Evaluation.cs.
 //                  All only after map with x=1, which writes map.start. dig_area, place, drag, cancel_area, cancel_ids, deconstruct_area, deconstruct_ids, prioritize_area, prioritize_ids, harvest_area, harvest_ids, sweep_area, sweep_ids, mop_area, move_dupes, move_debris, configure, set_research, learn_skill, set_chore_priority, set_schedule and choose_printable are the only ones of them
 //                  that change something. The first get_printables of an offer makes the game roll its cards
 //   op.<n>.done    its outcome. After choose_printable also people=, how many duplicants live now
@@ -188,6 +189,7 @@ namespace BenchRun {
             if(GridCompositor.Instance==null || Shader.Find("Klei/PostFX/GridCompositor")==null)yield return "GridCompositor";
         }
 
+        Worlds worlds;
         MapReader maps;
         StatusReader colony;
         ResourceReader resources;
@@ -283,6 +285,7 @@ namespace BenchRun {
         ScheduleReader schedules;
         NotifierWatch notifiers;
         AdvanceWatch advance;
+        Evaluation goal;
         void Take(){
             int n=done+1;
             string request=s.Read("op."+n);
@@ -301,6 +304,18 @@ namespace BenchRun {
                 else if(q[1]=="mop_area")mopping=mopper.Start(q);
                 else if(q[1]=="move_dupes" || q[1]=="move_debris")moving=mover.Start(q);
                 else printing=printables.Start(q);
+                return;
+            }
+            if(maps!=null && q[0]==s.Id && q[1]=="evaluate" && q.Length==5){
+                if(!s.Fresh("heartbeat",5) || goal!=null)throw new FormatException("No controller, or a second evaluation");
+                using(new FileStream(s.At("op."+n+".taken"),FileMode.CreateNew,FileAccess.Write,FileShare.None)){}
+                startFrame=frame;startClock=Clock;
+                goal=new Evaluation(()=>Clock,s.Folder);
+                string no;
+                try{no=goal.Begin(Double.Parse(q[2],Session.Ci),Int32.Parse(q[3]),Int32.Parse(q[4]),maps,worlds);}
+                catch(Exception e){no="it cannot be evaluated. "+e.GetType().Name+". "+e.Message;}
+                if(no==null)advance.Goal=goal;
+                Done(no==null,no==null?"begun":Regex.Replace(no,@"\s+"," "),null,false);
                 return;
             }
             // The answer to an advance has the number of the order that armed it.
@@ -336,7 +351,7 @@ namespace BenchRun {
             else if(m.Groups[2].Value=="build")build=new NativeBuild(new[]{new Order(Survey.Cot,x,y,Survey.Material)});
             else{
                 Map();
-                if(x==1){var worlds=new Worlds();maps=new MapReader(worlds);colony=new StatusReader(worlds);resources=new ResourceReader(worlds);buildable=new BuildReader(worlds);settings=new Configurator(worlds,maps);inspector=new InspectReader(worlds,maps);orders=new OrderReader(worlds,maps);finder=new FindReader(worlds,maps);skills=new SkillReader(worlds,maps);chores=new ChoreReader(skills);schedules=new ScheduleReader();printables=new PrintableReader(worlds,()=>Session.Now,Guid.NewGuid().ToString("N").Substring(0,8));area=new DigArea(worlds,()=>Session.Now,NativeDig.Blocked);blueprint=new BlueprintOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked,w=>Recount(w)==null);canceller=new CancelOrders(worlds,maps,()=>Session.Now,NativeDig.Blocked);remover=new DeconstructOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked);ranker=new PriorityOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked);reaper=new HarvestOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked);sweeper=new SweepOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked);mopper=new MopArea(worlds,()=>Session.Now,NativeDig.Blocked);mover=new MoveOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked);notifiers=new NotifierWatch(worlds,()=>Clock);advance=new AdvanceWatch(worlds,maps,notifiers,()=>Clock,()=>phase()=="Running",p=>(int)pauses.GetValue(p));watch(notifiers,advance);s.Publish("map.start",maps.Start());}
+                if(x==1){worlds=new Worlds();maps=new MapReader(worlds);colony=new StatusReader(worlds);resources=new ResourceReader(worlds);buildable=new BuildReader(worlds);settings=new Configurator(worlds,maps);inspector=new InspectReader(worlds,maps);orders=new OrderReader(worlds,maps);finder=new FindReader(worlds,maps);skills=new SkillReader(worlds,maps);chores=new ChoreReader(skills);schedules=new ScheduleReader();printables=new PrintableReader(worlds,()=>Session.Now,Guid.NewGuid().ToString("N").Substring(0,8));area=new DigArea(worlds,()=>Session.Now,NativeDig.Blocked);blueprint=new BlueprintOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked,w=>Recount(w)==null);canceller=new CancelOrders(worlds,maps,()=>Session.Now,NativeDig.Blocked);remover=new DeconstructOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked);ranker=new PriorityOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked);reaper=new HarvestOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked);sweeper=new SweepOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked);mopper=new MopArea(worlds,()=>Session.Now,NativeDig.Blocked);mover=new MoveOrder(worlds,maps,()=>Session.Now,NativeDig.Blocked);notifiers=new NotifierWatch(worlds,()=>Clock);advance=new AdvanceWatch(worlds,maps,notifiers,()=>Clock,()=>phase()=="Running",p=>(int)pauses.GetValue(p));watch(notifiers,advance);s.Publish("map.start",maps.Start());}
                 Done(true,"written",null,false);
             }
         }

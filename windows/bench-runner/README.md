@@ -17,13 +17,13 @@ game\BenchRunner.exe preflight --set web=false --set game_seconds=600
 game\BenchRunner.exe attend trial --config my-run                      # configs\my-run.json. Starts ONI, needs the approvals below
 ```
 
-`configs\map-v1.json` is the same run with the tools of `map-v1`, see below. A new config needs only a file, for example `configs\my-run.json`: `{"based_on": "five-cots", "effort": "high", "tokens": 200000}`.
+`configs\map-v1.json` is the same run with the tools of `map-v1`, and `configs\first-night.json` is another task, see below. A new config needs only a file, for example `configs\my-run.json`: `{"based_on": "five-cots", "effort": "high", "tokens": 200000}`.
 
 | Key | Values |
 |---|---|
 | `profile` | a file in `profiles/`: the MCP server, its exact tools, base instructions, and the bridge calls it uses |
-| `objective` | a file in `objectives/`: the tools it needs, then the prompt with `{game_seconds}`, `{wall_minutes}`, `{map}` |
-| `save` | a name in `saves.json`: path, SHA-256, duplicants |
+| `objective` | a file in `objectives/`: the tools it needs, then the prompt with `{game_seconds}`, `{tokens}`, `{wall_minutes}`, `{map}`. With a file `<name>.json` beside it the game judges the attempt, see [First Night](#first-night) |
+| `save` | a name in `saves.json`: path, SHA-256, duplicants, and for First Night the seed |
 | `model`, `effort` | must be in the installed Codex. The account is asked when a run starts |
 | `web` | `true` or `false` |
 | `speed` | 1, 2 or 3 |
@@ -362,6 +362,78 @@ The six tools of `baseline-v1`, all but `dig` and `wait` unchanged, a `dig` for 
 
 `docs/` is generated. The only copies to edit are `research/mcp-design.md` and `research/materials.csv` at the top of the repository. `game\build.ps1` copies them here, because
 a run records the hash of every file it uses. Build again after a change there. A test fails if the copies are old.
+
+## First Night
+
+`--config first-night` is an attempt that the runner judges itself: one Barracks with at least three completed Cots within 599 simulated seconds, and all three original duplicants alive. The specification
+is `research/mcp-design.md`, "First Night phase one". Nothing of it is active for other configs. **It has only been tested offline, with stand-ins for the game, Codex and the model.**
+
+GPT-6.2 Sol low, web on, 3x, 599 simulated seconds, 200000 tokens and 30 minutes. `--set` changes these as usual and the prompt follows, but `web` has to stay on, because the prompt mentions it. The profile
+`first-night` has the tools of `map-v1` with `surrender` instead of `submit`, and `get_budget`. The rules are in `objectives/first-night.json`. The profile has no fixed script, so `attend rehearse` refuses it.
+
+### The start save
+
+Make a new colony for it once, by hand, and note the seed that the game shows. Then close ONI and register the save. This makes a copy, never changes yours, and never replaces a name that exists:
+
+```powershell
+python -B agent\saves.py register first-night "C:\path\to\the colony.sav" --seed <seed> --duplicants 3
+python -B agent\saves.py check first-night
+```
+
+Copy and entry stay on this computer (`saves/`, `saves.json`). Each attempt loads a fresh copy whose hash was checked, with a new conversation and an empty workspace. Before the handoff the game checks the colony:
+exactly three living duplicants, no outstanding order, no success already. Otherwise the attempt is `invalid` and the model is never asked.
+
+**There is no warm-up.** The five-cot run lets 15 seconds pass first, because the stock was only counted after that in the pilot. First Night waits for the count while the colony is paused. Whether ONI does it
+then is not known before a live run. If it does not, the run stops with `Timed out in Map` before the model is asked. Then set `warmup_seconds` in `objectives/first-night.json`, for example to 15. That time is not part of the
+599 seconds, needs `allow-warm`, and is in `initialization` of the result in any case.
+
+### How it ends
+
+`game/Evaluation.cs` looks after every update of the simulation, also in the middle of a long `advance`, and stops the time itself. It reads the rooms that ONI has found, with ONI's own type, and counts the finished
+Cots in one Barracks. The originals are known by the object that the game keeps for a duplicant's whole life. In one update a death comes before success, and success before the deadline. The first claim of
+`ending.json` counts, whoever makes it. After that no call is carried out, the current one gets no answer, and the model is interrupted.
+
+| `outcome` | `reason` |
+|---|---|
+| `success` | `barracks_completed` |
+| `failure` | `duplicant_death`, `simulation_deadline`, `surrendered`, `budget_exceeded` (tokens or real time, see `detail`), `contestant_exit` (the model stopped by itself) |
+| `invalid` | `start_check`, `evaluator_failure`, `contestant_crashed`, `infrastructure_failure` |
+| `stopped` | `subscription_guard`, `operator_abort` (the file `STOP`) |
+
+Only `success` and `failure` say something about the contestant. To know:
+
+- ONI finds rooms again a moment after a building is finished, so success can be up to about a second after the last Cot. The evaluation uses what ONI has at that moment and does not force a search, also at 599 seconds.
+- At 3x an update can be up to 0.2 s long, so the time can stop that much late. Such an update still counts as the deadline.
+- A duplicant counts as dead when ONI says so, not while it is dying. One inside a rocket is alive.
+
+### Budgets
+
+`get_budget` and `budget` in every answer of `advance` have the same three numbers from the same source: the simulated time from the controller (`simulation.now`), tokens and real time from the driver (`accounts.json`).
+
+- Tokens are input plus output as Codex reports them. Cached input is part of input and reasoning is part of output, so neither is added again.
+- **They lag.** Codex reports after each reply of the model, so the current reply is not in the number that a tool returns, and a run can go past the limit by its last reply. If the last report did not arrive before
+  the end, the result says so in `missing`.
+- There is no limit on the number of calls, and the time of scripts is not charged, apart from the real time that it takes.
+
+### What it leaves
+
+All of this is in the session folder. The agent can only reach `workspace` in it. Keep it local: it has the save, the conversation and facts about the account.
+
+- `result.json`: `success`, `outcome` and `termination_reason`, then simulated time, real time, tokens, calls by tool, scripts and initialization one by one, without a score. `missing` says what is not known. The part `operator`
+  has the usage windows of the plan and is not for publication.
+- `history.jsonl`: one line per event in order, written while it happens, so it can be followed live, and a run that is cut off keeps everything until then. `python -B agent\results.py <session folder>` completes such a run by hand.
+  Each line has `seq`, `at`, `wall_seconds`, `simulated_seconds`, `turn` (the time between two advances in which time passed), `source` and `event`:
+
+| `event` | Contents |
+|---|---|
+| `attempt`, `turn_started` | config, seed, hashes, prompt, budget |
+| `agent_message`, `reasoning_summary`, `web_search`, `model_reply` | what Codex shows of the model, and the tokens of each reply |
+| `tool_call`, `tool_result`, `call_declined` | every call and answer. `within` is the number of the batch or script call that made it. `withheld` marks an answer that the agent did not get, `cut_off` one that the end prevented |
+| `script`, `script_ended`, `file_version`, `file_deleted` | the text is in `history.files\<sha256>`, up to 1 MB each |
+| `interval` | one advance: elapsed time, why it ended, interrupts, budget, and in `happened` the events of the game with the IDs of the agent |
+| `unanswered`, `outcome` | calls that were cut off, the end, and the final state |
+
+- The private reasoning of the model is not kept, neither here nor in `codex/events.jsonl`. Codex gives the queries of web searches and the pages that were opened, but not the results.
 
 ## What needs game-side support first
 
