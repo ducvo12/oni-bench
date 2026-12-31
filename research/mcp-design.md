@@ -4,7 +4,7 @@
 
 **Windows checkpoint.** At `8ac7b87` the expanded 44-tool profile includes `batch`, `advance` and `get_events`. Windows reported 812 offline tests with 10 skipped and no failures, plus 588 contract checks. Live validation remains outstanding.
 
-**Next steps.** Implement [First Night phase one](#first-night-phase-one) offline. The operator application follows separately. Keep the current repository layout through a successful live First Night demonstration.
+**Next steps.** Windows implemented [First Night phase one](#first-night-phase-one) at `345529f` and reported 609 contract checks and an offline suite of 847 tests with 10 skipped and no failures. Live validation is pending. The [operator application](#operator-application-phase-two) is in design. Keep the current repository layout through a successful live First Night demonstration.
 
 **Follow-up checks.** Cancelling a harvest disables auto-harvest. A plot and its plant share a priority count. Disabling harvest cancels pending uproots. Omitted priority resets affected harvest and dig priorities to 5. The first approved live check should cover headless Printing Pod card generation, paused placement, Yellow Alert and large calls.
 
@@ -171,7 +171,7 @@ Use one run-wide numeric ID space for individual buildings, plants, duplicants, 
 
 ## Tool 38 — `get_reports` (First Night)
 
-Include this read-only tool in First Night, available from the first cycle. Expose the player-visible Daily Reports menu, including historical cycles and expandable breakdowns. Implementation and in-game verification are pending.
+Include this read-only tool in First Night, available from the first cycle. Expose the player-visible Daily Reports menu, including historical cycles and expandable breakdowns. The profile includes this tool. In-game verification is pending.
 
 **Cycle selection.** Omit `cycles` to return the report currently open as Today in ONI. Supply an array of report numbers to request one or more specific cycles, including nonconsecutive cycles. For example, `{"cycles":[32]}` requests one report and `{"cycles":[30,32,34],"expand":["calorie_generation"]}` requests three summaries with Calorie Generation expanded for each. Identify each returned report by its own cycle number.
 
@@ -677,13 +677,13 @@ Skip this tool for First Night. After First Night, revisit it solely for colony 
 
 ## First Night phase one
 
-**Approved design, pending implementation.** Add an opt-in First Night configuration and objective using the expanded gameplay interface. Preserve the default six-tool `baseline-v1`, both five-cot experiments and their submission behavior. Keep Windows headless, the existing runner and CLI, MCP server, game bridge and AppContainer script sandbox. The runner owns lifecycle, loading, speed, checkpointing, evaluation and budgets. Keep these controls outside agent dispatch.
+**Implemented offline.** Use the opt-in First Night configuration and objective using the expanded gameplay interface. Preserve the default six-tool `baseline-v1`, both five-cot experiments and their submission behavior. Keep Windows headless, the existing runner and CLI, MCP server, game bridge and AppContainer script sandbox. The runner owns lifecycle, loading, speed, checkpointing, evaluation and budgets. Keep these controls outside agent dispatch.
 
 ### Start and prompt
 
 Create one fresh colony specifically for First Night during separately approved live setup. Record the seed and preserve the starting save privately. Load an independent copy of that same verified save for each attempt. Check for three original duplicants, no outstanding player orders and no pre-existing success. Begin paused with only necessary initialization. Account for any initialization time separately and check the pilot's 15-second warm-up rather than silently advancing the colony. Start a fresh conversation and empty per-attempt workspace. No cross-attempt memory, direct save, game source or evaluator access.
 
-Use GPT-6.2 Sol at low reasoning effort initially. Keep model and effort independently configurable. Enable web search, including public game documentation. Keep script networking disabled. Use the same access policy for the intended rocket benchmark. Default to 3× simulation speed, 599 simulated seconds from handoff, 200,000 total model tokens and 30 wall minutes. Preserve the 50% subscription guard and existing approvals. No separate MCP call quota or script compute charge. Existing sandbox limits still apply.
+Use GPT-6.2 Sol at low reasoning effort initially. Keep model and effort independently configurable. Enable web search, including public game documentation. Keep script networking disabled. Use the same access policy for the intended rocket benchmark. Default to 3× simulation speed, 599 simulated seconds from handoff, 200,000 total model tokens and 30 wall minutes. Phase one retains its 50% subscription guard. The dashboard uses the separate phase-two account policy below. Preserve existing approvals. No separate MCP call quota or script compute charge. Existing sandbox limits still apply.
 
 Use this initial prompt with the effective budgets substituted. Supply tool descriptions separately. Omit the pilot map, colony summary, construction advice and room requirements.
 
@@ -722,12 +722,112 @@ Retain an ordered, local history suitable for live display and replay. Correlate
 
 ## Operator application phase two
 
-**Approved direction, separate implementation.** Keep the CLI. Add a Windows tray launcher and local browser dashboard around the same controller. Keep runs alive across browser closure and reconnect. Show status, notifications, history and controls including stop, resume and pause before the next advance. Optional startup at sign-in defaults off. Allow optional private remote monitoring and controls from authenticated operator devices via Tailscale. Expose only the dashboard. Keep live launches subject to approval.
+**Approved direction, separate implementation.** Keep the CLI. Add a Windows tray launcher (`ONIBench.exe` under `windows/bench-runner`) and local browser dashboard around the same controller. Preserve the existing `game/BenchRunner.exe` and manual probe. Keep runs alive across browser closure and reconnect. Show status, notifications, history and controls including stop, resume and pause before the next advance. Optional startup at sign-in defaults off. Allow optional private remote monitoring and controls from authenticated operator devices via Tailscale. Expose only the dashboard. Keep live launches subject to approval.
 
 - Select benchmark, save, model, effort, web access, speed, budgets and inspection mode. Keep operator gameplay read-only. At an inspection hold show the latest orders before time starts, allow one continuation or return to automatic execution, and hold across disconnects. Account for tool timeouts during holds.
 - Provide graphical and exact agent text views, independent pan and zoom, overlays, world selection, object inspection, order and blueprint toggles and optional viewport following. Respect fog by default with an operator-only debug reveal. Never affect game visibility, agent viewport, IDs or alert acknowledgements.
 - Capture maps only while paused. Refresh for paused orders, before advance, on waking and at termination. Freeze the map during simulation. Show observable agent activity live as available. Retain decision-point snapshots by default for turn playback, expandable history and portable review without ONI. Measure storage and overhead.
 - Defer repository restructuring, Docker contestant environments and native macOS execution until after First Night. Preserve the seed and save for repeatability. Reserve reflection and persistent learning across attempts for a separate experiment.
+
+### Operator application delivery
+
+Deliver four sequential implementation commits, one per phase. Include the phase's tests and documentation in its commit. Rebuild and verify offline after each phase, then continue immediately without waiting for live tests. Live game and contestant runs require separate approval.
+
+1. Windows tray launcher, background controller, dashboard, benchmark configuration and First Night tool cleanup.
+2. Installed agent integrations, account profiles, usage safeguards and sequential queue.
+3. Live colony and agent views, activity feed, inspection holds, recovery and checkpoints.
+4. History, comparison, interactive replay and exports.
+
+### Integration checks
+
+The following gaps describe the phase-one implementation at `345529f`. Verify the dashboard separately while retaining existing CLI behavior.
+
+- **First Night tools (approved, pending implementation).** Remove `get_sandstone`, `get_cots` and `build_cot` from `first-night` only, leaving 42 tools. Verify that the shortcuts are absent from discovery and unavailable through direct calls, `batch` and `run_script`. Keep `get_resources`, `find`, `get_orders` and `build` available. Preserve `baseline-v1`, `map-v1` and both five-cot experiments.
+- **Launch configuration.** Check the selected profile and objective before starting a queued run. First Night requires web access and currently accepts speeds 1–3. Show these constraints in the form. Keep the actual prompt, budget values and evaluator deadline consistent.
+- **Accounting.** Use one scored clock for enforcement, `get_budget`, `advance`, history, results and comparison. Exclude operator inspection, allowance holds, time awaiting technical recovery decisions and checkpoint creation and verification exactly once, including overlapping intervals. Test a hold longer than the normal provider tool and idle timeouts, a browser reconnect and one manual continuation. Check that time remains frozen and the pending call executes once.
+- **Usage safeguards.** The current Codex driver rejects thresholds above 95% and treats a usage stop as terminal. Verify the selected account and billing eligibility before enabling the dashboard policy. A recoverable allowance hold must not claim a terminal outcome. Never bypass paid-usage safeguards to honor a threshold.
+- **Recovery.** The current save path exits ONI and the Codex session is ephemeral. Test losing the dashboard, MCP connection, game and agent independently. A game save alone cannot restore the agent conversation, order and object IDs, saved views, acknowledged alerts or event history. Verify continuity and prevent duplicate actions before offering same-attempt recovery.
+- **Viewer isolation.** Verify a dashboard read cannot change the next agent response. Test when no map was requested, when a script reads a map but returns only a summary, and when a terminal call withholds its response. Keep unrevealed operator data out of agent views and workspaces.
+
+### Notification preferences
+
+Let the operator configure notifications by event in runner settings. Enable attempt completion, queue completion, technical failure, subscription usage holds, waiting for manual advance and low disk space by default. Leave gameplay milestones off by default.
+
+Show enabled notifications in the dashboard and through the Windows tray app. Desktop notifications remain available while the browser is closed and the tray app is running. Offer optional browser notifications for remote monitoring with browser permission. Keep notifications operator-only and respect the allowance hold's no-logging rule. Defer Discord, email and mobile integrations.
+
+### New Benchmark
+
+Group settings under benchmark, agent, budgets and monitoring. Support reusable configuration presets. Load the official prompt by default and allow the operator to edit it before launch. Mark runs with modified prompts as custom experiments and retain the exact prompt used. Editing instructions does not change the evaluator.
+
+### Provider settings
+
+Support multiple named accounts or workspaces per provider. Select the provider, account or workspace, model and effort for each attempt. Keep sign-in and the agent loop with the installed provider agent. ONI Bench supplies the prompt and MCP tools, supervises execution and records observable activity. Do not extract subscription tokens for direct model calls. Never silently switch accounts, workspaces, models or billing methods.
+
+Confirm support for each launch mode and review source licenses before reusing provider integrations. The offline review identified the installed Claude Code CLI as a candidate. Before enabling it, verify tool isolation, usage reporting and the ability to rule out paid overage. Keep account credentials out of the dashboard and run records.
+
+**Usage threshold (phase two).** Default each account to 100% of included usage. Allow the operator to set a lower pause threshold. This replaces the phase-one 50% default in the dashboard. Measure the percentage already used in each subscription window, including usage outside the benchmark. Check before launch and on usage updates. Block launch if any window has reached the threshold. Allow 100% only when paid overage can be reliably excluded. No threshold authorizes paid usage.
+
+**Allowance pause (phase two).** When any window reaches the selected threshold or included usage runs out during an attempt, pause the simulation and agent, preserve the attempt and notify the operator through the dashboard and desktop. Exclude the hold from scored wall time. Keep the hold in current runner state only. Do not log the pause, notification or reset, add timeline entries or assign an outcome for it. Never resume automatically, including after a reset or dashboard reconnect. On manual Resume, recheck the same account and usage safeguards. Stay paused if eligibility cannot be confirmed. Continue the same attempt without repeating completed actions. Manual Cancel ends the run as an operator abort. Keep benchmark token and time limits separate.
+
+### Benchmark queue
+
+Run queued attempts sequentially in queue order. An allowance hold pauses the entire queue, even if the next attempt uses a different account. Require manual intervention before continuing. Defer concurrent attempts for future investigation.
+
+**Technical failures.** Pause the queue and notify the operator through the dashboard and desktop. Show the failed operation, a sanitized error summary and any available diagnostic details in the operator interface only. Do not send the agent an interrupt, write the error to benchmark logs or the timeline, or score it as a gameplay loss. Freeze scored wall time while awaiting the operator’s decision. Offer Resume, Restart and Cancel. Never retry or start another attempt automatically while the failure is unresolved. Ordinary benchmark outcomes, including loss, surrender and budget exhaustion, advance the queue.
+
+**Technical recovery.** Require an explicit operator choice.
+
+- **Resume** continues the same attempt with the original agent session and remaining budgets. Reconnect to the paused colony or restore a verified checkpoint. Disable Resume unless the agent, game and runner agree on the last completed action and consistent recovery can be verified. Never replay an action whose outcome is unknown.
+- **Restart** begins a new attempt with a new ID, fresh agent session and empty workspace using the original starting save and configuration.
+- **Cancel** abandons the attempt without starting a replacement.
+
+**Recovery checkpoints.** Before each `advance` that will run simulation time, save the paused colony after the agent's actions and before the first simulation tick. Save without exiting. Associate the save with the agent session, workspace state, remaining budgets and pending advance request. Keep the two most recent valid recovery checkpoints per active attempt. Only retire the oldest after a new checkpoint passes verification. A failed save leaves both prior checkpoints intact. This limit does not apply to the starting save, final save, decision history or graphical snapshots, which remain available until manually deleted. Dashboard snapshots alone cannot restore the game.
+
+Exclude checkpoint creation and verification from both the agent's wall-clock budget and reported scored wall time. Measure this overhead separately. During approved live testing, measure checkpoint latency, bytes written and total overhead per attempt, including a workload with frequent short advances. Verify that saving leaves the game paused and the agent session connected. Test recovery separately before relying on it.
+
+### Benchmark History and Compare Runs
+
+Include both views in the First Night dashboard. Show an attempt's name, agent, model, reasoning effort, objective, outcome, simulated time, scored wall time, total tokens and date. Support search, filters and sorting. Let the operator open a historical attempt in the Run Viewer or duplicate its configuration for a new attempt.
+
+**Compare Runs.** Select multiple attempts from history and show them side by side, one column per attempt. Lead with outcome and termination reason. Compare simulated time, scored wall time, total tokens, MCP calls by tool and script execution time. Mark missing measurements as unavailable. Keep metrics separate without a composite score.
+
+Include three comparison views for First Night.
+
+- **Summary** shows side-by-side metrics and highlights configuration differences.
+- **Performance** charts token consumption, tool usage and simulation progress over time.
+- **Replay** shows colony snapshots side by side on a shared in-game timeline. For each attempt, show the latest snapshot at or before the selected time and label its actual capture time. Show when no snapshot is available or an attempt has ended.
+
+### First Night exports
+
+Let the operator export selected runs from Benchmark History or Compare Runs.
+
+- **CSV** provides one summary row per attempt for statistical analysis.
+- **JSON** includes detailed metrics and the chronological record of observable agent decisions and tool activity.
+- **Replay** exports a single self-contained HTML file that opens directly in a browser without ONI, ONI Bench, a server or internet access. Embed the viewer, simplified graphics and replay data. Include an interactive colony map with overlays, timeline playback, observable agent decisions and tool calls, performance metrics and charts. Display recorded content as inert data. Never execute recorded scripts.
+
+**Replay visibility.** Let the operator choose at export. Default to the full world with fog enabled initially and a reveal toggle. Explain that recipients can access all embedded terrain. For revealed-only exports, omit unrevealed cells’ contents and hidden objects from each snapshot and its metadata, even if discovered later. Verify the embedded data as well as the displayed map. Neither option changes contestant access.
+
+Exclude credentials, account information, private system paths and private reasoning from every format. Apply these exclusions to nested tool results, free text and embedded metadata as well. Verify exports against fixtures containing sensitive values. Open the HTML file directly in an offline browser without ONI or ONI Bench installed and verify playback and controls.
+
+### Run Viewer decisions
+
+Use a restrained research dashboard with system, light and dark themes. Default to the system theme and remember the choice. Show recent runs on Home. Place controls at the top, the map in the center, activity on the right and the timeline below. Put the remaining budgets in a compact strip above the map. Open the collapsible activity panel by default. Group script and batch calls under their parent and collapse consecutive repeats while keeping failures visible. Link actions to their map targets with a thin yellow outline. Retain before-decision and after-decision snapshots for each turn, plus the terminal state.
+
+Show one graphical overlay at a time with its legend. Preserve camera position and zoom when switching. Allow independent toggles for blueprints, pending orders and action outlines. This only affects the operator display. The agent can still request multiple boards. Target accurate static graphics from locally available assets with a simplified fallback for portable playback.
+
+**Colony View** defaults to the current paused state. Capture the whole world, including unrevealed terrain, independently of agent calls. Store compressed snapshots locally for historical navigation. Keep hidden data operator-only and fog on by default. **Agent View** shows the most recent successful `get_map` response the agent actually received as of the selected point. Show “No map requested yet” until one exists. Do not regenerate that view from newer data.
+
+**Retention.** Keep runs, snapshots and recorded activity indefinitely until the operator manually deletes them. Show per-run storage and available disk space. Warn on low space without automatically purging history.
+
+### Deferred until after the rocket benchmark — native whole-world playback
+
+Defer all further native rendering research and implementation until the rocket benchmark is complete. The goal is a detailed, zoomable view of the entire world at each decision pause, with ONI's native liquids, lighting and shaders. During advancement keep the last image visible and let the headless simulation run at its configured speed. Avoid continuous game rendering or a 3× speed dependency. Keep images private to the operator.
+
+The offline investigation found a candidate in ONI's timelapse camera stack. After the rocket milestone, first assess rendering historical states separately from scored execution. A dashboard snapshot may lack native state needed to reconstruct a frame. Evaluate fidelity, storage and capture cost before requiring checkpoints. Camera visibility can affect gameplay, so keep any graphics-enabled experiment separate from scored headless trials.
+
+The current [bridge](../windows/headless/v0.6/Bridge.cs) requires a null graphics device and zero camera callbacks, skips liquid initialization and suppresses screenshot work. Unity's [player launch flags](https://docs.unity3d.com/6000.3/Documentation/Manual/PlayerCommandLineArguments.html) make graphics availability a startup decision. Preserve the headless checks. Investigate a separate graphics-enabled launch mode using [reduced rendering frequency](https://docs.unity3d.com/6000.3/Documentation/ScriptReference/Rendering.OnDemandRendering.html) and the game's full camera sequence. A single [manual camera render](https://docs.unity3d.com/6000.3/Documentation/ScriptReference/Camera.Render.html) may omit effects or show stale data.
+
+With separate live approval, compare matched copies in headless mode, graphics mode without requests and graphics mode with paused captures. Check exact bounds, fog, liquid surfaces, lighting and blueprints against a normal view. Verify unchanged clock, orders, world, agent viewport and alerts. Measure steady simulation throughput, CPU, GPU and video memory, first and repeat capture latency through dashboard display, and bytes per frame. Determine whether a visible window or multiple paused render frames are needed. Do not assume performance at higher simulation speeds.
 
 ## Materials dictionary
 
