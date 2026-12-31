@@ -11,7 +11,7 @@ The game (game/Evaluation.cs), the controller, the MCP server and the contestant
     invalid   start_check            by the controller: the colony is not the start that the objective asks for
               evaluator_failure      by the game or the controller
               contestant_crashed     by the controller: the driver is gone without a word
-              infrastructure_failure
+              infrastructure_failure  the detail is for the operator only and never in the history
     stopped   subscription_guard     by the driver: the plan's included use could be left
               operator_abort         STOP, or the file stop in the session
 

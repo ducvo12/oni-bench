@@ -42,7 +42,13 @@ def close(folder, events):
         state = ending.text_of(folder / 'final.state')
     except OSError:
         state = None
-    log.note('outcome', ending=ending.read(folder), final_state=state)
+    end = ending.read(folder)
+    log.note('outcome', ending=dict(end, detail=None) if end['outcome'] == 'invalid' else end, final_state=state)          # what went wrong on this computer is not a part of the attempt
+
+
+def real(folder, end, count):
+    """The real seconds that count, up to the end. The file of the end has the time of day, and at and began are the same moment on both clocks."""
+    return round(max(0, history.elapsed(folder, count, end['at'] - count['at'] + count['began'])), 3)
 
 
 def measure(folder):
@@ -84,7 +90,7 @@ def measure(folder):
         session=folder.name, config=run['config'], config_id=run['id'], settings=run['settings'], custom_prompt='prompt' in run, save={k: run['save'].get(k) for k in ('seed', 'sha256')},
         success=end['outcome'] == 'success', outcome=end['outcome'], termination_reason=end['reason'], detail=end['detail'], ended_by=end['by'],
         simulated_seconds=known(simulated, 'the simulated time: the attempt had not begun'),
-        wall_seconds=known(round(end['at'] - count['at'], 3) if count else None, 'the real time: the model was not asked'),
+        wall_seconds=known(real(folder, end, count) if count else None, 'the real time: the model was not asked'),
         tokens=dict(total=used['inputTokens'] + used['outputTokens'], **{k: used.get(v) for k, v in TOKENS.items()}) if used else None,
         model_replies=len(replies),
         mcp_calls=dict(total=sum(calls['by_the_agent'].values()), **{k: dict(sorted(v.items())) for k, v in calls.items()}),
@@ -93,8 +99,10 @@ def measure(folder):
         web_searches=sum(e['event'] == 'web_search' for e in events),
         initialization=known(start, 'the initialization: the attempt had not begun'),
         missing=missing,
-        operator=dict(subscription_windows=dict(used_percent_before=account.get('usedPercent'), last_reported=final, note='Whole percents of the plan, with everything else that used it. '
-                                                + ('' if final else 'Codex reported none during the attempt.')), stopped=summary.get('stopped')))
+        operator=dict(stopped=summary.get('stopped')))
+    if account or not summary or 'windowsAtTheEnd' in summary:          # The dashboard keeps nothing about its accounts, see guarded.py.
+        result['operator'] = dict(subscription_windows=dict(used_percent_before=account.get('usedPercent'), last_reported=final, note='Whole percents of the plan, with everything else that used it. '
+                                                            + ('' if final else 'Codex reported none during the attempt.')), **result['operator'])
     (folder / 'result.json').write_text(json.dumps(result, indent=2), encoding='utf-8')
     return result
 

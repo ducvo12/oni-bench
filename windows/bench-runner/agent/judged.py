@@ -7,6 +7,7 @@ tokens. The reasoning itself is not kept anywhere.
 import functools
 import hashlib
 import json
+import os
 import time
 
 import codex
@@ -29,8 +30,12 @@ class Judged(codex.Contest):
         used = self.usage.total['inputTokens'] + self.usage.total['outputTokens']
         history.replace(self.folder / 'accounts.json', json.dumps(dict(began=self.began, at=self.at, wall_seconds=self.limits.wall_s, tokens=self.limits.total_tokens, used=used)))
 
+    def play_on(self):
+        """What there is to do after the turn of the model, see guarded.py"""
+
     def run(self, cwd):
         super().run(cwd)
+        self.play_on()
         if not self.submitted:
             ending.claim(self.folder, 'failure', 'contestant_exit', 'driver', 'the model ended its turn without surrender')
 
@@ -103,6 +108,7 @@ def finish(folder, run, done):
         outcome, reason, detail = ending.of_stop(**done['stopped'])
         ending.claim(folder, outcome, reason, 'driver', detail)
     done['ending'] = ending.read(folder) or dict(outcome='invalid', reason='infrastructure_failure', detail='nobody has said why it ended')
+    (folder / 'hold').unlink(missing_ok=True)
     contestant.record(folder, run, done)
     return 0 if done['ending']['outcome'] in ending.JUDGED else 1
 
@@ -116,12 +122,13 @@ def begin(folder, run):
 
 
 def trial(folder, program, run):
-    (setup, limits, base), out = contestant.session_of(run), folder / 'codex'
+    import guarded
+    desk, out = os.environ.pop('ONI_BENCH_DESK', None), folder / 'codex'          # The agent program must not hear of the first.
     out.mkdir()                     # Fails if a session was already played here. There is no second try.
     text = begin(folder, run)
     try:
-        others, _ = contestant.ready(program, out, setup, limits)
-        done = contestant.play(text, setup, limits, base, program, out, folder, config.PROJECT / run['profile']['server'], others, **options(folder))
+        setup, limits, base, more = guarded.prepare(folder, run, desk, program, out)
+        done = contestant.play(text, setup, limits, base, program, out, folder, config.PROJECT / run['profile']['server'], **more)
     except codex.Stop as stop:
         done = dict(stopped=dict(code=stop.code, detail=stop.detail))
     except Exception as error:      # The controller only sees that this process is gone.

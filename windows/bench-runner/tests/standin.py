@@ -319,7 +319,7 @@ def inspection(verb, asked, *more):
 class Watch:
     """One advance, enough for its way through the runner. test_advance.py has the real rules. Somebody is always idle, and in two scenarios something happens after a while."""
     def __init__(self):
-        self.on = self.over = False
+        self.on = self.over = self.held = False
         self.why = []
 
     def arm(self, clock, seconds, asked):
@@ -391,7 +391,7 @@ def game():
             return ';'.join(f'{900 + i}:Bed:{x},{y}:SandStone' for i, (x, y) in enumerate(at))
         counted = g['clock'] > 76.1 or 'evaluation' in RUN         # First Night has no warm-up
         put('host.state', f'clock={g["clock"]:.6f}\nwhy={"" if counted else "stock not counted yet"}\ndone={g["done"]}\n' + (
-            f'cost=200.000000\nfree={g["stock"] - 200 * len(g["plans"]):.6f}\ntotal={g["stock"]:.6f}\nplans={cots(g["plans"])}\ncots={cots(g["cots"])}\ndigs=\n' if counted else '') + (f'advance={"over" if watch.over else "on"}\n' if watch.on else ''))
+            f'cost=200.000000\nfree={g["stock"] - 200 * len(g["plans"]):.6f}\ntotal={g["stock"]:.6f}\nplans={cots(g["plans"])}\ncots={cots(g["cots"])}\ndigs=\n' if counted else '') + (f'advance={"over" if watch.over else "held" if watch.held else "on"}\n' if watch.on else ''))
 
     (folder / 'Player.log').write_text('started\n')
     put('host.id', (HERE.parent / 'game/expected.txt').read_text(encoding='utf-8-sig'))
@@ -413,6 +413,9 @@ def game():
             elif judge.tick(g):
                 watch.over = True
                 g.update(phase='Paused', note='Stopped early')
+            elif watch.on and g['clock'] < watch.until and (folder / 'hold').exists():
+                watch.held = True
+                g.update(phase='Paused', note='Stopped early')
             elif g['clock'] >= g['goal'] or watch.on and watch.tick(g['clock']):
                 if scenario == 'death' and watch.on and watch.why:
                     pod.printed -= 1
@@ -427,6 +430,7 @@ def game():
         elif command == 'load':
             g['phase'] = 'Paused'
         elif command.startswith('advance '):
+            watch.held = False
             g.update(phase='Running', note='advance', goal=g['clock'] + int(command.split()[1]))
         elif command == 'save':
             put('Bench-%s.sav' % folder.name[:10], 'saved')
@@ -522,11 +526,29 @@ def game():
         f.write('Game.OnApplicationQuit()\n')
 
 
+def operated(moves):
+    """The way of a real attempt from the dashboard, with the account that was chosen there. Only the programs and the model are made up."""
+    import claude
+    import codex
+    import config
+    import judged
+    import localmodel
+    run = config.of_session(folder)
+    own, model = (claude, localmodel.Messages(moves)) if run['settings'].get('agent') == 'claude' else (codex, localmodel.scripted(moves))
+    os.environ['FAKE_MODEL_URL'] = model.url
+    try:
+        return judged.trial(folder, own.command(), run)
+    finally:
+        (folder / 'model.json').write_text(json.dumps([r['body'] for r in model.requests]))
+
+
 def play():
     """The Codex program of test_run.py, a scripted local model, and the real server."""
     from test_run import MOVES, play_real
     if 'evaluation' in RUN:
         from test_first_night import MOVES
+    if os.environ.get('ONI_BENCH_DESK'):
+        return operated(MOVES[scenario])
     done, model = play_real(folder, MOVES[scenario])
     (folder / 'model.json').write_text(json.dumps([r['body'] for r in model.requests]))
     if 'evaluation' in RUN:

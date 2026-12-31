@@ -21,6 +21,7 @@ HERE = Path(__file__).resolve().parent
 RUNNER, PROJECT = HERE.parent, HERE.parents[1]
 VERSION, DEFAULT = '1.1.0', 'five-cots'
 KEYS = dict(profile=str, objective=str, save=str, model=str, effort=str, web=bool, speed=int, game_seconds=int, tokens=int, wall_minutes=int)
+AGENTS = 'codex', 'claude'   # a setting of its own, agent, that is there only if it is not the first
 RANGES = dict(speed=(1, 3), game_seconds=(1, 1800), tokens=(1000, 2000000), wall_minutes=(1, 120))
 PROFILE = dict(name=str, version=str, server_name=str, server=str, uses=list, tools=list, bridge=str, calls=list, instructions=str, web_instructions=str)
 # Recorded with every run, and checked again when the contestant starts.
@@ -28,7 +29,7 @@ ALWAYS = ('bench-runner/agent/codex.py bench-runner/agent/contestant.py bench-ru
           'bench-runner/game/RunHelper.dll bench-runner/game/expected.txt headless/v0.6/BenchHeadless/BenchHeadless.dll').split()
 # An objective can have a file <name>.json beside its text. Then the game itself evaluates the attempt, and these are the rules. See game/Evaluation.cs and ending.py.
 EVALUATION = dict(evaluator=str, duplicants=int, cots=int, warmup_seconds=int, web=bool)
-JUDGED = [f'bench-runner/agent/{n}.py' for n in ('judged', 'ending', 'history', 'results')]
+JUDGED = [f'bench-runner/agent/{n}.py' for n in ('judged', 'ending', 'history', 'results', 'scored', 'guarded', 'claude')]
 PROMPT = 20000              # characters of a prompt that the operator has written
 NAME = '[a-z0-9][a-z0-9.-]{0,40}'
 
@@ -97,9 +98,9 @@ def options(argv):
             sets['prompt'] = prompt_file(Path(value))
             continue
         key, equals, text = value.partition('=')
-        need(equals and key in KEYS and key not in sets, f'--set {value}: use key=value, each key once. Keys: {", ".join(KEYS)}')
+        need(equals and key in (*KEYS, 'agent') and key not in sets, f'--set {value}: use key=value, each key once. Keys: {", ".join(KEYS)}, agent')
         try:
-            sets[key] = text if KEYS[key] is str else json.loads(text)
+            sets[key] = text if KEYS.get(key, str) is str else json.loads(text)
         except ValueError:
             raise Invalid(f'--set {value}: {key} must be {KEYS[key].__name__}') from None
     return rest, DEFAULT if config is None else config, sets
@@ -121,8 +122,14 @@ def tools_of(server):
 
 
 def check_model(want):
-    """Against the list inside the installed Codex, from an empty Codex folder without a sign-in. A run also asks the account."""
+    """Against the list inside the installed Codex or Claude Code, from an empty folder without a sign-in. A run also asks the account."""
     import codex
+    if want.get('agent') == 'claude':
+        import claude
+        try:
+            return claude.check_model(codex.Setup(want['model'], want['effort'], want['web']))
+        except (codex.Stop, OSError) as stop:
+            raise Invalid(f'model: {getattr(stop, "detail", stop)}') from None
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as home:
         got = subprocess.run([*codex.command(), 'debug', 'models'], capture_output=True, encoding='utf-8', timeout=60, stdin=subprocess.DEVNULL,
                              env=dict(codex.clean_environment(), CODEX_HOME=home))
@@ -202,18 +209,20 @@ def settings_of(config, sets):
         need(path not in sources, f'config {path.stem} is based on itself')
         sources.append(path)
         base = raw.pop('based_on', None)
-        need(set(raw) <= set(KEYS), f'config {path.stem}: unknown {sorted(set(raw) - set(KEYS))}')
+        need(set(raw) <= {*KEYS, 'agent'}, f'config {path.stem}: unknown {sorted(set(raw) - set(KEYS))}')
         asked = {**raw, **asked}
         if base is None:
             break
         need(isinstance(base, str) and re.fullmatch(NAME, base), f'config {path.stem}: bad based_on')
         path = path.with_name(f'{base}.json')
+    agent = asked.pop('agent', AGENTS[0])
+    need(agent in AGENTS, f'agent must be one of {", ".join(AGENTS)}')
     fields(asked, KEYS, f'config {sources[0].stem}')
     for key, (low, high) in RANGES.items():
         need(low <= asked[key] <= high, f'{key} must be {low} to {high}, not {asked[key]}')
     for key in 'profile', 'objective', 'save':
         need(re.fullmatch(NAME, asked[key]), f'bad {key} name: {asked[key]}')
-    return {k: asked[k] for k in KEYS}, sources
+    return dict({k: asked[k] for k in KEYS}, **(dict(agent=agent) if agent != AGENTS[0] else {})), sources
 
 
 def resolve(config=DEFAULT, sets=None):
@@ -246,6 +255,7 @@ def resolve(config=DEFAULT, sets=None):
     start = inside(PROJECT / save['path'])
     need(start.suffix == '.sav' and digest(start) == save['sha256'], f'save {want["save"]} is not the listed file')
     rules, judge = evaluation_of(objective, want, profile, save)
+    need(rules or 'agent' not in want, 'only an objective with an evaluation can be played by another agent than Codex')
     text = custom_prompt(asked, objective, rules)
     check_model(want)
 

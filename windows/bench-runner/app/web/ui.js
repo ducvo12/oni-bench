@@ -38,7 +38,7 @@ export async function api(path, body) {
   } catch (e) {
     throw new Refused('The background program does not answer. Start ONI Bench again.');
   }
-  try { value = await reply.json(); } catch (e) { value = { error: reply.status === 401 ? 'Open the dashboard again from the tray icon.' : 'The answer could not be read.' }; }
+  try { value = await reply.json(); } catch (e) { value = { error: reply.status === 401 ? 'Open the dashboard again from the tray icon, or pair this device again.' : 'The answer could not be read.' }; }
   if (!reply.ok) throw new Refused(value.error || 'The request failed.');
   return value;
 }

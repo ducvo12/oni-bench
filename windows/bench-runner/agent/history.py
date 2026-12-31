@@ -1,6 +1,6 @@
 """The history of one attempt with an evaluation, for the operator: history.jsonl in the session folder, one JSON object per line, in the order in which it happened.
 
-Every line has seq, at (seconds since 1970), wall_seconds and simulated_seconds since the attempt began (null before that), turn (the time between two advances in which time passed is one
+Every line has seq, at (seconds since 1970), wall_seconds and simulated_seconds since the attempt began (null before that, and without the real time that does not count, see scored.py), turn (the time between two advances in which time passed is one
 turn, so an advance begins in one and its answer belongs to the next), source (driver, server or results) and event. The rest depends on the event. See ../README.md.
 
 The driver, the server of the tools and results.py all write here. A lock file keeps the lines whole and gives them their numbers. A run that is cut off leaves everything up to that
@@ -18,6 +18,7 @@ from pathlib import Path
 import time
 
 from ending import text_of
+import scored
 
 LARGEST = 1 << 20           # bytes of one version of a file that is kept. Of larger ones only the hash and the size are known
 PLACE = 1000                # of the byte in the lock file that is locked. The number of the last line is at its start
@@ -72,13 +73,19 @@ def replace(path, text):
     raise OSError(f'{path.name} could not be written')
 
 
+def elapsed(folder, count, until=None):
+    """The real seconds of the attempt that count"""
+    until = time.monotonic() if until is None else until
+    return until - count['began'] - scored.excluded(folder, until=until)
+
+
 def budget(folder, left=None):
     """What get_budget says. left: the seconds that the controller has just given with an answer, or None to ask for them."""
     count = accounts(folder)
     if left is None:
         left = simulated(folder)[0]
     return dict(simulation_seconds_remaining=int(left) if left == int(left) else left, tokens_remaining=max(0, count['tokens'] - count['used']),
-                wall_seconds_remaining=max(0, int(count['wall_seconds'] - (time.monotonic() - count['began']))))
+                wall_seconds_remaining=max(0, int(count['wall_seconds'] - elapsed(folder, count))))
 
 
 class History:
@@ -93,7 +100,7 @@ class History:
             with locked(self.folder) as lock:
                 lock.seek(0)
                 seq = int(lock.read(20) or 0) + 1
-                line = dict(seq=seq, at=round(time.time(), 3), wall_seconds=round(time.monotonic() - count['began'], 3) if count else None,
+                line = dict(seq=seq, at=round(time.time(), 3), wall_seconds=round(elapsed(self.folder, count), 3) if count else None,
                             simulated_seconds=round(self.seconds - now[0], 1) if now else None, turn=now[1] if now else None, source=self.source, event=event, **facts)
                 data = json.dumps(line, ensure_ascii=False).encode('utf-8', 'backslashreplace') + b'\n'
                 lock.seek(0)

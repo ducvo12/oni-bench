@@ -9,6 +9,7 @@ and files, and what happened while time ran.
 """
 import json
 import sys
+import time
 
 sys.dont_write_bytecode = True
 import batch                    # noqa: E402
@@ -34,7 +35,14 @@ AFTER = '`budget` is what `get_budget` returns, at the end of this call. If the 
 
 
 class Post(server.Mailbox):
+    """The mailbox also measures how long the operator holds the attempt while a call waits for its answer."""
+    waited, looked = 0, None
+
     def problem(self):
+        now, before = time.monotonic(), self.looked
+        self.looked = now if (self.folder / 'hold').exists() else None
+        if before is not None:
+            self.waited += now - before
         return 'the attempt is over' if ending.there(self.folder) else super().problem()
 
 
@@ -61,6 +69,7 @@ class NightServer(map_server.MapServer):
     def __init__(self, folder):
         super().__init__(folder)
         self.mail, self._info = Post(folder), dict(name='oni', version='1.0.0')
+        self.before = 0             # what the mailbox had waited when this call began
         self.calls = []             # the numbers of the calls that go on: one of the agent, and one of the script or batch in it
         try:
             self.log_book = history.History(folder, 'server')
@@ -74,6 +83,12 @@ class NightServer(map_server.MapServer):
                 return dict(tool, description=f'{tool["description"]}\n\n{AFTER}')
             return dict(tool, description=tool['description'].replace('submit', 'surrender')) if tool['name'] in ('batch', 'run_script') else tool
         self.session.tools = [changed(t) for t in self.session.tools if t['name'] not in PILOT] + [BUDGET]       # every way of calling a tool looks here
+
+    def waited(self):
+        return self.mail.waited
+
+    def log(self, name, given, text, why, began=None, **more):
+        super().log(name, given, text, why, began + self.mail.waited - self.before if began else None, **more)
 
     def own_files(self):
         return Files(self.mail.folder, self.log_book)
@@ -128,10 +143,14 @@ class NightServer(map_server.MapServer):
         within = self.calls[-1] if self.calls else None
         call = self.log_book.note('tool_call', tool=params.get('name'), arguments=params.get('arguments'), within=within, via='batch' if self.batched else 'script' if self.script else None)
         self.calls.append(call)
+        if within is None:
+            self.mail.looked = None
+        before, self.before = self.before, self.mail.waited
         try:
             reply = super().handle(message)
         finally:
             self.calls.pop()
+            self.before = before
         over = ending.there(self.mail.folder)
         result = reply.get('result') or dict(isError=True, content=[dict(text=json.dumps(reply.get('error')))])
         text, more = result['content'][0]['text'], dict(withheld=True) if over and within is None else {}

@@ -1,11 +1,11 @@
-"""The contestant: one Codex subscription session with the tools of the chosen profile.
+"""The contestant: one subscription session of Codex, or of Claude Code for a config with agent = claude, with the tools of the chosen profile.
 
     python -B contestant.py check              reads the account, plan limits and tools on offer. Asks the model nothing
     python -B contestant.py probe              one small real turn that searches the web. No game, no game tools. Uses the subscription
     python -B contestant.py prompt <session>   writes and prints the prompt for a session whose map is ready
     python -B contestant.py run <session>      started by BenchRunner.exe attend trial. Uses the subscription
 
-check and probe take --config and --set like BenchRunner.exe. prompt and run use the config.json in the session folder and nothing else.
+check and probe are for Codex. They take --config and --set like BenchRunner.exe. prompt and run use the config.json in the session folder and nothing else.
 """
 import dataclasses
 import hashlib
@@ -96,14 +96,15 @@ def prompt(folder, run):
     return text
 
 
-def inspect(program, folder, setup, limits):
+def inspect(program, folder, setup, limits, environment=None):
     """Everything that can be known without asking the model. Uses the user's settings as they are."""
+    environment = environment or codex.clean_environment()
     catalog = subprocess.run([*program, 'debug', 'models'], capture_output=True, encoding='utf-8', cwd=folder, timeout=60,
-                             env=codex.clean_environment(), stdin=subprocess.DEVNULL)
+                             env=environment, stdin=subprocess.DEVNULL)
     if catalog.returncode:
         raise Stop('model_unavailable', 'the Codex catalogue could not be read')
     entry = codex.one_model_catalog(json.loads(catalog.stdout), setup)
-    server = AppServer([*program, *codex.arguments_for({'notify': []})], folder, folder / 'check.jsonl')
+    server = AppServer([*program, *codex.arguments_for({'notify': []})], folder, folder / 'check.jsonl', environment)
     try:
         server.start()
         account, plan = codex.read_account(server)
@@ -118,18 +119,21 @@ def inspect(program, folder, setup, limits):
         server.close()
 
 
-def play(text, setup, limits, base, command, out, game=None, tools=None, others=(), environment=None, provider='openai', settings=None, make=Contest, reasoning=True):
-    """command starts the app server program. game is the session folder and tools the profile's server script, or None. make: Contest or judged.Judged. Never raises Stop."""
+def play(text, setup, limits, base, command, out, game=None, tools=None, others=(), environment=None, provider='openai', settings=None, make=Contest, reasoning=True, secret=lambda message: False, connect=None, steady=None):
+    """command starts the app server program. game is the session folder and tools the profile's server script, or None. make: Contest or judged.Judged. Never raises Stop.
+    connect: makes another server than that of Codex from the command of the tools. steady: checks the account in it, instead of codex.steady_account."""
     room = out / 'empty'            # The session's working folder. Nothing is in it.
     room.mkdir()
     serve = [sys.executable, '-B', str(tools), str(game)] if game else None
     every = dict(codex.contest_settings(out / 'catalog.json', setup, serve, others), **(settings or {}))
     server = contest = stopped = None
     try:
-        server = AppServer([*command, *codex.arguments_for(every)], room, out / 'events.jsonl', environment, setup.server, reasoning)
+        server = connect(serve) if connect else AppServer([*command, *codex.arguments_for(every)], room, out / 'events.jsonl', environment, setup.server, reasoning, secret)
         contest = make(server, limits, setup, text, base, lambda: lost(game) if game else None, lambda: bool(game) and any((game / n).exists() for n in ENDS), provider)
         server.start()
-        if provider == 'openai':        # Again, in the very process that will use the plan.
+        if steady:
+            steady(server)
+        elif provider == 'openai':      # Again, in the very process that will use the plan.
             codex.steady_account(server, limits.used_percent)
         contest.run(room)
     except Stop as stop:
@@ -150,8 +154,8 @@ def play(text, setup, limits, base, command, out, game=None, tools=None, others=
     return done
 
 
-def ready(program, out, setup, limits):
-    entry, facts, why = inspect(program, out, setup, limits)
+def ready(program, out, setup, limits, environment=None):
+    entry, facts, why = inspect(program, out, setup, limits, environment)
     (out / 'account.json').write_text(json.dumps(facts, indent=2), encoding='utf-8')
     if why:
         raise Stop('paid_state', why)
@@ -186,7 +190,8 @@ def main(argv):
     if len(argv) == 2 and rest == argv and rest[0] in ('prompt', 'run'):
         folder = SESSIONS / rest[1]
         if rest[0] == 'run':
-            return trial(folder, codex.command())
+            import claude
+            return trial(folder, (claude if config.of_session(folder)['settings'].get('agent') == 'claude' else codex).command())
         print(prompt(folder, config.of_session(folder)))
         return 0
     if rest not in (['check'], ['probe']):

@@ -8,6 +8,7 @@ import queue
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from dataclasses import dataclass
@@ -51,10 +52,11 @@ class Limits:
     idle_s: float = 240         # Without any message from Codex. The longest wait takes about 100 s.
     total_tokens: int = 100000  # Cumulative input plus output. Cached and reasoning tokens are parts of these. Checked after each reply.
     used_percent: float = 50    # Of any subscription window. At 100 Codex could turn to paid credits.
+    most = 95                   # What used_percent can be. See guarded.py for 100
 
     def __post_init__(self):
-        if min(vars(self).values()) <= 0 or self.used_percent > 95:
-            raise ValueError('limits must be positive, and used_percent at most 95')
+        if min(vars(self).values()) <= 0 or self.used_percent > self.most:
+            raise ValueError(f'limits must be positive, and used_percent at most {self.most}')
 
 
 def command():
@@ -67,6 +69,11 @@ def clean_environment(source=None):
     """Without keys, tokens and settings that could change the account, provider or address Codex uses."""
     bad = ('OPENAI', 'CODEX', 'AZURE', 'ANTHROPIC', 'API_KEY', 'APIKEY', 'TOKEN', 'SECRET', 'PASSWORD', 'BASE_URL')
     return {k: v for k, v in (source or os.environ).items() if not any(b in k.upper() for b in bad)}
+
+
+def environment(home=None):
+    """home: the folder of another sign-in than the usual one"""
+    return dict(clean_environment(), **(dict(CODEX_HOME=str(home)) if home else {}))
 
 
 def one_model_catalog(catalog, setup):
@@ -129,17 +136,22 @@ def without_reasoning(value):
 class AppServer:
     """One child process speaking JSON lines. Requests go one at a time."""
 
-    def __init__(self, command, cwd, log_path, environment=None, own='', reasoning=True):
-        """reasoning: may the log have the reasoning of the model, if Codex sends it?"""
-        self.own, self.reasoning = own, reasoning
+    def __init__(self, command, cwd, log_path, environment=None, own='', reasoning=True, secret=lambda message: False):
+        """reasoning: may the log have the reasoning of the model, if Codex sends it? secret: is this a message that the log must not have at all?"""
+        self.own, self.reasoning, self.secret = own, reasoning, secret
         self.began = self.last = time.monotonic()
         self._id, self._waiting, self._lines = 0, [], queue.Queue()
         self.log = open(log_path, 'a', encoding='utf-8')
         self._errors = open(f'{log_path}.stderr', 'a', encoding='utf-8')
-        self.process = subprocess.Popen(
-            command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self._errors, cwd=cwd, text=True, encoding='utf-8',
-            env=clean_environment() if environment is None else environment,
-            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        try:
+            self.process = subprocess.Popen(
+                command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self._errors, cwd=cwd, text=True, encoding='utf-8',
+                env=clean_environment() if environment is None else environment,
+                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        except OSError:
+            self.log.close()
+            self._errors.close()
+            raise
         self._pump_thread = threading.Thread(target=self._pump, daemon=True)
         self._pump_thread.start()
 
@@ -149,6 +161,8 @@ class AppServer:
         self._lines.put((time.monotonic(), None))
 
     def _record(self, way, message, at):
+        if self.secret(message):
+            return
         self.log.write(json.dumps(dict(t=round(at - self.began, 4), way=way, message=scrub(message if self.reasoning else without_reasoning(message), self.own))) + '\n')
         self.log.flush()
 
@@ -179,8 +193,11 @@ class AppServer:
     def request(self, method, params, timeout=30):
         """The result. Anything else that arrives first is kept for next()."""
         self._id += 1
-        key, until = self._id, time.monotonic() + timeout
-        self.send(dict(id=key, method=method, params=params))
+        self.send(dict(id=self._id, method=method, params=params))
+        return self._answer(self._id, method, timeout)
+
+    def _answer(self, key, method, timeout):
+        until = time.monotonic() + timeout
         while time.monotonic() < until:
             got = self.receive(.2)
             if got is None:
@@ -230,6 +247,8 @@ class AppServer:
 
 def window_problem(bucket, used_percent, complete=False):
     """Checks one rate-limit snapshot. Later updates are sparse, so only a full reading has to be complete."""
+    if bucket.get('problem'):                   # from claude.py, which knows more than its windows
+        return bucket['problem']
     if bucket.get('rateLimitReachedType'):
         return f'limit reached ({bucket["rateLimitReachedType"]})'
     if bucket.get('spendControlReached'):
@@ -268,6 +287,17 @@ def read_account(server):
             server.request('account/rateLimits/read', dict(excludeResetCreditDetails=True)))
 
 
+def settled(server, wait=5):
+    """What Codex announces about its account, which it does once a short time after its start"""
+    until, notices = time.monotonic() + wait, server.pull('account/updated')
+    while not notices and time.monotonic() < until:
+        got = server.receive(.1)
+        if got:
+            server.keep(got)
+            notices = server.pull('account/updated')
+    return notices
+
+
 def steady_account(server, used_percent, wait=5):
     """Checks the plan in the process that will use it. Raises Stop unless the account is right and stays the same.
 
@@ -280,18 +310,46 @@ def steady_account(server, used_percent, wait=5):
         if why:
             raise Stop('paid_state', why)
         return account['account']
-    who, until = check(), time.monotonic() + wait
-    notices = server.pull('account/updated')
-    while not notices and time.monotonic() < until:
-        got = server.receive(.1)
-        if got:
-            server.keep(got)
-            notices = server.pull('account/updated')
+    who, notices = check(), settled(server, wait)
     for p in notices:
         if (p.get('reason'), p.get('authMode'), p.get('planType')) != ('workspaceRoutingReady', who['type'], who['planType']):
             raise Stop('account_changed', f'{p.get("reason")} {p.get("authMode")} {p.get("planType")}')
     if notices and check() != who:
         raise Stop('account_changed', 'another account after start')
+
+
+def standing(server, used_percent):
+    """What the dashboard may know of an account. who says only whether it is still the same one."""
+    account = server.request('account/read', dict(refreshToken=False))
+    if not account.get('account'):          # Then it has no usage to report either.
+        return dict(who=None, plan=None, windows=[], problem='not signed in with ChatGPT', full=False)
+    account, reply = read_account(server)
+    who, main = account.get('account') or {}, reply.get('rateLimits') or {}
+    buckets = [b for b in (main, (reply.get('rateLimitsByLimitId') or {}).get('codex')) if b]
+    names = {300: '5 hours', 10080: '7 days'}
+    windows = {}
+    for bucket in buckets:
+        for w in 'primary', 'secondary':
+            if bucket.get(w):
+                minutes = bucket[w].get('windowDurationMins')
+                windows[names.get(minutes) or (f'{minutes} minutes' if minutes else w)] = dict(used=bucket[w]['usedPercent'], resets=bucket[w].get('resetsAt'))
+    why = subscription_problem(account, reply, used_percent)
+    return dict(who='|'.join(str(who.get(k)) for k in ('type', 'email', 'workspaceName')) if who else None, plan=who.get('planType'), windows=[dict(name=k, **v) for k, v in windows.items()], problem=why,
+                full=any(w['used'] >= used_percent for w in windows.values()) or any(b.get('rateLimitReachedType') for b in buckets) or reply.get('ordinaryUsageAllowed') is False)
+
+
+def look(home, used_percent):
+    """standing of the account in one folder, in a process for that alone. Asks no model."""
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as room:
+        server = AppServer([*command(), *arguments_for({'notify': []})], room, Path(room) / 'look.jsonl', environment(home), secret=lambda message: True)
+        try:
+            server.start()
+            settled(server)
+            why = provider_problem(server.request('config/read', dict(includeLayers=False, cwd=room))['config'])
+            now = standing(server, used_percent)
+            return dict(now, problem=why or now['problem'])
+        finally:
+            server.close()
 
 
 def find_model(server, setup):
@@ -388,10 +446,11 @@ class Contest:
             serviceTierForTurn='default'))['turn']['id']
         while True:
             now = time.monotonic()
-            if now - self.began > self.limits.wall_s:
+            if self.elapsed(now) > self.limits.wall_s:
                 raise Stop('wall_limit', f'{self.limits.wall_s} s')
-            if now - self.server.last > self.limits.idle_s:
+            if self.silent(now) > self.limits.idle_s:
                 raise Stop('idle_limit', f'{self.limits.idle_s} s')
+            self.look()
             why = self.watch()
             if why:
                 raise Stop('game_lost', why)
@@ -400,6 +459,24 @@ class Contest:
                 return
             if self._ended(now, got):
                 return self.interrupt()
+
+    # ---- what guarded.py does in another way
+    def elapsed(self, now):
+        return now - self.began
+
+    def silent(self, now):
+        return now - self.server.last
+
+    def look(self):
+        """Told all the time"""
+
+    def left(self, why):
+        """The plan's included use is up, or could be left."""
+        raise Stop('paid_state', why)
+
+    def exhausted(self, error):
+        """Is this an error to wait after? The turn is over then."""
+        return False
 
     def _ended(self, now, got):
         """Has a call ended the run? Its own usage report comes right after it, so give that a moment."""
@@ -424,7 +501,7 @@ class Contest:
         elif method == 'account/rateLimits/updated':
             why = window_problem(p['rateLimits'], self.limits.used_percent)
             if why:
-                raise Stop('paid_state', why)
+                self.left(why)
         elif method in ('item/started', 'item/completed'):
             self._item(t, method == 'item/completed', p['item'])
         elif method == 'thread/settings/updated':
@@ -437,19 +514,23 @@ class Contest:
         elif method in ('thread/compacted', 'thread/closed'):
             raise Stop('session_changed', method)
         elif method == 'error':         # Also when Codex would retry. A retry costs time and maybe usage.
-            raise Stop('codex_error', p['error']['message'])
+            if not self.exhausted(p['error']):
+                raise Stop('codex_error', p['error']['message'])
         elif method == 'mcpServer/startupStatus/updated' and p['status'] in ('failed', 'cancelled'):
             raise Stop('mcp_lost', str(p.get('error')))
         elif method == 'turn/completed':
             turn = p['turn']
             self.turns.append(dict(status=turn['status'], durationMs=turn['durationMs'], ended=round(t, 3)))
-            if turn['status'] != 'completed':
+            self.turn = None
+            if turn['status'] != 'completed' and not self.exhausted(turn.get('error') or {}):
                 raise Stop('turn_failed', (turn.get('error') or {}).get('message') or turn['status'])
             return True
         return False
 
     def _asked(self, key, method, p):
         """Only calls of the game tools get a yes. The server and the game decide what a call may do."""
+        if method == 'webSearch' and self.setup.web and not self.submitted:         # claude.py asks for each. Codex searches by itself
+            return self.server.send(dict(id=key, result=dict(action='decline' if self.closed else 'accept')))
         meta, form = p.get('_meta') or {}, method == 'mcpServer/elicitation/request'
         yes = (form and p.get('serverName') == self.setup.server and p.get('threadId') == self.thread and p.get('mode') == 'form'
                and meta.get('codex_approval_kind') == 'mcp_tool_call' and meta.get('tool_name') in self.setup.tools and not self.submitted)
@@ -493,7 +574,7 @@ class Contest:
 
     def interrupt(self):
         """Best effort. The process is closed right after."""
-        if self.turn and not self.turns:
+        if self.turn:
             try:
                 self.server.request('turn/interrupt', dict(threadId=self.thread, turnId=self.turn), 5)
             except Stop:

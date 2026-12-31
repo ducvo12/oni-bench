@@ -4,7 +4,7 @@
 
 ONIBench.exe starts it without a window and finds it again through service.json in the data folder, which has the port and a key. It listens on 127.0.0.1 and nowhere else. Every request needs
 the key: once in the address that the tray opens, and from then on as a cookie. Requests that change something also need a header that no other web page can send. So neither another site in the
-same browser nor another computer can use it.
+same browser nor another computer can use it. Requests that Tailscale Serve passes on have rules of their own, see remote.py.
 
 It goes on without a browser. When it ends, a running attempt goes on too, and the next start finds it again.
 """
@@ -25,12 +25,14 @@ sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import desk             # noqa: E402
+import remote           # noqa: E402
 
 WEB = HERE / 'web'
 TYPES = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml'}
 COOKIE, LARGEST = 'oni_bench', 1 << 20
 POLICY = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"
-ID = '([0-9a-f]{12})'
+ID, SHORT = '([0-9a-f]{12})', '([a-z0-9]{1,20})'
+BEFORE = 'pair.html', 'pair.js', 'theme.js', 'app.css', 'icon.svg'            # what a device sees that is not paired yet
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -45,11 +47,16 @@ class Handler(BaseHTTPRequestHandler):
         """Is the address the one that this server has? A page of somebody else can point its own name to 127.0.0.1."""
         return self.headers.get('Host', '') in (f'127.0.0.1:{self.server.server_port}', f'localhost:{self.server.server_port}')
 
-    def known(self):
+    def cookie(self, wanted):
         for part in self.headers.get('Cookie', '').split(';'):
             name, _, value = part.strip().partition('=')
-            if name == COOKIE and secrets.compare_digest(value.encode(), self.server.key.encode()):
-                return True
+            if name == wanted:
+                return value
+        return ''
+
+    def known(self):
+        if secrets.compare_digest(self.cookie(COOKIE).encode(), self.server.key.encode()):
+            return True
         given = self.headers.get('Authorization', '')           # the tray
         return given.startswith('Bearer ') and secrets.compare_digest(given[7:].encode(), self.server.key.encode())
 
@@ -72,10 +79,44 @@ class Handler(BaseHTTPRequestHandler):
             return self.say(dict(error='There is no such page.'), 404)
         self.send(200, path.read_bytes(), TYPES[path.suffix])
 
+    # ---- requests of another device
+    def away(self):
+        """(who it is, whether the device is paired) for a request that Tailscale Serve has passed on"""
+        there = self.server.desk.remote
+        user = there.user(self.headers)
+        return user, bool(user) and there.device(self.cookie(remote.COOKIE), user) is not None
+
+    def get_away(self, url, given):
+        user, paired = self.away()
+        if not user:
+            return self.say(dict(error='Not allowed.'), 403)
+        if paired:
+            return self.carry_out(GET, url.path[5:], given, here=False) if url.path.startswith('/api/') else self.file(url.path[1:] or 'index.html')
+        if url.path.startswith('/api/'):
+            return self.say(dict(error='This device is not paired.'), 401)
+        self.file(url.path[1:] if url.path[1:] in BEFORE else 'pair.html')
+
+    def post_away(self, url, given):
+        user, paired = self.away()
+        there = self.server.desk.remote
+        if not user or self.headers.get('X-ONI-Bench') != '1' or self.headers.get('Origin') != 'https://' + there.settings['host']:
+            return self.say(dict(error='Not allowed.'), 403)
+        if url.path == '/pair':
+            with self.server.desk.lock:
+                token = there.join(given.get('code'), given.get('name'), user)
+            if not token:
+                return self.say(dict(error='This code is wrong or no longer valid. Ask for a new one in the settings on the computer itself.'), 403)
+            return self.send(200, b'{}', Set_Cookie=f'{remote.COOKIE}={token}; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000')
+        if not paired:
+            return self.say(dict(error='This device is not paired.'), 401)
+        self.carry_out(POST, url.path[5:] if url.path.startswith('/api/') else '', given, here=False)
+
     # ---- requests
     def do_GET(self):
         url = urlsplit(self.path)
         given = {k: v[0] for k, v in parse_qs(url.query).items()}
+        if remote.Remote.passed(self.headers):
+            return self.get_away(url, given)
         if not self.hosted():
             return self.say(dict(error='Wrong address.'), 403)
         if url.path == '/open':             # from the tray. The key does not stay in the address
@@ -95,8 +136,8 @@ class Handler(BaseHTTPRequestHandler):
         if body is None:
             self.close_connection = True
             return self.say(dict(error='Too much at once.'), 413)
-        origin = self.headers.get('Origin')
-        if not self.hosted() or not self.known() or self.headers.get('X-ONI-Bench') != '1' or origin and urlsplit(origin).netloc != self.headers.get('Host'):
+        origin, away = self.headers.get('Origin'), remote.Remote.passed(self.headers)
+        if not away and (not self.hosted() or not self.known() or self.headers.get('X-ONI-Bench') != '1' or origin and urlsplit(origin).netloc != self.headers.get('Host')):
             return self.say(dict(error='Not allowed.'), 403)
         try:
             given = json.loads(body or b'{}')
@@ -104,14 +145,19 @@ class Handler(BaseHTTPRequestHandler):
             given = None
         if not isinstance(given, dict):
             return self.say(dict(error='The request must be a JSON object.'), 400)
+        if away:
+            return self.post_away(url, given)
         self.carry_out(POST, url.path[5:] if url.path.startswith('/api/') else '', given)
 
-    def carry_out(self, routes, path, given):
-        for pattern, what in routes:
+    def carry_out(self, routes, path, given, here=True):
+        for pattern, what, *only in routes:
             found = re.fullmatch(pattern, path)
             if found:
+                if only and not here:
+                    return self.say(dict(error='This can only be done on the computer itself.'), 403)
                 try:
-                    return self.say(what(self.server.desk, given, *found.groups()))
+                    value = what(self.server.desk, given, *found.groups())
+                    return self.say(dict(value, here=here) if path == 'overview' else value)
                 except desk.Wrong as problem:
                     return self.say(dict(error=str(problem)), 400)
                 except (KeyError, TypeError, ValueError) as problem:
@@ -129,13 +175,16 @@ def checked(d, given):
     return dict(custom='prompt' in run, prompt=text, id=run['id'][:12])
 
 
+HERE_ONLY = True              # not from another device
 GET = [
     ('overview', lambda d, g: d.overview()),
     ('choices', lambda d, g: d.choices('again' in g)),
     ('setup', lambda d, g: d.setup()),
     ('notifications', lambda d, g: d.notifications(number(g, 'after'))),
     ('tray', lambda d, g: tray(d, number(g, 'after'))),
+    ('remote', lambda d, g: dict(d.remote.shown(), listening=d.port), HERE_ONLY),
     (f'attempts/{ID}', lambda d, g, key: d.detail(key)),
+    (f'attempts/{ID}/diagnostics', lambda d, g, key: d.diagnostics(key)),
     (f'attempts/{ID}/activity', lambda d, g, key: d.activity(key, number(g, 'after'))),
     (f'attempts/{ID}/activity/([0-9]+)', lambda d, g, key, seq: d.entry(key, int(seq))),
 ]
@@ -144,14 +193,30 @@ POST = [
     ('settings', lambda d, g: d.change_settings(g)),
     ('presets', lambda d, g: d.save_preset(g['name'], g['request'])),
     ('presets/delete', lambda d, g: d.drop_preset(g['name'])),
-    ('saves', lambda d, g: d.register(g)),
+    ('saves', lambda d, g: d.register(g), HERE_ONLY),
+    ('accounts', lambda d, g: d.accounts.add(g['provider'], d.title(g['name'], 'the account')), HERE_ONLY),
+    (f'accounts/{SHORT}/check', lambda d, g, key: d.accounts.check(key)),
+    (f'accounts/{SHORT}/confirm', lambda d, g, key: d.accounts.check(key, confirm=True), HERE_ONLY),
+    (f'accounts/{SHORT}/signin', lambda d, g, key: d.accounts.sign_in(key), HERE_ONLY),
+    (f'accounts/{SHORT}/threshold', lambda d, g, key: d.limit(key, g['threshold']), HERE_ONLY),
+    (f'accounts/{SHORT}/remove', lambda d, g, key: d.drop_account(key), HERE_ONLY),
+    ('remote', lambda d, g: d.remote.change(g), HERE_ONLY),
+    ('remote/pair', lambda d, g: d.remote.pair(), HERE_ONLY),
+    ('remote/drop', lambda d, g: d.remote.drop(g['id']), HERE_ONLY),
+    ('queue', lambda d, g: d.run_queue(g['on'] is True)),
+    ('queue/add', lambda d, g: d.enqueue(g['id'], g.get('approve'))),
+    ('queue/remove', lambda d, g: d.leave(g['id'])),
+    ('queue/move', lambda d, g: d.move(g['id'], g['to'])),
     ('attempts', lambda d, g: d.live(d.create(g['name'], g['request']))),
-    (f'attempts/{ID}/preflight', lambda d, g, key: dict(problems=d.preflight(key))),
+    (f'attempts/{ID}/preflight', lambda d, g, key: d.preflight(key)),
     (f'attempts/{ID}/start', lambda d, g, key: d.live(d.start(key, g.get('approve')))),
     (f'attempts/{ID}/stop', lambda d, g, key: d.live(d.stop(key))),
+    (f'attempts/{ID}/resume', lambda d, g, key: d.live(d.resume(key))),
+    (f'attempts/{ID}/restart', lambda d, g, key: d.live(d.decide(key, 'restart', g.get('approve')))),
+    (f'attempts/{ID}/cancel', lambda d, g, key: d.live(d.decide(key, 'cancel'))),
     (f'attempts/{ID}/acknowledge', lambda d, g, key: d.live(d.acknowledge(key))),
     (f'attempts/{ID}/cleanup', lambda d, g, key: d.live(d.cleanup(key))),
-    ('shutdown', lambda d, g: shutdown(d)),
+    ('shutdown', lambda d, g: shutdown(d), HERE_ONLY),
 ]
 
 
@@ -172,7 +237,7 @@ class Service(ThreadingHTTPServer):
 
     def __init__(self, d, port=0):
         super().__init__(('127.0.0.1', port), Handler)
-        self.desk, self.key = d, secrets.token_urlsafe(32)
+        self.desk, self.key, d.port = d, secrets.token_urlsafe(32), self.server_port
 
     def handle_error(self, request, client_address):
         if not isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)):
@@ -191,7 +256,7 @@ class Service(ThreadingHTTPServer):
 def main(argv):
     options = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     options.add_argument('--data', type=Path, default=desk.DATA)
-    options.add_argument('--port', type=int, default=0, help='default: any free one')
+    options.add_argument('--port', type=int, help='default: any free one, or that of the remote access if it is on')
     options.add_argument('--runner', type=Path, default=desk.RUNNER)
     given = options.parse_args(argv)
     given.data.mkdir(parents=True, exist_ok=True)
@@ -201,7 +266,13 @@ def main(argv):
     except OSError:
         print('The dashboard is running already.', file=sys.stderr)
         return 3
-    service, note = Service(desk.Desk(given.data, given.runner), given.port), given.data / 'service.json'
+    d, note = desk.Desk(given.data, given.runner), given.data / 'service.json'
+    port = given.port if given.port is not None else d.remote.settings['port'] if d.remote.settings['on'] else 0
+    try:
+        service = Service(d, port)
+    except OSError:             # Somebody else has it. The dashboard is more important than the other devices.
+        service = Service(d)
+        d.tell('technical_failure', 'No remote access', f'Another program uses port {port}. Choose another one in the settings.')
     desk.keep(note, dict(port=service.server_port, key=service.key, pid=os.getpid()))
     try:
         service.run()

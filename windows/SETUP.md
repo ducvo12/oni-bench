@@ -7,6 +7,7 @@ All commands are for PowerShell in this folder. If scripts are blocked, put `pow
 - Windows 10 or 11 with .NET Framework 4.8 (its `csc.exe` compiles everything) and Python 3.10 or newer as `python`. No packages.
 - Oxygen Not Included through Steam, build U60-766861-S. The builds read the game's DLLs and stop if a method they rely on is different.
 - For live trials only: the Codex program, signed in with a ChatGPT plan that includes Codex use. The runner refuses paid credits, API keys and unknown plans.
+- Optional, for First Night with Claude: the Claude Code program (checked with 2.1.353), signed in with a Claude subscription whose usage credits are turned off.
 
 Optional environment variables, for example `setx ONI_GAME_DIR "D:\SteamLibrary\steamapps\common\OxygenNotIncluded"` and then a new window:
 
@@ -15,6 +16,7 @@ Optional environment variables, for example `setx ONI_GAME_DIR "D:\SteamLibrary\
 | `ONI_GAME_DIR` | `C:\Program Files (x86)\Steam\steamapps\common\OxygenNotIncluded` |
 | `ONI_STEAM_EXE` | `C:\Program Files (x86)\Steam\steam.exe` |
 | `ONI_BENCH_CODEX` | `codex` on the path, else the Codex app's own copy. Leave it unset for live trials |
+| `ONI_BENCH_CLAUDE` | `claude` on the path, else `%USERPROFILE%\.local\bin\claude.exe`. The same |
 
 ## 2. Build, in this order
 
@@ -37,6 +39,7 @@ This runs every module of `bench-runner\tests` and the tests of `interface`, up 
 
 They use a temporary Klei folder, a mock save, a stand-in game and a stand-in Codex. No account, model or game is contacted. To repeat them with the real Codex
 program, set `$env:ONI_BENCH_CODEX` to its `codex.exe`. It then gets an empty settings folder, no sign-in, and a fake model on this computer.
+`$env:ONI_BENCH_REAL_CLAUDE=1` does the same for the installed Claude Code in `bench-runner\tests\test_claude.py`.
 
 ## 4. Install the mod
 
@@ -75,3 +78,13 @@ A person has to attend. `start-approval.txt` in `bench-runner` needs a line `APP
 Its scripts need 64-bit Windows and the normal Python from python.org, not the one from the Microsoft Store. `python -B bench-runner\agent\scripting.py check` says whether they can run.
 
 Sessions are in `%USERPROFILE%\ONI-Bench\BenchRunnerLogs`. They hold saves, the full conversation and account facts such as the plan. Never commit them.
+
+## 7. The dashboard on another device
+
+Optional, and off at first. It needs [Tailscale](https://tailscale.com) on this computer and on the other device, with HTTPS certificates turned on for the tailnet. ONI Bench opens no port and runs none of this for you.
+
+1. In **Settings, Remote access**, enter the name of this computer in the tailnet (`<name>.<tailnet>.ts.net`) and the login names that may use it, turn it on and save. Then exit ONI Bench and start it again. It now uses the port shown there.
+2. Let Tailscale Serve pass on that port, for your tailnet only: `tailscale serve --bg http://127.0.0.1:47650`. Never use `tailscale funnel`. ONI Bench refuses requests that have come over it.
+3. Choose **Pair a device**, open `https://<name>.<tailnet>.ts.net` on the other device and enter the code. It is good for ten minutes, five tries and one device.
+
+`tailscale serve reset` ends it, and *Remove* beside a device locks that one out. Notifications of the browser on the other device need its permission and an open page.

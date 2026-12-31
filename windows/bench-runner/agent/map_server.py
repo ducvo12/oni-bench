@@ -480,12 +480,17 @@ class MapServer(server.Server):
         wanted = scripting.settle(given)
         self.still_on()
         script = scripting.Script(self.mail.folder, self.own_files(), [t['name'] for t in self.session.tools], self.inner, self.lost, outside=self.outside_scripts)
+        script.waited = self.waited
         self.script = script.files, script.facts
         try:
             return script.run(wanted)
         finally:
             self.script = None
             self.facts = script.facts
+
+    def waited(self):
+        """Real seconds that the operator has held calls back. None in an ordinary run"""
+        return 0
 
     def inner(self, name, given):
         """A call that a script or batch makes: (did it work, the text of the answer). The same way as one of the agent, except that Error is all that the five simple tools say."""

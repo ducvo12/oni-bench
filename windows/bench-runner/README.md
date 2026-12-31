@@ -448,6 +448,7 @@ command line work as before. **The dashboard has only been tested offline, with 
 - **Create attempt starts nothing.** The page of the attempt shows what would stop a start, the settings and the exact prompt. A live start needs the tick for this one attempt. It takes the place of
   `start-approval.txt`, `allow-load`, `allow-warm` and `allow-run`. ONI's notice about changed mods still waits for a person, on the same page.
 - **Stop** ends an attempt as `operator_abort`. It cannot be continued.
+- **Accounts** and **the queue** have parts of their own below.
 - **Settings** has the checks of `SETUP.md`, the start save, and the notifications. They come up on the page and from the tray icon, and as notifications of the browser if you allow it. Gameplay milestones are off at first.
 - **Exit** in the menu of the icon ends the icon and the background program. A running attempt goes on with all of its limits, and ONI Bench finds it again at the next start. The same holds for closing the browser.
 - **Start at sign-in** in that menu is off at first. It is one entry of this user in the registry, `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\ONIBench`.
@@ -456,12 +457,46 @@ command line work as before. **The dashboard has only been tested offline, with 
 |---|---|
 | `ONIBench.exe` (`app/ONIBench.cs`) | the icon, notifications on the desktop, start and end of the background program |
 | `app/service.py` | the web server. Only on 127.0.0.1, with a key that is new at every start. The icon opens the page with it, so open the page from there |
-| `app/desk.py` | settings, presets, attempts, notifications |
+| `app/desk.py` | settings, presets, attempts, the queue, notifications |
+| `app/accounts.py`, `app/remote.py` | which sign-ins there are, and who else than this computer gets an answer |
 | `app/web/` | the pages. No libraries, nothing from the internet |
 | `game/BenchRunner.exe` | plays each attempt in a process of its own, started with `attend trial --config ... --operator <folder of the attempt>` |
 
 Everything of the dashboard is in `%USERPROFILE%\ONI-Bench\Dashboard`, the sessions stay in `BenchRunnerLogs`. The agent sees neither. If the page does not open, read `service.log` there.
 `ONIBench.exe --status` prints the state, `--quit` ends the background program, `--quiet` starts without the browser.
+
+### Agents and accounts
+
+An attempt is played by the installed **Codex** or the installed **Claude Code**, with a model and an effort from the list of that program. Both run as they are installed and keep their own agent loop and sign-in.
+`agent/codex.py` speaks to the app server of Codex, `agent/claude.py` to `claude -p` with JSON lines. On the command line, `--set agent=claude --set model=<id>` chooses Claude Code. It is only for objectives with an evaluation.
+
+- **An account is a name for one sign-in.** The usual sign-ins of this computer are in the list from the start. *Add and sign in* makes a folder in `%USERPROFILE%\ONI-Bench\Accounts` (`CODEX_HOME` or `CLAUDE_CONFIG_DIR` of that
+  program) and opens the program's own sign-in in a new window. That is how two accounts or workspaces of a provider are kept apart. ONI Bench never asks for a password and never opens those folders. It keeps a salted hash of who
+  was signed in. If somebody else is signed in later, the account is not used until you confirm it.
+- **Included usage only.** An attempt starts only if the program itself reports a subscription, every usage window, and that nothing can be charged. For Codex: no credits, and included use allowed. For Claude Code: a Claude
+  subscription without an API key, and usage credits turned off (`extra_usage.is_enabled` is false). If something of this is missing, unknown or new, the account is not used. API keys in the environment are taken out.
+- **Tools of the agent.** Only those of the profile, and web search. For Claude Code every built-in tool but `WebSearch`, and all customizations, skills, hooks, plugins, memories and other servers are off, the list of tools that it reports is
+  compared before the first call, and every call is asked for. It runs in an empty folder with a neutral name, because it tells the model where it is. It has no `WebFetch`, which would fetch from this computer, while Codex can open pages in its search.
+- **Threshold.** 100 percent of the included usage at first, for each account. You can lower it. Each window of the plan counts, with all other use of the account. It is checked before a start and at each report of the usage.
+
+**A hold.** When a window reaches the threshold or the provider refuses a request, the game stops in the middle of whatever it does, nothing more is approved for the model, and the clock of the attempt stands still. You are told on the
+page and on the desktop. **Nothing ends a hold but you**: not a new usage window, not a restart of this program. *Resume* looks at the same account again and goes on only if everything is confirmed. What the agent had asked for is then done, once.
+After a request that was refused the conversation gets a new turn with the word `Continue.`, which both programs need. *Cancel* ends the attempt as `operator_abort`. No history, log or result has a word about a hold, and its time is
+taken off once from the real time everywhere (`agent/scored.py`). `agent/guarded.py` does this. An attempt from the command line has no hold: it keeps the guard at 50 percent, which ends it.
+
+### The queue
+
+*Add to the queue* takes the same approval as a start. Attempts run one after the other, in your order. Before each, the configuration and the account are checked again.
+
+- After a success, a failure, a surrender or a budget that ran out, the next one starts.
+- After a technical failure, after *Stop*, and if an attempt cannot start, the queue waits. During a hold everything waits, also an attempt with another account. It never goes on by itself when ONI Bench was closed meanwhile.
+- **After a technical failure** the attempt is `invalid` and does not count. Its page shows what failed, without folders and addresses, and the output of the runner. *Restart* makes a new attempt with the same save and settings, a new
+  conversation and an empty workspace, and needs a new approval. *Cancel* leaves it. *Resume* is off, because nothing can prove yet that the same session would go on.
+
+### From another device
+
+Off at first, see [SETUP.md](../SETUP.md#7-the-dashboard-on-another-device). A request that Tailscale Serve passes on is answered only for the name you entered, for a login on your list, and from a device that was paired with a code from this computer.
+Such a device can watch, start, stop and resume. Accounts, sign-ins, start saves, these settings and closing the program stay on the computer. This program listens on 127.0.0.1 only and never changes Tailscale.
 
 ## What needs game-side support first
 
@@ -475,7 +510,7 @@ Everything of the dashboard is in `%USERPROFILE%\ONI-Bench\Dashboard`, the sessi
 
 - `game/` helper inside ONI (`Host.cs`) and the runner (`Controller.cs`). Orders go through the native handlers of the dig and cot pilots, unchanged,
   and settings through the setters of the native panels.
-- `agent/config.py` the settings. `agent/server.py` the six tools. `agent/codex.py` and `contestant.py` the Codex session.
+- `agent/config.py` the settings. `agent/server.py` the six tools. `agent/codex.py` and `contestant.py` the Codex session. `agent/claude.py` puts Claude Code in the place of Codex.
 - `saves.json` the start saves on this computer. Not in git. `saves.example.json` shows its form.
 - Approvals: `start-approval.txt` with a line `APPROVED`, then `allow-load`, `allow-review`, `allow-warm`, `allow-run` in the session folder, each holding the
   session ID. All are the owner's to give, never an agent's. `start-approval.txt` does not name a config, so read the `Config` line before `allow-load`. `allow-run` covers the session, the
@@ -486,4 +521,4 @@ Everything of the dashboard is in `%USERPROFILE%\ONI-Bench\Dashboard`, the sessi
 
 Offline: `game\build.ps1`, then `python -B tests\run_all.py`, which runs all modules in `tests` and those of `..\interface`, several at a time (1 to 2 minutes with eight cores). `tests/keeper.cs` runs the
 readers, compiled with the stand-ins of `tests/stub`, in one process with an application domain for each call, so nothing is left of an earlier one. They use a stand-in
-game, a stand-in Codex (`tests/fakecodex.py`) and a mock save. `..\SETUP.md` says how to repeat them with the real Codex program.
+game, stand-ins for Codex and Claude Code (`tests/fakecodex.py`, `tests/fakeclaude.py`) and a mock save. `..\SETUP.md` says how to repeat them with the real programs.

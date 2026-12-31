@@ -1,10 +1,13 @@
 """Stands in for the Codex program in the offline tests: the few parts of `codex debug models` and `codex app-server` that agent/codex.py uses.
 
 It starts the run's real MCP server, asks the scripted model of localmodel.py over 127.0.0.1, and reports back in the app-server's messages.
-It has no account calls, so a real trial cannot get past its sign-in check with it. It was written from the messages agent/codex.py expects.
+Its account is made up: it is signed in and has used little, unless a file fake.json in its Codex folder, or the file that FAKE_ACCOUNT names, says otherwise (see ACCOUNT). Such a file can
+change while a session goes on. Without a provider in the settings it asks the model at FAKE_MODEL_URL. It was written from the messages agent/codex.py expects.
 It cannot show that a given Codex version still sends them. For that, run the tests with ONI_BENCH_CODEX set to the real program.
 """
 import json
+import os
+from pathlib import Path
 import queue
 import subprocess
 import sys
@@ -13,7 +16,23 @@ import time
 import urllib.request
 
 MODELS = {'gpt-6.2-sol': ('low', 'medium', 'high'), 'gpt-6.1-terra': ('low', 'medium', 'high'), 'gpt-6.3-astra': ('low', 'medium', 'high')}
+ACCOUNT = dict(email='somebody@example.com', plan='plus', used=7, week=11, credits=False, exhausted=False, minutes=300)       # exhausted: the next request to the model is refused
 DEFAULT_ANSWER_TOKENS = 10000       # Longer tool answers lose their middle unless tool_output_token_limit says otherwise.
+
+
+def account():
+    """What the file says now"""
+    for path in Path(os.environ.get('CODEX_HOME') or 'none') / 'fake.json', Path(os.environ.get('FAKE_ACCOUNT') or 'none'):
+        try:
+            return dict(ACCOUNT, **json.loads(path.read_text(encoding='utf-8')))
+        except (OSError, ValueError):
+            pass
+    return dict(ACCOUNT)
+
+
+def limits(a):
+    return dict(limitId='codex', planType=a['plan'], credits=dict(hasCredits=a['credits'], unlimited=False, balance=None), spendControlReached=False, rateLimitReachedType=None,
+                primary=dict(usedPercent=a['used'], windowDurationMins=a['minutes'], resetsAt=1800000000), secondary=dict(usedPercent=a['week'], windowDurationMins=10080, resetsAt=1800500000))
 
 
 class Tools:
@@ -36,6 +55,7 @@ class Tools:
 
 class App:
     def __init__(self, settings):
+        self.history = []
         self.settings, self.lines, self.lock, self.answers = settings, queue.Queue(), threading.Lock(), queue.Queue()
         name = next((k.split('.')[1] for k in settings if k.startswith('mcp_servers.') and k.endswith('.command')), None)
         self.tools = Tools(name, settings) if name else None
@@ -64,7 +84,34 @@ class App:
                         threading.Thread(target=self.turn, args=(m['params'],), daemon=True).start()
 
     def on_initialize(self, p):
+        threading.Thread(target=self.watch, daemon=True).start()
+        if 'model_provider' not in self.settings:           # as an attempt runs, with its account
+            self.note('account/updated', reason='workspaceRoutingReady', authMode='chatgpt', planType=account()['plan'])
         return {}
+
+    def watch(self):
+        """Tells changes of the usage without being asked"""
+        before = account()
+        while True:
+            time.sleep(.1)
+            now = account()
+            if now != before:
+                before = now
+                self.note('account/rateLimits/updated', rateLimits=limits(now))
+
+    def on_account_read(self, p):
+        a = account()
+        return dict(account=dict(type='chatgpt', email=a['email'], planType=a['plan'], workspaceName=None) if a['email'] else None, requiresOpenaiAuth=True)
+
+    def on_account_rateLimits_read(self, p):
+        a = account()
+        return dict(rateLimits=limits(a), rateLimitsByLimitId=dict(codex=limits(a)), ordinaryUsageAllowed=not a['exhausted'])
+
+    def on_config_read(self, p):
+        return dict(config=dict(mcp_servers={}))
+
+    def on_model_list(self, p):
+        return dict(data=[dict(model=m, displayName=m, hidden=False, supportedReasoningEfforts=[dict(reasoningEffort=e) for e in efforts]) for m, efforts in MODELS.items()], nextCursor=None)
 
     def on_thread_start(self, p):
         self.thread = p
@@ -88,7 +135,7 @@ class App:
             shown.append(dict(type='web_search', external_web_access=True))
         body = dict(model=self.settings['model'], reasoning=dict(effort=self.settings['model_reasoning_effort']), instructions=self.thread['baseInstructions'],
                     tools=shown, input=history, stream=True)
-        url = self.settings['model_providers.%s.base_url' % self.settings['model_provider']] + '/responses'
+        url = (self.settings['model_providers.%s.base_url' % self.settings['model_provider']] if 'model_provider' in self.settings else os.environ['FAKE_MODEL_URL']) + '/responses'
         with urllib.request.urlopen(urllib.request.Request(url, json.dumps(body).encode(), {'content-type': 'application/json'}), timeout=30) as reply:
             events = [json.loads(line[6:]) for line in reply.read().decode().splitlines() if line.startswith('data: ')]
         return [e['item'] for e in events if e['type'] == 'response.output_item.done'], events[-1]['response']['usage']
@@ -114,8 +161,13 @@ class App:
 
     def turn(self, p):
         began = time.monotonic()
-        history = [dict(type='message', role='user', content=[dict(type='input_text', text=i['text']) for i in p['input']])]
+        history = self.history          # of the whole conversation
+        history += [dict(type='message', role='user', content=[dict(type='input_text', text=i['text']) for i in p['input']])]
         while not self.stopped.is_set():
+            if account()['exhausted']:
+                error = dict(message="You've hit your usage limit.", codexErrorInfo='usageLimitExceeded', additionalDetails=None)
+                self.note('error', error=error, willRetry=False, threadId='thread-1', turnId='turn-1')
+                return self.note('turn/completed', threadId='thread-1', turn=dict(id='turn-1', status='failed', durationMs=1, error=error))
             items, used = self.model(history)
             history += items
             answers = []

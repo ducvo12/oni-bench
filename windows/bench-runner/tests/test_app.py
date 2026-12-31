@@ -18,6 +18,8 @@ from unittest import mock
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent / 'app'), str(HERE.parent / 'agent'), str(HERE)]
 import test_run         # noqa: E402  sets the stand-ins
+for name in 'codex', 'claude':            # never the installed ones here: they would find somebody's real sign-in
+    os.environ['ONI_BENCH_' + name.upper()] = str(HERE / f'fake{name}.py')
 import browser          # noqa: E402
 import config           # noqa: E402
 import desk             # noqa: E402
@@ -38,7 +40,7 @@ class DeskTest(unittest.TestCase):
     def setUp(self):
         t = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(t.cleanup)
-        self.folder = Path(t.name).resolve()
+        self.folder = Path(t.name).resolve() / 'Dashboard'
         self.desk = quiet(self.folder)
 
     def wrong(self, text, what, *given):
@@ -48,10 +50,11 @@ class DeskTest(unittest.TestCase):
     def test_the_benchmark_and_its_official_values(self):
         night, = desk.benchmarks().values()
         self.assertEqual((night['id'], night['name'], night['tools']), ('first-night', 'First Night', 42))
-        self.assertEqual(night['defaults'], dict(save='first-night', model='gpt-6.2-sol', effort='low', web=True, speed=3, game_seconds=599, tokens=200000, wall_minutes=30))
+        self.assertEqual(night['defaults'], dict(save='first-night', agent='codex', model='gpt-6.2-sol', effort='low', web=True, speed=3, game_seconds=599, tokens=200000, wall_minutes=30))
         self.assertTrue(night['prompt'].startswith('You are playing Oxygen Not Included'))
         got = self.desk.choices()
-        self.assertEqual((got['problem'], got['models'][0]['id'], [s['id'] for s in got['saves']]), (None, 'gpt-6.2-sol', ['test1', 'first-night']))
+        self.assertEqual([(a['id'], a['problem'], a['models'][0]['id']) for a in got['agents']], [('codex', None, 'gpt-6.2-sol'), ('claude', None, 'claude-opus-5-5')])
+        self.assertEqual([s['id'] for s in got['saves']], ['test1', 'first-night'])
         self.assertNotIn('path', json.dumps(got['saves']), 'no folders on the page')
 
     def test_settings(self):
@@ -120,6 +123,139 @@ class DeskTest(unittest.TestCase):
     def test_the_sentence_that_matters(self):
         for text, said in ('Config x\nBLOCKED\n  Steam does not run\n  STOP file present\n   at BenchRun.X()\n', 'Steam does not run. STOP file present'), ('a\nSTOPPED Timed out in Load\nRESTORED\n', 'Timed out in Load'), ('', ''):
             self.assertEqual(self.desk.reason(text), said)
+
+    # ---- accounts
+    def account(self, provider='codex', name='Work', **facts):
+        a = self.desk.accounts.add(provider, name)
+        home = Path(self.desk.accounts.get(a['id'])['home'])
+        self.assertEqual(home.parent, self.desk.accounts.root / provider)
+        self.say(home, **facts)
+        return a['id'], home
+
+    @staticmethod
+    def say(home, **facts):
+        (Path(home) / 'fake.json').write_text(json.dumps(facts))
+
+    def test_accounts(self):
+        d = self.desk.accounts
+        self.assertEqual([(a['id'], a['usual'], a['threshold'], a['checked']) for a in d.all()], [('codex', True, 100, None), ('claude', True, 100, None)])
+        for provider, plan in ('codex', 'plus'), ('claude', 'max'):
+            with self.subTest(provider):
+                key, home = self.account(provider, f'Work {provider}')
+                got = d.check(key)
+                self.assertEqual((got['checked']['problem'], got['checked']['plan'], [(w['name'], w['used']) for w in got['checked']['windows']], got['confirmed']), (None, plan, [('5 hours', 7), ('7 days', 11)], True))
+                # Nobody else is used without a new confirmation.
+                self.say(home, email='other@example.com')
+                self.assertEqual((d.check(key)['checked']['problem'], d.check(key)['checked']['other']), (desk.accounts.OTHER, True))
+                self.assertIsNone(d.check(key, confirm=True)['checked']['problem'])
+                # The threshold holds for every window. 100 percent is allowed, more is not.
+                self.say(home, email='other@example.com', week=60)
+                d.limit(key, 60)
+                got = d.check(key)['checked']
+                self.assertEqual((got['problem'], got['full']), ('a usage window is at 60 percent', True))
+                d.limit(key, 61)
+                self.assertIsNone(d.check(key)['checked']['problem'])
+                d.limit(key, 100)
+                self.say(home, email='other@example.com', week=99.5)
+                self.assertIsNone(d.check(key)['checked']['problem'])
+                for bad in 0, 101, '50', None, True:
+                    self.wrong('threshold', d.limit, key, bad)
+                # Paid use that is possible or unknown, and no sign-in at all
+                self.say(home, email='other@example.com', **(dict(credits=True) if provider == 'codex' else dict(extra=True)))
+                self.assertIn('credits', d.check(key)['checked']['problem'])
+                self.say(home, email=None)
+                self.assertIn('not signed in', d.check(key)['checked']['problem'])
+        self.say(home, email='other@example.com', key='ANTHROPIC_API_KEY')
+        self.assertIn('not signed in with a Claude subscription', d.check(key)['checked']['problem'])
+        self.say(home, email='other@example.com', unknown=True)
+        self.assertIn('not reported', d.check(key)['checked']['problem'])
+        kept = ''.join(f.read_text(encoding='utf-8') for f in self.folder.glob('*.json'))
+        self.assertNotIn('example.com', kept + json.dumps(d.all()))
+        self.assertNotIn(str(home), json.dumps(d.all()))
+        self.wrong('name', d.add, 'codex', 'Work codex')
+        self.wrong('Choose', d.add, 'other', 'x')
+        self.assertIn('Accounts', d.remove(key)['folder'])
+        self.assertTrue(home.is_dir(), 'the sign-in is not ours to delete')
+        self.assertEqual(len(quiet(self.folder).accounts.rows), 3)
+        self.wrong('usual', d.remove, 'codex')
+
+    def test_a_program_that_does_not_answer(self):
+        key, _ = self.account()
+        with mock.patch.dict(os.environ, ONI_BENCH_CODEX=str(self.folder / 'none.exe')):
+            got = self.desk.accounts.check(key)
+        self.assertIn('did not say', got['checked']['problem'])
+        self.assertFalse(got['confirmed'])
+
+    def test_sign_in_is_that_of_the_program(self):
+        for provider, words, variable in ('codex', 'fakecodex.py login', 'CODEX_HOME'), ('claude', 'fakeclaude.py auth login', 'CLAUDE_CONFIG_DIR'):
+            key, home = self.account(provider, provider)
+            with mock.patch.object(desk.accounts.subprocess, 'Popen') as popen, mock.patch.dict(os.environ, OPENAI_API_KEY='x', ANTHROPIC_API_KEY='x', CLAUDE_CODE_OAUTH_TOKEN='x'):
+                self.desk.accounts.sign_in(key)
+                self.wrong('usual', self.desk.accounts.sign_in, provider)
+            (line,), how = popen.call_args
+            self.assertIn(words, line)
+            self.assertEqual((how['env'][variable], how['creationflags']), (str(home), subprocess.CREATE_NEW_CONSOLE))
+            self.assertFalse({'OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN'} & set(how['env']))
+
+    def test_agent_and_account_of_an_attempt(self):
+        key, _ = self.account('claude')
+        want = dict(NIGHT, sets=dict(agent='claude', model='claude-sonnet-5-5', effort='xhigh'), account=key)
+        a = self.desk.create('x', want)
+        self.assertEqual(config.options(self.desk.options(a['request'], self.folder))[2]['agent'], 'claude')
+        self.assertNotIn('agent=codex', ' '.join(self.desk.options(self.desk.create('y', NIGHT)['request'], self.folder)), 'the usual one goes without saying, as on the command line')
+        self.assertEqual(self.desk.request(NIGHT)['account'], 'codex')
+        self.assertEqual(self.desk.request(dict(NIGHT, sets=dict(agent='claude')))['account'], 'claude')
+        self.wrong('another program', self.desk.create, 'x', dict(want, account='codex'))
+        self.wrong('no such account', self.desk.create, 'x', dict(want, account='none'))
+        self.wrong('effort', self.desk.create, 'x', dict(want, sets=dict(want['sets'], effort='extreme')))
+        self.wrong('gpt-6.2-sol', self.desk.create, 'x', dict(want, sets=dict(agent='claude')))
+        self.wrong('Choose', self.desk.request, dict(NIGHT, sets=dict(agent='other')))
+
+    def test_no_start_with_a_used_up_account(self):
+        key, home = self.account(week=100)
+        a = self.desk.create('x', dict(NIGHT, account=key))
+        with self.assertRaises(desk.Full):
+            self.desk.start(a['id'], True)
+        self.say(home, credits=True)
+        with self.assertRaisesRegex(desk.Wrong, 'credits') as got:
+            self.desk.start(a['id'], True)
+        self.assertNotIsInstance(got.exception, desk.Full)
+        self.assertEqual((a['state'], (self.desk.folder(a) / 'account.json').exists()), ('ready', False))
+        self.say(home)
+        self.wrong('could not be started', self.desk.start, a['id'], True)       # there is no runner in this test
+        self.assertEqual({k: v for k, v in desk.load(self.desk.folder(a) / 'account.json').items() if k not in ('who', 'salt')}, dict(provider='codex', home=str(home), threshold=100))
+        a['prompt'] += ' '
+        self.wrong('has changed', self.desk.start, a['id'], True)
+
+    def test_the_queue_by_itself(self):
+        a, b, c = (self.desk.create(n, NIGHT)['id'] for n in 'abc')
+        d = self.desk
+        self.wrong('approval', d.enqueue, a, None)
+        self.wrong('empty', d.run_queue, True)
+        for key in a, b, c:
+            d.enqueue(key, True)
+        self.wrong('already', d.enqueue, a, True)
+        self.assertEqual([i['name'] for i in d.move(c, 0)['items']], ['c', 'a', 'b'])
+        self.wrong('cannot go', d.move, c, 3)
+        self.assertEqual([i['name'] for i in d.leave(a)['items']], ['c', 'b'])
+        self.assertEqual(d.stage(d.get(c), None), 'Waiting in the queue')
+        d.run_queue(True)
+        self.wrong('queue is running', d.start, a, True)
+        again = quiet(self.folder)
+        self.assertEqual(([i['name'] for i in again.lined()['items']], again.lined()['on'], again.lined()['why']), (['c', 'b'], False, 'ONI Bench was closed meanwhile.'), 'nothing starts by itself when the program comes back')
+        # What keeps an attempt from starting stops the queue, and nothing is tried again.
+        d.advance()
+        for _ in range(200):
+            if not d.queue['on']:
+                break
+            time.sleep(.1)
+        d.advance()
+        time.sleep(.2)
+        self.assertRegex(d.lined()['why'], '^c did not start. BenchRunner.exe could not')
+        self.assertEqual(([i['name'] for i in d.lined()['items']], [n['title'] for n in d.notifications()['items']]), (['c', 'b'], ['The queue is waiting']))
+
+    def test_nothing_private_on_the_page(self):
+        self.assertEqual(desk.plain('for some.body@mail.example.com with sk-abcdefghijklmnop1234 and eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.x'), 'for <private> with <private> and <private>')
 
     def test_a_process_is_more_than_its_number(self):
         p = subprocess.Popen([sys.executable, '-c', 'input()'], stdin=subprocess.PIPE)
@@ -194,6 +330,61 @@ class ServiceTest(unittest.TestCase):
         c.request('POST', '/api/settings', headers={**{k.replace('_', '-'): v for k, v in right.items()}, 'Content-Length': str(service.LARGEST + 1)})
         self.assertEqual(c.getresponse().status, 413)
         c.close()
+
+    # ---- another device
+    def far(self, **more):
+        return dict(dict(Host='pc.tail1.ts.net', X_Forwarded_For='100.64.0.7', X_Forwarded_Proto='https', Tailscale_User_Login='Me@Example.com'), **more)
+
+    def test_another_device(self):
+        there, own = self.service.desk.remote, dict(Cookie=f'{service.COOKIE}={self.service.key}', Authorization='Bearer ' + self.service.key)
+        for bad in dict(on=True), dict(host='example.com'), dict(port=80), dict(on=1), dict(users='me'), dict(other=1):
+            with self.assertRaises(desk.Wrong):
+                there.change(bad)
+        for path in '/', '/pair.html', '/api/overview':
+            self.assertEqual(self.ask(path, **self.far(), **own)[0], 403, 'off at first, and the key of this computer does not help')
+        there.change(dict(on=True, host='PC.tail1.ts.net', users=['me@example.com']))
+        for bad in dict(Tailscale_User_Login='other@example.com'), dict(Tailscale_User_Login=''), dict(Host='pc2.tail1.ts.net'), dict(X_Forwarded_Host='evil.example'), dict(Tailscale_Funnel_Request='?1'):
+            self.assertEqual(self.ask('/', **self.far(**bad), **own)[0], 403, bad)
+        self.assertEqual(self.ask('/api/overview', Host=self.host, X_Forwarded_For='1.2.3.4', **own)[0], 403, 'what was passed on is never this computer')
+        status, page, _ = self.ask('/', **self.far())
+        self.assertEqual((status, b'Pair this device' in page), (200, True))
+        self.assertIn(b'Pair this device', self.ask('/app.js', **self.far(), **own)[1])
+        self.assertEqual(self.ask('/api/overview', **self.far(), **own)[0], 401)
+
+        # Pairing: one code, five tries, ten minutes, one device
+        post = lambda path, body, **more: self.ask(path, 'POST', json.dumps(body).encode(), **{**self.far(), 'X_ONI_Bench': '1', 'Origin': 'https://pc.tail1.ts.net', **more})
+        self.assertEqual(post('/pair', dict(code='AAAA-AAAA'))[0], 403, 'nobody has asked for a code')
+        code = there.pair()['code']
+        for _ in range(5):
+            self.assertEqual(post('/pair', dict(code='AAAA-AAAA'))[0], 403)
+        self.assertEqual(post('/pair', dict(code=code))[0], 403, 'too many tries')
+        code = there.pair()['code']
+        with mock.patch.object(service.remote.time, 'monotonic', return_value=time.monotonic() + 601):
+            self.assertIsNone(there.join(code, 'x', 'me@example.com'))
+        for bad in dict(Origin='https://evil.example'), dict(Origin='null'), dict(X_ONI_Bench=''), dict(Tailscale_User_Login='other@example.com'):
+            self.assertEqual(post('/pair', dict(code=code), **bad)[0], 403)
+        status, _, headers = post('/pair', dict(code=code.lower(), name='Phone\n<b>'))
+        self.assertEqual(status, 200)
+        for word in 'Secure', 'HttpOnly', 'SameSite=Strict', '__Host-':
+            self.assertIn(word, headers['Set-Cookie'])
+        self.assertEqual(post('/pair', dict(code=code))[0], 403, 'one device for each code')
+        cookie = headers['Set-Cookie'].split(';')[0]
+        kept = (self.service.desk.data / 'remote.json').read_text()
+        self.assertNotIn(cookie.split('=', 1)[1], kept)
+
+        # What a paired device can do and what it cannot
+        status, answer, _ = self.ask('/api/overview', **self.far(Cookie=cookie))
+        self.assertEqual((status, json.loads(answer)['here']), (200, False))
+        self.assertEqual(self.ask('/api/overview', **self.far(Cookie=cookie, Tailscale_User_Login='other@example.com'))[0], 403)
+        self.assertEqual(self.ask('/api/overview', Host=self.host, Cookie=cookie)[0], 401)
+        self.assertEqual(self.ask('/api/remote', **self.far(Cookie=cookie))[0], 403)
+        self.assertEqual(post('/api/settings', dict(low_disk_gb=9), Cookie=cookie)[0], 200)
+        self.assertEqual(post('/api/settings', dict(low_disk_gb=9), Cookie=cookie, Origin='https://evil.example')[0], 403)
+        for path in 'saves', 'accounts', 'accounts/codex/signin', 'accounts/codex/confirm', 'accounts/codex/threshold', 'accounts/codex/remove', 'remote', 'remote/pair', 'remote/drop', 'shutdown':
+            self.assertEqual(post('/api/' + path, {}, Cookie=cookie)[0], 403, path)
+        self.assertFalse(self.service.desk.stopping.is_set())
+        there.drop(there.shown()['devices'][0]['id'])
+        self.assertEqual(self.ask('/api/overview', **self.far(Cookie=cookie))[0], 401)
 
     def test_this_computer_only(self):
         self.assertEqual(self.service.server_address[0], '127.0.0.1')
@@ -320,6 +511,162 @@ class PlayTest(test_run.RunTest):
         self.assertEqual((told['event'], told['title']), ('technical_failure', 'Bad start: technical failure'))
         self.assertNotIn(str(Path.home()).lower(), json.dumps(over).lower().replace('\\\\', '\\'))
 
+    # ---- accounts, holds and the queue
+    def account(self, p, provider='codex', **facts):
+        key = p.ask('accounts', dict(provider=provider, name=f'My {provider}'))['id']
+        home = Path(next(a['home'] for a in desk.load(p.data / 'accounts.json') if a['id'] == key))
+        DeskTest.say(home, **facts)
+        return key, home
+
+    def begin(self, p, name='x', **request):
+        a = p.ask('attempts', dict(name=name, request=dict(NIGHT, **request)))
+        p.ask(f'attempts/{a["id"]}/start', dict(approve=True))
+        return a['id']
+
+    def of(self, p, key):
+        """(session, history, everything that is kept of the run as one text)"""
+        session = Path(p.data.joinpath('attempts', key, 'session').read_text(encoding='utf-8-sig'))
+        return session, history.lines(session)[0], ''.join(f.read_text(encoding='utf-8', errors='replace') for f in session.rglob('*') if f.is_file())
+
+    def test_a_hold_inside_an_advance(self):
+        p = Program(self, 'fn_deadline')
+        account, home = self.account(p)
+        p.ask(f'accounts/{account}/threshold', dict(threshold=80))
+        key = self.begin(p, account=account)
+        p.until(key, lambda a: a['stage'] == 'Simulating' and a['clock'] > 100)
+        DeskTest.say(home, week=80)
+        held = p.until(key, lambda a: a['hold'])
+        self.assertEqual((held['hold']['why'], held['hold']['resuming'], held['hold']['looked']), ('a usage window is at 80 percent', False, None))
+        time.sleep(1)
+        first = p.until(key, lambda a: a['stage'] == 'On hold, waiting for you')
+        p.kill()                    # Nothing depends on the dashboard, and it does not resume when it comes back.
+        time.sleep(2)
+        p = Program(self, 'fn_deadline')
+        then = p.ask('attempts/' + key)
+        self.assertEqual((then['clock'], then['budget'], then['stage']), (first['clock'], first['budget'], first['stage']), 'neither clock runs')
+        self.assertGreater(then['budget']['simulation_seconds_remaining'], 0)
+
+        # The usage window has begun anew, and still nothing happens. The operator's word is what counts, and only while the account is in order.
+        DeskTest.say(home, week=1, email='other@example.com')
+        time.sleep(1)
+        self.assertEqual(p.ask('attempts/' + key)['stage'], 'On hold, waiting for you')
+        p.ask(f'attempts/{key}/resume', {})
+        still = p.until(key, lambda a: a['hold']['looked'])
+        self.assertEqual((still['hold']['why'], still['clock']), ('it is not the account that was checked', first['clock']))
+        DeskTest.say(home, week=79)
+        p.ask(f'attempts/{key}/resume', {})
+        p.until(key, lambda a: not a['hold'])
+        p.ask(f'attempts/{key}/resume', {}, 400)
+        over = p.until(key, lambda a: a['state'] == 'over')
+        self.assertEqual((over['outcome']['outcome'], over['outcome']['reason'], over['hold']), ('failure', 'simulation_deadline', None))
+        self.assertEqual([n['event'] for n in p.ask('notifications')['items']], ['usage_hold', 'attempt_completed'])
+
+        session, events, everything = self.of(p, key)
+        calls = [e['tool'] for e in events if e['event'] == 'tool_call']
+        self.assertEqual(calls.count('advance'), 2, 'the call that was held is carried out once')
+        waits = [e['elapsed'] for e in events if e['event'] == 'interval']
+        self.assertAlmostEqual(sum(waits), 599, delta=.5)
+        result = json.loads((session / 'result.json').read_text())
+        real = time.time() - session.stat().st_ctime
+        self.assertLess(result['wall_seconds'], real - 4)
+        self.assertLess(result['turns'][0]['durationMs'] if 'turns' in result else 0, 1000 * (real - 4))
+        self.nothing_of_the_account(session, events, everything)
+
+    def nothing_of_the_account(self, session, events, everything):
+        for word in 'example.com', 'Accounts\\', 'usedPercent', 'usageLimitExceeded', 'rateLimits', 'usage window', 'ONI_BENCH_DESK':
+            self.assertNotIn(word, everything)
+        self.assertFalse([f.name for f in session.rglob('*') if 'hold' in f.name.lower() or 'account.json' == f.name])
+        self.assertNotRegex(json.dumps(events).lower(), 'on hold|allowance|subscription|resume')
+
+    def test_a_refused_request_and_a_cancel(self):
+        for provider, model in ('codex', 'gpt-6.2-sol'), ('claude', 'claude-sonnet-5-5'):
+            with self.subTest(provider):
+                p = Program(self, 'fn_success')
+                account, home = self.account(p, provider)
+                key = self.begin(p, account=account, sets=dict(agent=provider, model=model))
+                p.until(key, lambda a: a['stage'] == 'Simulating')
+                DeskTest.say(home, exhausted=True)
+                held = p.until(key, lambda a: a['hold'])
+                DeskTest.say(home)
+                p.ask(f'attempts/{key}/resume', {})
+                over = p.until(key, lambda a: a['state'] == 'over')
+                self.assertEqual((held['hold']['kind'], over['outcome']['outcome']), ('allowance', 'success'), over)
+                session, events, everything = self.of(p, key)
+                self.nothing_of_the_account(session, events, everything)
+                shown = json.loads((session / 'model.json').read_text(encoding='utf-8'))
+                self.assertIn('Continue.', json.dumps(shown[-1]))
+                self.assertGreater(len(json.dumps(shown[-1])), len(json.dumps(shown[-3])), 'the same conversation')
+                p.kill()
+        p = Program(self, 'fn_deadline')
+        account, home = next((a['id'], home) for a in p.ask('overview')['accounts'] if a['provider'] == 'claude' and not a['usual'])
+        key = self.begin(p, account=account, sets=dict(agent='claude', model='claude-opus-5-5'))
+        p.until(key, lambda a: a['stage'] == 'Simulating')
+        DeskTest.say(home, exhausted=True, used=100)
+        p.until(key, lambda a: a['stage'] == 'On hold, waiting for you')
+        p.ask(f'attempts/{key}/stop', {})
+        over = p.until(key, lambda a: a['state'] == 'over')
+        self.assertEqual((over['outcome']['outcome'], over['outcome']['reason'], over['decision']), ('stopped', 'operator_abort', None))
+
+    def test_the_queue(self):
+        p = Program(self, 'fn_success')
+        account, home = self.account(p)
+        keys = [p.ask('attempts', dict(name=n, request=dict(NIGHT, account=account)))['id'] for n in ('one', 'two', 'three')]
+        for key in keys:
+            p.ask('queue/add', dict(id=key, approve=True))
+        self.assertFalse(p.ask('overview')['active'], 'not before the operator says so')
+        p.ask('queue', dict(on=True))
+        p.until(keys[0], lambda a: a['state'] == 'running')
+        self.assertEqual([i['name'] for i in p.ask('overview')['queue']['items']], ['two', 'three'])
+        p.until(keys[1], lambda a: a['state'] == 'running')
+        self.assertEqual(p.ask('attempts/' + keys[0])['outcome']['outcome'], 'success')
+        DeskTest.say(home, exhausted=True, used=100)
+        p.until(keys[1], lambda a: a['stage'] == 'On hold, waiting for you')
+        time.sleep(1.5)
+        self.assertEqual(p.ask('attempts/' + keys[2])['stage'], 'Waiting in the queue', 'the hold is for all')
+        DeskTest.say(home)
+        p.ask(f'attempts/{keys[1]}/resume', {})
+        p.until(keys[1], lambda a: a['stage'] != 'On hold, waiting for you' and not a['hold'])
+        p.until(keys[2], lambda a: a['state'] == 'running')
+        p.ask(f'attempts/{keys[2]}/stop', {})
+        p.until(keys[2], lambda a: a['state'] == 'over')
+        line = p.ask('overview')['queue']
+        self.assertEqual((line['on'], line['why'], line['items']), (False, 'You stopped three.', []))
+        last = p.ask('attempts', dict(name='four', request=dict(NIGHT, account=account)))['id']
+        p.ask('queue/add', dict(id=last, approve=True))
+        p.ask('queue', dict(on=True))
+        p.until(last, lambda a: a['state'] == 'over')
+        told = [(n['event'], n['title']) for n in p.ask('notifications')['items']]
+        self.assertEqual(told[-2:], [('attempt_completed', 'four: success'), ('queue_completed', 'The queue is done')])
+        self.assertEqual([e for e, _ in told], ['attempt_completed', 'usage_hold', 'attempt_completed', 'attempt_completed', 'attempt_completed', 'queue_completed'])
+
+    def test_after_a_technical_failure(self):
+        p = Program(self, 'fn_orders')
+        first, second = (p.ask('attempts', dict(name=n, request=NIGHT))['id'] for n in ('one', 'two'))
+        for key in first, second:
+            p.ask('queue/add', dict(id=key, approve=True))
+        p.ask('queue', dict(on=True))
+        over = p.until(first, lambda a: a['state'] == 'over')
+        self.assertEqual((over['decision'], over['outcome']['outcome']), ('open', 'invalid'))
+        self.assertTrue(over['resumable'] and over['problem'])
+        time.sleep(1.5)
+        line = p.ask('overview')['queue']
+        self.assertEqual((line['on'], line['why'], line['decision'], [i['id'] for i in line['items']]), (False, 'one ended with a technical failure.', first, [second]))
+        p.ask('queue', dict(on=True), 400)
+        p.ask(f'attempts/{first}/resume', {}, 400)
+        p.ask(f'attempts/{first}/restart', {}, 400)
+        self.assertIn('BenchRunner' if 'BenchRunner' in p.ask(f'attempts/{first}/diagnostics')['text'] else 'Session', p.ask(f'attempts/{first}/diagnostics')['text'])
+        new = p.ask(f'attempts/{first}/restart', dict(approve=True))
+        self.assertEqual((new['name'], new['after'], new['state'], p.ask('attempts/' + first)['next']), ('one', first, 'running', new['id']))
+        self.assertNotEqual(new['id'], first)
+        p.until(new['id'], lambda a: a['state'] == 'over')
+        self.assertNotEqual(self.of(p, first)[0], self.of(p, new['id'])[0], 'a new session with a workspace of its own')
+        self.assertEqual(p.ask(f'attempts/{new["id"]}/cancel', {})['decision'], 'cancelled')
+        p.ask(f'attempts/{new["id"]}/cancel', {}, 400)
+        p.ask('queue', dict(on=True))
+        p.until(second, lambda a: a['state'] == 'over')
+        _, events, _ = self.of(p, second)
+        self.assertNotIn(p.ask('attempts/' + second)['problem'], json.dumps(events))
+
     @unittest.skipUnless(TRAY.is_file(), 'game/build.ps1 makes ONIBench.exe')
     def test_the_tray_program_finds_it(self):
         def tray(what, data):
@@ -393,6 +740,92 @@ class PlayTest(test_run.RunTest):
             self.assertLessEqual(page.run('document.documentElement.scrollWidth'), 420)
             self.assertEqual(page.said, [])
             self.assertEqual({re.match(r'\w+://[^/]*', u)[0] for u in page.requests if not u.startswith('data:') and u != 'about:blank'}, {f'http://127.0.0.1:{p.note["port"]}'}, 'nothing from elsewhere')
+
+    @unittest.skipUnless(browser.EDGE, 'Edge is not installed')
+    def test_the_pages_for_accounts_holds_and_failures(self):
+        p = Program(self, 'fn_success')
+        account, home = self.account(p, 'claude', used=34, week=62)
+        self.account(p, 'codex', credits=True)
+        with browser.Page(f'http://127.0.0.1:{p.note["port"]}/open?key={p.note["key"]}') as page:
+            def shot(name):
+                if SHOTS:
+                    page.shot(Path(SHOTS) / (name + '.png'))
+            page.press('Accounts')
+            page.until('document.querySelectorAll("main .card").length === 5')
+            page.run('document.querySelectorAll("main .card .buttons button").forEach(b => { if (b.innerText === "Check") b.click(); })')
+            page.until('document.querySelectorAll(".windows").length === 4', 30)
+            page.write('input[aria-label="Threshold for My claude"]', '80')
+            page.run('document.querySelector(\'input[aria-label="Threshold for My claude"]\').dispatchEvent(new Event("change", {bubbles: true}))')
+            page.run('document.activeElement.blur()')
+            page.until('document.querySelector(".windows u")')
+            self.assertIn('paid credits', page.text())
+            shot('accounts')
+            page.press('New benchmark')
+            page.until('document.querySelector("form")')
+            page.write('form fieldset:nth-of-type(2) select', 'claude')
+            self.assertEqual(page.run('[...document.querySelectorAll("form fieldset:nth-of-type(2) select")].map(s => s.value)'), ['claude', 'claude', 'claude-opus-5-5', 'low'])
+            page.write('form fieldset:nth-of-type(2) .field:nth-of-type(2) select', account)
+            page.write('form input[maxlength]', 'Night with Claude')
+            page.until('document.querySelector("form .windows")')
+            shot('new-claude')
+            page.press('Create attempt')
+            page.until('document.querySelector(".note.good")', 60)
+            shot('approve-claude')
+            page.press('I approve this one live attempt with the settings and the prompt below')
+            page.press('Add to the queue')
+            page.until('[...document.querySelectorAll("h2")].some(h => h.innerText === "In the queue")')
+            other = p.ask('attempts', dict(name='The next one', request=NIGHT))['id']
+            p.ask('queue/add', dict(id=other, approve=True))
+            page.press('Home')
+            page.until('document.querySelectorAll(".queue li").length === 2')
+            shot('queue')
+            page.press('Start the queue')
+            page.until('document.querySelector(".card.running")', 60)
+            key = p.ask('overview')['active']['id']
+            p.until(key, lambda a: a['stage'] == 'Simulating')
+            DeskTest.say(home, exhausted=True, used=80)
+            page.press('Open')
+            page.until('[...document.querySelectorAll("h2")].some(h => h.innerText === "On hold")', 60)
+            page.until('document.querySelector(".toast")')
+            shot('hold')
+            page.press('Resume')
+            page.until('document.body.innerText.includes("Looked at again")', 30)
+            page.size(1280, 900, dark=True)
+            shot('hold-dark')
+            page.press('Cancel the attempt')
+            page.press('Stop the attempt')
+            page.until('document.querySelector("dl.figures")', 60)
+            page.press('Home')
+            page.until('document.body.innerText.includes("You stopped Night with Claude.")')
+            shot('queue-waiting-dark')
+            page.press('Settings')
+            page.until('document.querySelector(".devices")')
+            p.ask('remote', dict(on=True, host='my-pc.tail1234.ts.net', users=['me@example.com']))
+            page.run('[...document.querySelectorAll("button")].find(b => b.innerText === "Refresh").click()')
+            page.until('document.querySelector("input[placeholder^=my-pc]").value')
+            page.press('Pair a device')
+            page.until('document.querySelector(".code")')
+            page.run('document.querySelector(".code").scrollIntoView({block: "center"})')
+            shot('remote-dark')
+            page.until('document.querySelectorAll(".setup .mark").length > 3', 60)          # so that no program is left in the folder
+            self.assertEqual(page.said, [])
+
+    @unittest.skipUnless(browser.EDGE, 'Edge is not installed')
+    def test_the_page_after_a_technical_failure(self):
+        p = Program(self, 'fn_orders')
+        key = self.begin(p, 'Bad start')
+        p.until(key, lambda a: a['state'] == 'over')
+        with browser.Page(f'http://127.0.0.1:{p.note["port"]}/open?key={p.note["key"]}') as page:
+            page.press('Decide what happens now')
+            page.until('[...document.querySelectorAll("button")].some(b => b.innerText === "Restart")')
+            self.assertEqual(page.run('["Resume", "Restart", "Cancel"].map(t => [...document.querySelectorAll("button")].find(b => b.innerText === t).disabled)'), [True, True, False])
+            page.press('What BenchRunner printed')
+            page.until('document.querySelector("details pre").innerText.length > 20')
+            if SHOTS:
+                page.shot(Path(SHOTS) / 'failure.png')
+            page.press('Cancel')
+            page.until('![...document.querySelectorAll("button")].some(b => b.innerText === "Restart")')
+            self.assertEqual((p.ask('attempts/' + key)['decision'], page.said), ('cancelled', []))
 
 
 if __name__ == '__main__':

@@ -5,14 +5,18 @@ When this program comes back it finds the attempt by its process and goes on sho
 
 Everything here is for the operator and stays on this computer, in ~/ONI-Bench/Dashboard:
 
-    settings.json, presets.json
+    settings.json, presets.json, accounts.json, queue.json, remote.json
     attempts/<id>/attempt.json      what was asked for, and how far it is
                   prompt.txt        only for a prompt that the operator has changed
                   approval.txt      written when the operator approves the start, used up by BenchRunner.exe
+                  account.json      the account for it, see agent/guarded.py. hold.json and resume are the pause when its included usage is up
                   session           the folder of the run in ~/ONI-Bench/BenchRunnerLogs, written by BenchRunner.exe
                   runner.log, STOP
 
 The agent never sees any of it. Its own files are in the folder workspace of the session.
+
+Attempts run one at a time. The queue starts the next one only after an ordinary end: success, failure, surrender or a budget that ran out. After a technical failure, a stop by the operator
+or anything that keeps the next attempt from starting, it waits for the operator, and nothing is ever tried again by itself.
 """
 from collections import deque
 import ctypes
@@ -32,19 +36,25 @@ import uuid
 sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / 'agent'))
+import claude           # noqa: E402
 import codex            # noqa: E402
 import config           # noqa: E402
 import contestant       # noqa: E402
 import ending           # noqa: E402
 import history          # noqa: E402
 import saves            # noqa: E402
+import accounts         # noqa: E402
+import remote           # noqa: E402
 
 DATA = Path.home() / 'ONI-Bench/Dashboard'
 RUNNER = HERE.parent / 'game/BenchRunner.exe'
-SETS = 'save', 'model', 'effort', 'web', 'speed', 'game_seconds', 'tokens', 'wall_minutes'      # what the form can change. The profile and the objective belong to the benchmark
+SETS = 'save', 'agent', 'model', 'effort', 'web', 'speed', 'game_seconds', 'tokens', 'wall_minutes'      # what the form can change. The profile and the objective belong to the benchmark
 EVENTS = dict(attempt_completed=True, queue_completed=True, technical_failure=True, usage_hold=True, waiting_advance=True, low_disk=True, milestone=False)       # and whether they are on at first
 SETTINGS = dict(notifications=EVENTS, low_disk_gb=5)
 QUIET = subprocess.CREATE_NO_WINDOW
+KINDS = dict(config.KEYS, agent=str)
+PRIVATE = re.compile(r'[\w.+-]+@[\w-]+(?:\.[\w-]+)+|\b(?:sk|sess|rt)-[\w-]{12,}|\beyJ[\w.-]{20,}')      # mail addresses, keys and tokens, should a program ever print one
+NO_RESUME = 'This attempt cannot be resumed. The conversation of the agent and the numbers it knows would not fit a loaded save.'
 WORDS = dict(barracks_completed='Barracks completed', duplicant_death='A duplicant died', simulation_deadline='The simulated time ran out', surrendered='The agent surrendered',
              budget_exceeded='A budget ran out', contestant_exit='The agent stopped by itself', start_check='The colony is not a valid start', evaluator_failure='The evaluation failed',
              contestant_crashed='The agent program crashed', infrastructure_failure='A technical failure', subscription_guard='The usage guard stopped it', operator_abort='Stopped by the operator')
@@ -52,6 +62,10 @@ WORDS = dict(barracks_completed='Barracks completed', duplicant_death='A duplica
 
 class Wrong(Exception):
     """Something that the operator can read and correct"""
+
+
+class Full(Wrong):
+    """The included usage of the account is up."""
 
 
 def need(ok, why):
@@ -96,8 +110,8 @@ def keep(path, value):
 
 
 def plain(text):
-    """For the page: without the folders of this computer, which say who uses it"""
-    text = str(text)
+    """For the page: without the folders of this computer, which say who uses it, and without anything that looks like an account"""
+    text = PRIVATE.sub('<private>', str(text))
     for folder, name in (str(config.PROJECT.parent), 'the project'), (str(Path.home()), '~'):
         for way in (folder, folder.replace('\\', '/'), folder.replace('\\', '\\\\')):
             text = re.sub(re.escape(way), lambda _: name, text, flags=re.I)
@@ -139,7 +153,7 @@ def benchmarks():
         objective = config.RUNNER / 'objectives' / f'{want["objective"]}.txt'
         rules = load(objective.with_suffix('.json'))
         if rules:
-            out[path.stem] = dict(id=path.stem, name=path.stem.replace('-', ' ').title(), defaults={k: want[k] for k in SETS}, profile=want['profile'], objective=want['objective'],
+            out[path.stem] = dict(id=path.stem, name=path.stem.replace('-', ' ').title(), defaults=dict({k: want[k] for k in SETS if k != 'agent'}, agent=want.get('agent', config.AGENTS[0])), profile=want['profile'], objective=want['objective'],
                                   prompt=config.load_objective(objective)[1].strip(), rules=rules, tools=len(config.load(config.RUNNER / 'profiles' / f'{want["profile"]}.json', 'profile')['tools']))
     return out
 
@@ -151,6 +165,9 @@ def models():
                              env=dict(codex.clean_environment(), CODEX_HOME=home))
     return [dict(id=m['slug'], name=m.get('display_name') or m['slug'], efforts=[e['effort'] for e in m['supported_reasoning_levels']], web=bool(m.get('web_search_tool_type')))
             for m in json.loads(got.stdout)['models'] if m.get('visibility', 'list') == 'list']
+
+
+ASKED = dict(codex=models, claude=claude.offered)
 
 
 def start_saves():
@@ -166,13 +183,20 @@ class Desk:
         self.data, self.runner, self.environment = Path(data).resolve(), Path(runner), environment
         self.lock, self.tails, self.told, self.count = threading.RLock(), {}, deque(maxlen=200), 0
         self.kept, self.disk_low, self.stopping, self.child = {}, False, threading.Event(), None
+        self.gate, self.held, self.stages = threading.Lock(), {}, {}         # gate: one start at a time. The other two are what the last look has seen of a running attempt
         (self.data / 'attempts').mkdir(parents=True, exist_ok=True)
+        self.accounts, self.remote = accounts.Accounts(self.data, load, keep, need, plain), remote.Remote(self.data / 'remote.json', load, keep, need)
         self.settings = self.whole(load(self.data / 'settings.json', {}))
         self.attempts = {}
         for path in (self.data / 'attempts').glob('*/attempt.json'):
             a = load(path)
             if a and a.get('id') == path.parent.name:
                 self.attempts[a['id']] = a
+        self.queue = dict(dict(items=[], on=False, why=None, done=0), **load(self.data / 'queue.json', {}))
+        self.queue['items'] = [key for key in self.queue['items'] if key in self.attempts and self.attempts[key]['state'] == 'ready']
+        running = self.active()
+        if self.queue['on'] and not (running and since(running['pid']) == running['since']):
+            self.pause('ONI Bench was closed meanwhile.')
 
     # ---- settings and presets
     @staticmethod
@@ -233,32 +257,38 @@ class Desk:
     @staticmethod
     def request(given):
         """What the form asks for, in the only shape that is kept"""
-        need(isinstance(given, dict) and set(given) <= {'benchmark', 'sets', 'prompt'}, 'This is not a configuration.')
+        need(isinstance(given, dict) and set(given) <= {'benchmark', 'sets', 'prompt', 'account'}, 'This is not a configuration.')
         known = benchmarks()
         need(given.get('benchmark') in known, 'There is no such benchmark.')
         own = known[given['benchmark']]
         sets, prompt = given.get('sets') or {}, given.get('prompt')
-        need(isinstance(sets, dict) and set(sets) <= set(SETS) and all(type(v) is config.KEYS[k] for k, v in sets.items()), 'A setting is missing or has the wrong kind of value.')
+        need(isinstance(sets, dict) and set(sets) <= set(SETS) and all(type(v) is KINDS[k] for k, v in sets.items()), 'A setting is missing or has the wrong kind of value.')
         need(prompt is None or isinstance(prompt, str) and len(prompt) <= config.PROMPT, f'The prompt can have up to {config.PROMPT} characters.')
         prompt = prompt.replace('\r\n', '\n').strip() if prompt else None
-        return dict(benchmark=given['benchmark'], sets={**own['defaults'], **sets}, prompt=None if prompt == own['prompt'] else prompt)
+        sets = {**own['defaults'], **sets}
+        account = given.get('account') or sets['agent']         # The usual sign-in of a program has its name
+        need(sets['agent'] in accounts.PROVIDERS and isinstance(account, str), 'Choose Codex or Claude Code, and one of its accounts.')
+        return dict(benchmark=given['benchmark'], sets=sets, prompt=None if prompt == own['prompt'] else prompt, account=account)
 
     def options(self, request, folder):
         """The command line of BenchRunner.exe for this configuration"""
         out = ['--config', request['benchmark']]
         for key, value in request['sets'].items():
+            if key == 'agent' and value == config.AGENTS[0]:
+                continue                # as on the command line, where it goes without saying
             out += ['--set', f'{key}={value if type(value) is str else json.dumps(value)}']
         return out + (['--prompt', str(folder / 'prompt.txt')] if request['prompt'] else [])
 
     def check(self, given):
         """(the configuration, the run as config.py makes it, the prompt as the agent will get it). Asks Codex for its list of models, but no account and no game."""
         request = self.request(given)
+        need(self.accounts.get(request['account'])['provider'] == request['sets']['agent'], 'The account belongs to another program than the agent.')
         try:
             run = config.resolve(request['benchmark'], dict(request['sets'], **(dict(prompt=request['prompt']) if request['prompt'] else {})))
         except config.Invalid as problem:
             raise Wrong(plain(problem)) from None
         except (OSError, subprocess.SubprocessError) as problem:
-            raise Wrong('Codex could not be asked for its models. ' + plain(problem)) from None
+            raise Wrong('The program of the agent could not be asked for its models. ' + plain(problem)) from None
         return request, run, contestant.filled(run)
 
     def create(self, name, given):
@@ -312,22 +342,50 @@ class Desk:
         """Everything that would stop the start, but for the approval that the operator is about to give"""
         a = self.get(key)
         need(not self.active(), 'Another attempt is running.')
+        account = self.accounts.check(self.account(a))
         code, text = self.ask('preflight', *self.options(a['request'], self.folder(a)), '--operator', str(self.folder(a)))
         lines = [line.strip() for line in text.splitlines() if line.startswith('  ')]
         if code and not lines:
             lines = [self.reason(text)]
-        return [plain(line) for line in lines if not line.startswith('This attempt is not approved')]
+        problems = [plain(line) for line in lines if not line.startswith('This attempt is not approved')]
+        why = account['checked']['problem']
+        return dict(problems=problems + ([f'{account["name"]}: {why}'] if why else []), account=account)
+
+    @staticmethod
+    def account(a):
+        return a['request'].get('account') or config.AGENTS[0]
+
+    def prepare(self, a):
+        """The last look before a start: the configuration as it is now, and the account. No attempt begins while its account is not confirmed or a usage window has reached the threshold."""
+        _, _, text = self.check(a['request'])
+        need(text == a['prompt'], 'The benchmark has changed since you made this attempt. Duplicate it.')
+        account = self.accounts.check(self.account(a))
+        why = account['checked']['problem']
+        if why:
+            raise Full(f'{account["name"]}: {why}') if account['checked']['full'] else Wrong(f'{account["name"]}: {why}')
+        keep(self.folder(a) / 'account.json', self.accounts.policy(account['id']))
 
     def start(self, key, approve):
         """The operator has read what will happen. This is the approval of one live attempt."""
         need(approve is True, 'A live attempt needs your approval.')
-        with self.lock:
+        need(not self.queue['on'], 'The queue is running. Pause it, or add this attempt to it.')
+        return self.go(key)
+
+    def go(self, key, mine=False):
+        need(mine or self.gate.acquire(blocking=False), 'Another attempt is starting.')
+        try:
             a = self.get(key)
             need(a['state'] == 'ready', 'This attempt was started already.')
             need(not self.active(), 'Another attempt is running.')
-            need(not self.stopping.is_set(), 'The dashboard is closing.')
-            self.launch(a)
-        return a
+            self.prepare(a)
+            with self.lock:
+                need(a['state'] == 'ready' and not self.active(), 'Another attempt is running.')
+                need(not self.stopping.is_set(), 'The dashboard is closing.')
+                self.launch(a)
+                self.leave(key)
+            return a
+        finally:
+            self.gate.release()
 
     def launch(self, a):
         folder = self.folder(a)
@@ -348,6 +406,111 @@ class Desk:
         need(a['state'] == 'running', 'This attempt is not running.')
         (self.folder(a) / 'STOP').write_text('stop', encoding='utf-8')
         return a
+
+    def resume(self, key):
+        """The operator wants a held attempt to go on. The contestant looks at the account again before it does, and stays where it is unless everything is confirmed."""
+        with self.lock:
+            a = self.get(key)
+            need(a['state'] == 'running' and self.hold(a), 'This attempt is not on hold.')
+            keep(self.folder(a) / 'account.json', dict(load(self.folder(a) / 'account.json'), threshold=self.accounts.get(self.account(a))['threshold']))      # and nothing else of it
+            history.replace(self.folder(a) / 'resume', 'resume')
+        return a
+
+    def hold(self, a):
+        found = load(self.folder(a) / 'hold.json') if a['state'] == 'running' else None
+        return dict(found, why=plain(found['why']), resuming=(self.folder(a) / 'resume').exists()) if found else None
+
+    def limit(self, key, threshold):
+        """Another threshold for an account. An attempt that runs with it gets it when it is resumed, and any other one when it starts."""
+        return self.accounts.limit(key, threshold)
+
+    def drop_account(self, key):
+        with self.lock:
+            need(not any(a['state'] == 'running' and self.account(a) == key for a in self.attempts.values()), 'An attempt is running with this account.')
+            return self.accounts.remove(key)
+
+    # ---- after a technical failure
+    def decide(self, key, what, approve=None):
+        """restart: a new attempt with the same save and settings, a new conversation and an empty workspace. cancel: leave it at that."""
+        with self.lock:
+            a = self.get(key)
+            need(a.get('decision') == 'open', 'There is nothing to decide.')
+            need(not a.get('dirty'), 'Close Oxygen Not Included and clean up first.')
+        if what == 'cancel':
+            a['decision'] = 'cancelled'
+        else:
+            need(approve is True, 'A live attempt needs your approval.')
+            need(not self.active(), 'Another attempt is running.')
+            new = self.create(a['name'], a['request'])
+            new['after'] = key
+            self.store(new)
+            a.update(decision='restarted', next=new['id'])
+        self.store(a)
+        return a if what == 'cancel' else self.go(new['id'])
+
+    # ---- the queue
+    def keep_queue(self):
+        keep(self.data / 'queue.json', self.queue)
+
+    def pause(self, why):
+        """No further attempt begins. The one that runs goes on."""
+        with self.lock:
+            self.queue.update(on=False, why=why)
+            self.keep_queue()
+
+    def enqueue(self, key, approve):
+        need(approve is True, 'A live attempt needs your approval.')
+        with self.lock:
+            need(self.get(key)['state'] == 'ready', 'This attempt was started already.')
+            need(key not in self.queue['items'], 'This attempt is in the queue already.')
+            self.queue['items'].append(key)
+            self.keep_queue()
+        return self.lined()
+
+    def leave(self, key):
+        with self.lock:
+            if key in self.queue['items']:
+                self.queue['items'].remove(key)
+                self.keep_queue()
+        return self.lined()
+
+    def move(self, key, to):
+        with self.lock:
+            items = self.queue['items']
+            need(key in items and type(to) is int and 0 <= to < len(items), 'This attempt cannot go there.')
+            items.insert(to, items.pop(items.index(key)))
+            self.keep_queue()
+        return self.lined()
+
+    def run_queue(self, on):
+        if not on:
+            self.pause(None)
+            return self.lined()
+        with self.lock:
+            need(self.queue['items'], 'The queue is empty.')
+            need(not self.open(), 'Decide first what happens after the technical failure.')
+            self.queue.update(on=True, why=None, done=0)
+            self.keep_queue()
+        return self.lined()
+
+    def open(self):
+        return next((a for a in self.attempts.values() if a.get('decision') == 'open'), None)
+
+    def lined(self):
+        with self.lock:
+            return dict(on=self.queue['on'], why=self.queue['why'], items=[dict(id=key, name=self.attempts[key]['name']) for key in self.queue['items']], starting=self.gate.locked(), decision=(self.open() or {}).get('id'))
+
+    def advance(self):
+        """From the watch: the next attempt, in a thread of its own, because the look at its account takes a while"""
+        if self.queue['on'] and self.queue['items'] and not self.active() and not self.stopping.is_set() and self.gate.acquire(blocking=False):
+            threading.Thread(target=self.next, args=(self.queue['items'][0],), daemon=True).start()
+
+    def next(self, key):
+        try:
+            self.go(key, mine=True)
+        except Exception as problem:
+            self.pause(f'{self.get(key)["name"]} did not start. {plain(problem)}')
+            self.tell('usage_hold' if isinstance(problem, Full) else 'technical_failure', 'The queue is waiting', self.queue['why'], key)
 
     def acknowledge(self, key):
         """The operator has read ONI's notice about changed mods."""
@@ -395,10 +558,12 @@ class Desk:
     def stage(self, a, session):
         """One line for a person"""
         if a['state'] != 'running':
-            return dict(ready='Waiting for approval', over='Over')[a['state']]
+            return 'Over' if a['state'] == 'over' else 'Waiting in the queue' if a['id'] in self.queue['items'] else 'Waiting for approval'
         if not session:
             return 'Checking the files'
-        phase = self.phase(session)[0]
+        hold, phase = self.hold(a), self.phase(session)[0]
+        if hold and not ending.there(session):
+            return 'Looking at the account again' if hold['resuming'] else 'On hold, waiting for you'
         if ending.there(session):
             return 'Saving the final colony'
         if not phase:
@@ -416,7 +581,8 @@ class Desk:
         session = self.session(a)
         out = dict(id=a['id'], name=a['name'], state=a['state'], stage=self.stage(a, session), custom=a['custom'], created=a['created'], began=a['began'], ended=a['ended'], problem=a['problem'],
                    dirty=bool(a.get('dirty')), stopping=a['state'] == 'running' and (self.folder(a) / 'STOP').exists(), settings=a['request']['sets'], benchmark=a['request']['benchmark'],
-                   outcome=a.get('outcome'), result=a.get('result'), budget=None, clock=None, duplicants=None, notice=None)
+                   outcome=a.get('outcome'), result=a.get('result'), budget=None, clock=None, duplicants=None, notice=None, account=self.named(a), hold=self.hold(a), queued=a['id'] in self.queue['items'],
+                   decision=a.get('decision'), failed=a.get('failed'), next=a.get('next'), after=a.get('after'), resumable=None if a.get('decision') != 'open' else NO_RESUME)
         if a['state'] == 'running' and session and session.is_dir():
             phase, out['clock'], out['duplicants'] = self.phase(session)
             if phase == 'Review':
@@ -429,6 +595,17 @@ class Desk:
             except (OSError, ValueError, TypeError):
                 pass                # not begun yet
         return out
+
+    def named(self, a):
+        return next((r['name'] for r in self.accounts.rows if r['id'] == self.account(a)), 'an account that was removed')
+
+    def diagnostics(self, key):
+        """The end of what BenchRunner.exe has printed, for the operator only"""
+        try:
+            text = (self.folder(self.get(key)) / 'runner.log').read_text(encoding='utf-8', errors='replace')
+        except OSError:
+            text = ''
+        return dict(text=plain(text[-12000:]))
 
     def detail(self, key):
         with self.lock:
@@ -475,14 +652,26 @@ class Desk:
             a['result'] = dict({k: result[k] for k in ('simulated_seconds', 'wall_seconds', 'model_replies')}, tokens=(result['tokens'] or {}).get('total'), calls=result['mcp_calls']['total'])
         else:                       # It never came to an attempt.
             a['outcome'] = dict(outcome='invalid', reason='infrastructure_failure', detail=None)
+        if a['outcome']['outcome'] == 'invalid' and (self.folder(a) / 'STOP').exists() and (not result or self.reason(log).startswith('Stopped by the operator')):
+            a['outcome'] = dict(outcome='stopped', reason='operator_abort', detail=None)         # before the agent had begun
         technical = a['outcome']['outcome'] == 'invalid'
         if technical:
-            a['problem'] = self.reason(log) or 'BenchRunner.exe ended without a word.'
+            a.update(problem=self.reason(log) or 'BenchRunner.exe ended without a word.', failed=self.stages.get(a['id']), decision='open')
+        for name in 'hold.json', 'resume', 'account.json':
+            (self.folder(a) / name).unlink(missing_ok=True)
         self.store(a)
+        if self.queue['on']:
+            self.queue['done'] += 1
+            if technical or a['outcome']['outcome'] == 'stopped':
+                self.pause(f'{a["name"]} ended with a technical failure.' if technical else f'You stopped {a["name"]}.')
         if technical:
             self.tell('technical_failure', f'{a["name"]}: technical failure', a['problem'], a['id'])
         else:
             self.tell('attempt_completed', f'{a["name"]}: {a["outcome"]["outcome"]}', WORDS.get(a['outcome']['reason'], a['outcome']['reason']), a['id'])
+        if self.queue['on'] and not self.queue['items']:
+            done = self.queue['done']
+            self.pause(None)
+            self.tell('queue_completed', 'The queue is done', f'{done} attempt{"s" * (done != 1)} ended.')
 
     def milestones(self, a, session):
         """What the duplicants have built since the last look, if the operator wants to hear of it"""
@@ -508,8 +697,17 @@ class Desk:
                 session, there = self.session(a), since(a['pid']) == a['since']
                 if session:
                     self.milestones(a, session)
-                if not there:
+                if there:
+                    hold = self.hold(a)
+                    if not (session and ending.there(session)):
+                        self.stages[a['id']] = self.stage(a, session)
+                    if hold and self.held.get(a['id']) != hold['since']:
+                        self.tell('usage_hold', f'{a["name"]} is on hold', f'{hold["why"][:1].upper()}{hold["why"][1:]}. Nothing goes on until you resume or cancel it.', a['id'])
+                    self.held[a['id']] = hold and hold['since']
+                else:
                     self.finish(a)
+            else:
+                self.advance()
             self.disk()
 
     def watch(self):
@@ -525,16 +723,21 @@ class Desk:
         with self.lock:
             active = self.active()
             return dict(active=self.live(active) if active else None, attempts=[self.live(a) for a in sorted(self.attempts.values(), key=lambda a: -a['created'])[:200]], disk=self.disk(),
-                        settings=self.settings, notified=self.count)
+                        settings=self.settings, notified=self.count, accounts=self.accounts.all(), queue=self.lined())
 
     def choices(self, again=False):
-        """Benchmarks, saves, presets and models. The models come from Codex, which is asked once."""
-        if again or not self.kept.get('models'):
+        """Benchmarks, saves, presets, accounts and models. The models come from the installed programs, which are asked once."""
+        def look(provider):
             try:
-                self.kept.update(models=models(), why=None)
-            except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
-                self.kept.update(models=[], why='The installed Codex did not list its models. ' + plain(error))
-        return dict(benchmarks=list(benchmarks().values()), saves=start_saves(), models=self.kept['models'], problem=self.kept['why'], presets=self.presets(), notifications=self.settings['notifications'],
+                self.kept[provider] = dict(models=ASKED[provider](), problem=None)
+            except (codex.Stop, OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+                self.kept[provider] = dict(models=[], problem=f'The installed {accounts.PROVIDERS[provider]} did not list its models. {plain(error)}')
+        asked = [threading.Thread(target=look, args=(p,)) for p in accounts.PROVIDERS if again or not self.kept.get(p, {}).get('models')]
+        for t in asked:
+            t.start()
+        for t in asked:
+            t.join()
+        return dict(benchmarks=list(benchmarks().values()), saves=start_saves(), agents=[dict(self.kept[p], id=p, name=name) for p, name in accounts.PROVIDERS.items()], accounts=self.accounts.all(), presets=self.presets(), notifications=self.settings['notifications'],
                     ranges={k: list(v) for k, v in config.RANGES.items()}, longest=config.PROMPT, words=WORDS)
 
     def setup(self):
@@ -548,11 +751,12 @@ class Desk:
         named = [s['id'] for s in start_saves()]
         fit = [b['id'] for b in benchmarks().values() if b['defaults']['save'] in named]
         add('Start save', bool(fit), 'Registered: ' + ', '.join(named) + '.' if fit else 'Not registered. Make the colony in ONI, close the game and register the save below.')
-        try:
-            there = Path(codex.command()[-1]).is_file()
-        except KeyError:
-            there = False
-        add('Codex', there, 'Installed.' if there else 'Not found. Install Codex and sign in there. The dashboard never asks for a password.')
+        for provider, name in accounts.PROVIDERS.items():
+            try:
+                there = Path(accounts.PROGRAMS[provider].command()[-1]).is_file()
+            except KeyError:
+                there = False
+            add(name, there, 'Installed. The page Accounts shows who is signed in.' if there else f'Not found. It is needed only for attempts with {name}. Install it and sign in on the page Accounts.')
         done = subprocess.run([sys.executable, '-B', str(config.RUNNER / 'agent/scripting.py'), 'check'], capture_output=True, encoding='utf-8', errors='replace', timeout=120, creationflags=QUIET, cwd=self.data)
         add('Script sandbox', done.returncode == 0, 'Works on this computer.' if done.returncode == 0 else (done.stdout + done.stderr).strip()[-300:])
         if fit and built:

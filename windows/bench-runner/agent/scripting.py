@@ -168,12 +168,13 @@ class Script:
         self.folder, self.files, self.tools, self.call, self.lost = Path(folder), files, tools, call, lost
         self.name, self.lock, self.host = f'oni-bench-{self.folder.name}', lock, host
         self.completed, self.facts = {}, dict(calls={}, call_seconds=0, observed=0)
+        self.waited = lambda: 0         # real seconds in calls that the time limit does not count
 
     def run(self, wanted):
         """The text of the result. Refusal for everything else, sandbox.Unavailable if nothing has run."""
         if wanted['file'] is not None and self.files.kind(wanted['file']) != 'file':
             self.files.read(wanted['file'])         # says what is wrong
-        began, started = time.monotonic(), False
+        began, started = time.monotonic() - self.waited(), False
         try:
             program = sandbox.prepare(self.folder / 'runtime', self.name, self.host)
             with self.lock(self.name, MEMORY, CPU) as lock:
@@ -188,7 +189,7 @@ class Script:
                     return self.talk(lock, pipes, wanted)
                 finally:
                     if started:
-                        self.facts.update(cpu_seconds=round(lock.spent(), 3), peak_mb=round(lock.peak() / (1 << 20), 1), seconds=round(time.monotonic() - began, 3))
+                        self.facts.update(cpu_seconds=round(lock.spent(), 3), peak_mb=round(lock.peak() / (1 << 20), 1), seconds=round(time.monotonic() - began - self.waited(), 3))
                     lock.kill()
                     pipes.close()
         except Refusal:
@@ -224,11 +225,11 @@ class Script:
                 self.fail('run_ended', 'The run has ended.')
 
     def talk(self, lock, pipes, wanted):
-        until = time.monotonic() + WHOLE
+        until = time.monotonic() + WHOLE - self.waited()
         pipes.tell(dict(tools=self.tools), json.dumps(wanted).encode())
         while True:
             try:
-                got = self.next(lock, pipes, until)
+                got = self.next(lock, pipes, until + self.waited())
             except Broken:
                 self.fail('script_crashed')
             if got is None:
@@ -241,7 +242,7 @@ class Script:
                 return self.result(body)
             if 'failed' in head:
                 self.failed(head, body)
-            if time.monotonic() > until:
+            if time.monotonic() > until + self.waited():
                 self.fail('time_limit')
             try:
                 answer = self.tool(head['call'], body) if 'call' in head else self.file(head, body)
@@ -287,12 +288,12 @@ class Script:
             given = decoded(body)
         except (ValueError, RecursionError):
             return dict(ok=False), json.dumps(dict(error='invalid_parameter')).encode()
-        began = time.monotonic()
+        began = time.monotonic() - self.waited()
         ok, text = self.call(name, given)
         text = text.encode()
         calls = self.facts['calls']
         calls[name] = calls.get(name, 0) + 1
-        self.facts['call_seconds'] = round(self.facts['call_seconds'] + time.monotonic() - began, 3)
+        self.facts['call_seconds'] = round(self.facts['call_seconds'] + time.monotonic() - began - self.waited(), 3)
         self.facts['observed'] += len(text)
         if ok and name in CHANGING and not idle(name, text):
             self.completed[name] = self.completed.get(name, 0) + 1

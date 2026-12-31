@@ -208,7 +208,9 @@ namespace BenchRun {
         static double Number(string x){return Double.Parse(x,Session.Ci);}
 
         static Process Agent(Session s,string file){
-            return Process.Start(new ProcessStartInfo("python",Outside.Agent(s,file)){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=At(@"..\agent")});
+            var how=new ProcessStartInfo("python",Outside.Agent(s,file)){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=At(@"..\agent")};
+            if(desk!=null)how.EnvironmentVariables["ONI_BENCH_DESK"]=desk;      // the account for this attempt, see ../agent/guarded.py
+            return Process.Start(how);
         }
 
         // For a file that another program can be reading at this moment.
@@ -263,6 +265,8 @@ namespace BenchRun {
             int calls=0,ops=0,seconds=0;            // calls answered, orders sent to the helper, length of the running wait
             bool ordered=false;                     // the current call has an order out
             int armed=0;                            // the order that began the advance, once the helper watches it
+            bool resting=false;                     // it has begun, and somebody holds the attempt. See agent/guarded.py
+            double ago=Session.Now;                 // when this loop was here before
             double want=0,passed=0;                   // how long that advance may be, and what has passed of it
             int people=c.People,before=people;      // duplicants alive. They differ until the bridge has counted one that the Printing Pod made
             Console.WriteLine("Session "+s.Folder);
@@ -293,6 +297,9 @@ namespace BenchRun {
                 while(Session.Now<deadline){
                     Thread.Sleep(step==Step.Playing?30:150);
                     s.Pulse();
+                    bool hold=step==Step.Playing && File.Exists(s.At("hold"));
+                    if(hold){double pause=Session.Now-ago;deadline+=pause;asked+=pause;}       // no time passes for the attempt
+                    ago=Session.Now;
                     Require(!Stopped && (step==Step.Close || !s.Cancelled),"Stopped by the operator");
                     if(File.Exists(s.At("host.error")))throw new Exception("Helper: "+Read(s,"host.error"));
                     if(game==null){
@@ -366,7 +373,7 @@ namespace BenchRun {
                             if(ask==null){
                                 if(submitted || ending || agent.HasExited){step=Step.Final;since=now;deadline=now+90;continue;}
                                 string next="call."+(calls+1);
-                                if(!File.Exists(s.At(next)))continue;
+                                if(hold || !File.Exists(s.At(next)))continue;
                                 ask=Read(s,next);asked=now;
                             }
                             var q=ask.Split('|');
@@ -388,10 +395,15 @@ namespace BenchRun {
                             else if(q[0]=="advance"){
                                 // The helper takes a snapshot, time runs in stretches until the helper stops it or the time is over, and then the helper writes down what has happened.
                                 bool on=false;
-                                if(seconds>0){
+                                if(resting){
+                                    bool done=Ending.There(s.Folder);
+                                    if(hold && !done)continue;
+                                    resting=false;on=!done;
+                                    if(done){ops++;s.Publish("op."+ops,s.Id+"|woke|"+armed);}
+                                }else if(seconds>0){
                                     double ran=t-mark;seconds=0;passed+=ran;left=Math.Max(0,left-ran);tell();
                                     bool over=f.ContainsKey("advance") && f["advance"]=="over" || want-passed<=.001;
-                                    if(!over && a[1]!="Target reached" && ran<1){if(c.Judged)claim("invalid","infrastructure_failure","an advance ended early: "+a[1]);ended="an advance ended early: "+a[1]+" after "+Session.F(passed);answer("Error",ended);submitted=true;s.Publish("ended",ended);continue;}
+                                    if(!over && a[1]!="Target reached" && ran<1 && !(f.ContainsKey("advance") && f["advance"]=="held")){if(c.Judged)claim("invalid","infrastructure_failure","an advance ended early: "+a[1]);ended="an advance ended early: "+a[1]+" after "+Session.F(passed);answer("Error",ended);submitted=true;s.Publish("ended",ended);continue;}
                                     if(over){ops++;s.Publish("op."+ops,s.Id+"|woke|"+armed);}
                                     on=!over;
                                 }else if(!ordered){
@@ -415,6 +427,7 @@ namespace BenchRun {
                                         Require(result["fault"]!="yes","The advance failed inside ONI: "+result["detail"]);
                                     }
                                 }
+                                if(on && hold){resting=true;on=false;}
                                 if(on){mark=t;still=null;seconds=(int)Math.Min(Longest,Math.Ceiling(want-passed));Advance(s,seconds,c.Speed);}
                             }
                             else if(Readings.ContainsKey(q[0])){

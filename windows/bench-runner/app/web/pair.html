@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pair this device · ONI Bench</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/app.css">
+<script src="/theme.js"></script>
+<script type="module" src="/pair.js"></script>
+</head>
+<body>
+<main class="pair">
+<h1>Pair this device</h1>
+<p>On the computer that runs ONI Bench, open Settings, Remote access and choose Pair a device. Enter the code from there.</p>
+<form id="form" class="stack">
+<label class="field"><span>Code</span><input id="code" required maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+<label class="field"><span>Name of this device</span><input id="name" maxlength="40" placeholder="Such as My phone"></label>
+<button class="primary">Pair</button>
+<p id="problem" class="note warn" hidden></p>
+</form>
+</main>
+</body>
+</html>

@@ -37,9 +37,12 @@ namespace BenchRun {
 
         public bool Armed {get;private set;}                        // from the snapshot until the answer, also while time still stands or stands again
         public bool Over {get;private set;}                         // time must not run any more
-        public string State {get{return !Armed?null:Over?"over":"on";}}
+        public string State {get{return !Armed?null:Over?"over":held?"held":"on";}}
         public string Fault {get;private set;}                      // Tick itself failed, so nothing is known about the conditions
         public Evaluation Goal;                                     // of First Night, or null
+        public Func<bool> Hold=()=>false;                           // does the operator or the driver want time to stand still? The advance goes on later, and nobody is told
+        bool held;                                                  // it has stopped for that
+        double from;                                                // when time began to run again
         double start,until;
         int first,seen;                                             // the triggers of notifiers before it, and those that are dealt with
         bool ready;                                                 // the offer of the Printing Pod
@@ -90,7 +93,7 @@ namespace BenchRun {
             first=seen=notifiers.Count;ready=Immigration.Instance.ImmigrantsAvailable;
             foreach(var n in Active())alerts[n]=n.GameTime;
             Endings.Begin(this,there.Where(f=>f.Errand!=null).Select(f=>f.Errand));
-            Armed=true;
+            Armed=true;from=start;
             // What holds already ends it before a tick has run. What only happens once is not repeated.
             foreach(var n in alerts.Keys)if(Lasting(n) && Wanted(n))Alert(n);
             if(ready && events.Contains("printing_pod_available"))Because("pod",new{type="printing_pod_available"});
@@ -101,7 +104,7 @@ namespace BenchRun {
         }
         void Clear(){
             Endings.End();
-            Armed=Over=false;Fault=null;mode=null;stress=null;
+            Armed=Over=held=false;Fault=null;mode=null;stress=null;
             severities.Clear();titles.Clear();events.Clear();orders.Clear();rows.Clear();faults.Clear();reasons.Clear();alerts=new Dictionary<Notification,float>();
         }
 
@@ -110,11 +113,18 @@ namespace BenchRun {
         public void Tick(){
             if(!Armed || Over || !running())return;
             var speed=SpeedControlScreen.Instance;
+            if(held){
+                if(speed.IsPaused)return;                           // the bridge has not seen it yet
+                held=false;from=clock();
+            }
             try{
                 if(Goal!=null && Goal.Ended()){Last();Stop(speed);return;}
                 Look();
                 if(reasons.Count==0 && speed.IsPaused)Because("pause",new{type="game_paused"});
-                if(reasons.Count==0 && clock()<until)return;
+                if(reasons.Count==0 && clock()<until){
+                    if(clock()>from && Hold()){Pause(speed);held=true;}
+                    return;
+                }
                 Stop(speed);
             }catch(Exception e){
                 Fault=e.GetType().Name+". "+e.Message;
@@ -127,8 +137,8 @@ namespace BenchRun {
             catch(Exception e){Failed("end",e);}
         }
         // One pause and no more, which is what the bridge can take back.
-        void Stop(SpeedControlScreen speed){
-            Over=true;
+        void Stop(SpeedControlScreen speed){Over=true;Pause(speed);}
+        void Pause(SpeedControlScreen speed){
             if(!speed.IsPaused)speed.Pause(false,false);
             for(int i=0;i<20 && depth(speed)>1;i++)speed.Unpause(false);
         }

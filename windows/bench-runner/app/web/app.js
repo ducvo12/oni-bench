@@ -3,9 +3,10 @@ import { api, fill, h, say, toast } from './ui.js';
 import * as home from './home.js';
 import * as form from './form.js';
 import * as attempt from './attempt.js';
+import * as accounts from './accounts.js';
 import * as settings from './settings.js';
 
-const PAGES = [['', 'Home', home], ['new', 'New benchmark', form], ['settings', 'Settings', settings]];
+const PAGES = [['', 'Home', home], ['new', 'New benchmark', form], ['accounts', 'Accounts', accounts], ['settings', 'Settings', settings]];
 const page = document.getElementById('page'), nav = document.getElementById('nav'), now = document.getElementById('now');
 let current = null, state = null, seen = null, lost = false;
 

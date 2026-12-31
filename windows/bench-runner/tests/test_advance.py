@@ -564,6 +564,25 @@ class AdvanceTest(unittest.TestCase):
         s = self.open()
         self.assertEqual(s.woken(9, 'run=1', 'halt=', interrupts=[]), (2, [dict(type='game_paused')]))
 
+    def test_a_hold(self):
+        """Time stands still in the middle, paused once, and goes on where it was. The answer has not a word about it."""
+        s = self.open()
+        self.assertEqual(s.woken(9, 'run=2', 'hold=on', 'run=5', 'run=5', 'hold=off', 'run=3', interrupts=[]), (9, []), 'two and one seconds, then seven more')
+        s.night = []
+        s.steps += [advance.call(advance.settle(dict(seconds=9, interrupts=[])), {}), 'run=2', 'hold=on', 'run=5']
+        self.assertEqual(s.look_at('pauses='), [1, 'held'])
+        s.steps += ['hold=off', 'run=1']
+        self.assertEqual(s.look_at('pauses='), [1, 'on'])
+
+    def test_what_happens_at_a_hold(self):
+        """An interrupt of the same tick ends the advance, and one after the hold too. The end of the time comes first as well."""
+        s = self.open(steps=['alarm=Bell,8,27,pause'])
+        self.assertEqual(s.woken(9, 'run=1', 'hold=on', 'signal=Bell,1', 'run=1', interrupts=[])[0], 2)
+        s = self.open(steps=['alarm=Bell,8,27,pause'])
+        self.assertEqual(s.woken(9, 'run=1', 'hold=on', 'run=1', 'hold=off', 'run=1', 'signal=Bell,1', interrupts=[])[0], 4)
+        s = self.open()
+        self.assertEqual(s.woken(3, 'run=2', 'hold=on', 'run=1', interrupts=[]), (3, []))
+
     def test_a_clock_that_fails(self):
         s = self.open()
         s.advance(3, 'print=ready', interrupts=[])

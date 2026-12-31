@@ -1,5 +1,6 @@
 // One attempt: approval, budgets, controls and what the agent does.
 import { act, api, count, date, dialog, fill, h, none, outcome, put, say, seconds, span } from './ui.js';
+import { sentence, usage } from './accounts.js';
 
 export function budgets() {
   const parts = {};
@@ -30,19 +31,22 @@ export function open(page, [id]) {
 
   function draw(a) {
     last = a;
-    const key = JSON.stringify([a.state, a.stopping, a.dirty, a.notice]);
+    const key = JSON.stringify([a.state, a.stopping, a.dirty, a.notice, a.hold, a.queued, a.decision]);
     if (key !== shown) {
       shown = key;
       strip = a.state === 'running' ? budgets() : null;
       const post = what => act(async () => { await api(`attempts/${id}/${what}`, {}); });
       fill(head, h('div', {}, h('h1', {}, a.name, a.custom ? h('span.tag', {}, 'Custom prompt') : null), h('p.stage')), h('div.buttons', {},
-        a.state === 'running' ? h('button.danger', { disabled: a.stopping, onclick: () => stop(id) }, a.stopping ? 'Stopping' : 'Stop') : null,
+        a.state === 'running' && !a.hold ? h('button.danger', { disabled: a.stopping, onclick: () => stop(id) }, a.stopping ? 'Stopping' : 'Stop') : null,
         h('a.button', { href: '#/new/' + id }, 'Duplicate')));
       fill(body);
-      if (a.state === 'ready') put(body, approval(a));
+      if (a.state === 'ready') put(body, a.queued ? queued(a) : approval(a));
+      if (a.hold) put(body, onHold(a));
+      if (a.decision === 'open' && !a.dirty) put(body, decision(a));
       if (a.notice) put(body, h('section.card.attention', {}, h('h2', {}, 'ONI shows a notice about mods'), h('pre', {}, a.notice), h('button.primary', { onclick: post('acknowledge') }, 'I have read it, continue')));
       if (a.dirty) put(body, h('section.card.attention', {}, h('h2', {}, 'ONI was still open at the end'), h('p', {}, 'Close Oxygen Not Included. Then clean up, which takes the helper out of its mod folder.'), h('button', { onclick: post('cleanup') }, 'Clean up')));
       if (strip) put(body, h('section', {}, strip.element));
+      if (a.next || a.after) put(body, h('p.note', {}, a.next ? 'Started again as ' : 'This is a new start of ', h('a', { href: '#/attempt/' + (a.next || a.after) }, 'another attempt'), '.'));
       if (a.state === 'over') put(body, result(a, words));
       if (a.state !== 'ready') put(body, feed.element);
       put(body, configuration(a));
@@ -62,34 +66,64 @@ export function open(page, [id]) {
   };
 }
 
-function stop(id) {
+export function stop(id) {
   const close = dialog('Stop this attempt?', h('p', {}, 'The simulation and the agent stop at once, and the attempt counts as stopped by the operator. It cannot be continued.'),
     h('div.buttons', {}, h('button.danger', { onclick: act(async () => { await api(`attempts/${id}/stop`, {}); close(); }) }, 'Stop the attempt'), h('button', { onclick: () => close() }, 'Keep it running')));
 }
 
+// The pause because of the included usage. Only the operator ends it, one way or the other.
+function onHold(a) {
+  const hold = a.hold;
+  return h('section.card.attention', {}, h('h2', {}, 'On hold'), h('p', {}, `The game and ${a.settings.model} stand still, and so does the clock of the attempt. The account ${a.account} is why: ${hold.why}.`),
+    hold.looked ? h('p.note.warn', {}, `Looked at again ${date(hold.looked)}. It stays on hold.`) : null,
+    h('p.hint', {}, 'Nothing goes on by itself, also not when the usage window has begun anew. Resume looks at the same account again first and goes on only if everything is confirmed. ',
+      h('a', { href: '#/accounts' }, 'Accounts'), ' has the usage and the threshold.'),
+    h('div.buttons', {}, h('button.primary', { disabled: hold.resuming || a.stopping, onclick: act(async () => { await api(`attempts/${a.id}/resume`, {}); }) }, hold.resuming ? 'Checking' : 'Resume'),
+      h('button.danger', { disabled: a.stopping, onclick: () => stop(a.id) }, a.stopping ? 'Stopping' : 'Cancel the attempt')));
+}
+
+// After a technical failure. The attempt does not count, and the queue waits for this.
+function decision(a) {
+  const agree = h('input', { type: 'checkbox' }), again = h('button.primary', { disabled: true, onclick: act(async () => { const b = await api(`attempts/${a.id}/restart`, { approve: agree.checked }); location.hash = '#/attempt/' + b.id; }) }, 'Restart');
+  const log = h('pre', {}, '…'), more = h('details', {}, h('summary', {}, 'What BenchRunner printed'), log);
+  more.addEventListener('toggle', async () => { if (more.open) try { log.textContent = (await api(`attempts/${a.id}/diagnostics`)).text || 'Nothing'; } catch (e) { log.textContent = e.message; } });
+  agree.addEventListener('change', () => { again.disabled = !agree.checked; });
+  return h('section.card.attention', {}, h('h2', {}, 'Decide what happens now'), h('p', {}, a.failed ? `It failed during: ${a.failed}.` : 'It failed before it began.'), h('p.note.warn', {}, a.problem), more,
+    h('p', {}, 'This attempt does not count, and nothing is tried again by itself. The queue waits. The agent and the records of the benchmark have none of this.'),
+    h('label.check', {}, agree, 'I approve one new live attempt with the same save and settings, a new conversation and an empty workspace'),
+    h('div.buttons', {}, h('button', { disabled: true, title: a.resumable }, 'Resume'), again, h('button', { onclick: act(async () => { await api(`attempts/${a.id}/cancel`, {}); }) }, 'Cancel')),
+    h('small', {}, a.resumable));
+}
+
+function queued(a) {
+  return h('section.card', {}, h('h2', {}, 'In the queue'), h('p', {}, 'Approved. It starts when it is its turn and the queue is running.'), h('div.buttons', {}, h('a.button', { href: '#/' }, 'Show the queue'),
+    h('button', { onclick: act(async () => { await api('queue/remove', { id: a.id }); }) }, 'Take out of the queue')));
+}
+
 function approval(a) {
   const problems = h('div'), agree = h('input', { type: 'checkbox' }), start = h('button.primary', { disabled: true, onclick: act(async () => { await api(`attempts/${a.id}/start`, { approve: agree.checked }); }) }, 'Start the live attempt');
-  agree.addEventListener('change', () => { start.disabled = !agree.checked; });
+  const later = h('button', { disabled: true, onclick: act(async () => { await api('queue/add', { id: a.id, approve: agree.checked }); }) }, 'Add to the queue');
+  agree.addEventListener('change', () => { start.disabled = later.disabled = !agree.checked; });
   const check = async () => {
-    fill(problems, h('p.quiet', {}, 'Checking the files…'));
+    fill(problems, h('p.quiet', {}, 'Checking the files and the account…'));
     const got = await api(`attempts/${a.id}/preflight`, {});
-    fill(problems, got.problems.length ? h('div.note.warn', {}, h('strong', {}, 'This would stop the start:'), h('ul', {}, got.problems.map(p => h('li', {}, p)))) : h('p.note.good', {}, 'The files, Steam and the start save are ready.'));
+    fill(problems, got.problems.length ? h('div.note.warn', {}, h('strong', {}, 'This would stop the start:'), h('ul', {}, got.problems.map(p => h('li', {}, sentence(p))))) : h('p.note.good', {}, 'The files, Steam, the start save and the account are ready.'), usage(got.account));
   };
   check().catch(e => fill(problems, h('p.note.warn', {}, e.message)));
   return h('section.card.attention', {}, h('h2', {}, 'Approve the live start'),
-    h('p', {}, `This opens Oxygen Not Included through Steam without a window and lets ${a.settings.model} play. The model uses the included usage of the account that is signed in to Codex.`),
-    problems, h('div.buttons', {}, h('button', { onclick: act(check) }, 'Check again')), h('label.check', {}, agree, 'I approve this one live attempt with the settings and the prompt below'), start);
+    h('p', {}, `This opens Oxygen Not Included through Steam without a window and lets ${a.settings.model} play. It uses the included usage of the account ${a.account} and nothing beyond it.`),
+    problems, h('div.buttons', {}, h('button', { onclick: act(check) }, 'Check again')), h('label.check', {}, agree, 'I approve this one live attempt with the settings and the prompt below'), h('div.buttons', {}, start, later));
 }
 
 function result(a, words) {
   const r = a.result || {}, o = a.outcome;
-  return h('section.card', {}, h('h2', {}, outcome(o), ' · ', words[o.reason] || o.reason), o.detail ? h('p', {}, o.detail) : null, a.problem ? h('p.note.warn', {}, a.problem) : null,
+  return h('section.card', {}, h('h2', {}, outcome(o), ' · ', words[o.reason] || o.reason), o.detail ? h('p', {}, o.detail) : null, a.problem && a.decision !== 'open' ? h('p.note.warn', {}, a.problem) : null,
     h('dl.figures', {}, [['Simulated time', seconds(r.simulated_seconds)], ['Real time', span(r.wall_seconds)], ['Tokens', count(r.tokens)], ['Tool calls', count(r.calls)], ['Model replies', count(r.model_replies)]].map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v)))));
 }
 
 function configuration(a) {
   const s = a.settings, text = h('pre', {}, '…'), box = h('details.card', { open: a.state === 'ready' }, h('summary', {}, 'Settings and prompt'),
-    h('dl.summary', {}, [['Benchmark', a.benchmark], ['Start save', s.save], ['Model', `${s.model} · ${s.effort}`], ['Web', s.web ? 'on' : 'off'], ['Simulation', `${s.game_seconds} s at ${s.speed}×`], ['Tokens', count(s.tokens)], ['Real time', span(s.wall_minutes * 60)]]
+    h('dl.summary', {}, [['Benchmark', a.benchmark], ['Start save', s.save], ['Account', a.account], ['Model', `${s.model} · ${s.effort}`], ['Web', s.web ? 'on' : 'off'], ['Simulation', `${s.game_seconds} s at ${s.speed}×`], ['Tokens', count(s.tokens)], ['Real time', span(s.wall_minutes * 60)]]
       .map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])), h('h3', {}, a.custom ? 'Prompt (custom)' : 'Prompt (official)'), text);
   api('attempts/' + a.id).then(d => { text.textContent = d.prompt; }).catch(() => {});
   return box;

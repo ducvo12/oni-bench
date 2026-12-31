@@ -113,7 +113,7 @@ public static partial class Program {
         switch(p[0]){
             case "run":
                 speed.Unpause();
-                for(int i=0;i<Int32.Parse(n[0]) && !wake.Over;i++)Tick(1);
+                for(int i=0;i<Int32.Parse(n[0]) && !wake.Over && !(wake.State=="held" && speed.IsPaused);i++)Tick(1);
                 if(!speed.IsPaused)speed.Pause();
                 break;
             case "tick":speed.Unpause();Tick(0);if(!speed.IsPaused)speed.Pause();break;
@@ -123,6 +123,7 @@ public static partial class Program {
                 break;
             case "pauses":Console.WriteLine(Newtonsoft.Json.JsonConvert.SerializeObject(new object[]{speed.Depth,wake==null?null:wake.State}));break;
             case "halt":speed.Unpause();speed.Pause();speed.Pause();GameClock.Instance.seconds+=1;runs=true;wake.Tick();runs=false;break;
+            case "hold":bool hold=n[0]=="on";wake.Hold=()=>hold;break;
             case "breaks":clockless=n[0]=="on";break;
             case "note":
                 var note=new Notification{titleText=n[0],Type=(NotificationType)Enum.Parse(typeof(NotificationType),n[1]),GameTime=(float)Time()};
