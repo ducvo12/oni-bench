@@ -36,7 +36,7 @@ Meep (`M`) is on the ladder (`L`), breathing oxygen (`o`). Carbon dioxide (`c`) 
 | Task | Success criterion | Status |
 | --- | --- | --- |
 | Construction pilot | Complete five cots | Demonstrated once with the original interface |
-| First Night | Build three cots before nightfall and have all three original colonists asleep at second 599 | Planned evaluation |
+| First Night | Build a Barracks with at least three completed Cots within 599 simulated seconds and keep all three original colonists alive | Planned evaluation |
 | Rocket launch | Launch a rocket within 100 cycles | Current benchmark target |
 | Temporal Tear | Measure whether an agent can reach the Temporal Tear and how many cycles it takes | Long-term goal |
 

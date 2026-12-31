@@ -2,15 +2,13 @@
 
 ## Session recap — December 30, 2026
 
-**Next steps.** After offline test optimization, implement `batch`, `advance` and `get_events` together in `map-v1`. Preserve `baseline-v1` and its original `wait`.
+**Windows checkpoint.** At `8ac7b87` the expanded 44-tool profile includes `batch`, `advance` and `get_events`. Windows reported 812 offline tests with 10 skipped and no failures, plus 588 contract checks. Live validation remains outstanding.
 
-**Reminder after MCP design.** Review runner behavior when the objective is completed or the agent loses during `advance`. Decide when the simulation stops, how the outcome is scored and whether the agent receives a final response. Leave these decisions open until that review.
-
-**Windows checkpoint.** Windows reported `harvest` pushed to main at `79f14f0`. Offline only. 564 runner tests passed, 432 contract checks passed on rebuild and 50 interface tests ran with 10 skipped. Baseline unchanged. The terminology audit was read-only.
+**Next steps.** Implement [First Night phase one](#first-night-phase-one) offline. The operator application follows separately. Keep the current repository layout through a successful live First Night demonstration.
 
 **Follow-up checks.** Cancelling a harvest disables auto-harvest. A plot and its plant share a priority count. Disabling harvest cancels pending uproots. Omitted priority resets affected harvest and dig priorities to 5. The first approved live check should cover headless Printing Pod card generation, paused placement, Yellow Alert and large calls.
 
-**Next review covers runner-only tools and submission.** Review 19 approves `set_priority` with native filters and shared priority counts. Review 18 approves `deconstruct` by layer or building ID. Review 16 approves `cancel` by rectangle or order IDs. Reviews 15 and 17 combine single placement and drag paths in `build`. Review 14 approves `dig` with signed rectangles and world-boundary clipping. Reviews 13, 29 and 30 approve `get_printables` and `choose_printable`, including rejection. Reviews 12 and 26 approve `get_skills` and `learn_skill` together for First Night, following research. Review 11 defers `get_progress`.
+**Earlier decisions.** Review 19 approves `set_priority` with native filters and shared priority counts. Review 18 approves `deconstruct` by layer or building ID. Review 16 approves `cancel` by rectangle or order IDs. Reviews 15 and 17 combine single placement and drag paths in `build`. Review 14 approves `dig` with signed rectangles and world-boundary clipping. Reviews 13, 29 and 30 approve `get_printables` and `choose_printable`, including rejection. Reviews 12 and 26 approve `get_skills` and `learn_skill` together for First Night, following research. Review 11 defers `get_progress`.
 
 - **Working offline.** `get_map` has 41 boards including conditional radiation. `get_status` has eight sections. The two tools share world and object IDs. Live verification is outstanding. Keep the six-tool baseline as the default.
 - **Offline tested on Windows.** `get_reports` covers current and historical Daily Reports, metric selection and optional expansions per metric.
@@ -19,11 +17,11 @@
 
 Mac maintains this record and `research/materials.csv`. Windows owns implementation, builds and offline verification in the full checkout. Keep conversations in place and hand off approved scope by commit ID. Live game or model runs require separate approval.
 
-## Implementation status
+## Earlier implementation checkpoints
 
 `get_map`, `get_status` and `get_reports` passed offline tests on Windows. Commit `8262023` added Daily Reports. Live verification remains outstanding.
 
-Duc is reviewing tools in order and decides keep, defer or remove. The reviewed `get_map` example is the working JSON shape for implementation. Other tools remain in planning.
+The reviewed `get_map` example established the JSON shape for implementation.
 
 **Windows implementation.** The opt-in `map-v1` profile (1.3.0) adds those three tools plus configuration discovery and editing. The six-tool `baseline-v1` remains the default. Edit the specification and dictionary in `research/`. Rebuild the runner after pulling design changes to refresh its generated copies.
 
@@ -641,7 +639,7 @@ Skip this tool for First Night. After First Night, revisit it solely for colony 
 
 **Turn boundary.** Accept `advance` only as a standalone call directly from the agent. Neither `batch` nor `run_script` may invoke it, directly or indirectly, even as the final operation. An accepted `advance` ends the awake turn. No agent code runs while simulation time advances. Prevent outstanding calls from the previous awake turn from executing after wakeup.
 
-**Input and validation.** Accept only `calls`, a nonempty ordered array of entries with a tool name and an arguments object. Example: `{"calls":[{"tool":"dig","args":{"x":100,"y":98}},{"tool":"get_orders","args":{}}]}`. Before executing anything, validate the batch structure and all tool names against the active profile. Allow gameplay observations, gameplay actions and the workspace operations above. Reject unknown or disallowed tools, including nested `batch`, `run_script`, `advance`, `wait`, `submit` and runner-only tools. No `stop_on_error`, conditional execution or references to previous results.
+**Input and validation.** Accept only `calls`, a nonempty ordered array of entries with a tool name and an arguments object. Example: `{"calls":[{"tool":"dig","args":{"x":100,"y":98}},{"tool":"get_orders","args":{}}]}`. Before executing anything, validate the batch structure and all tool names against the active profile. Allow gameplay observations, gameplay actions and the workspace operations above. Reject unknown or disallowed tools, including nested `batch`, `run_script`, `advance`, `wait`, `submit`, `surrender` and runner-only tools. No `stop_on_error`, conditional execution or references to previous results.
 
 **Execution.** Keep the game paused. Execute sequentially through the normal tool handlers. Validate each tool's arguments at its turn and apply direct-call visibility, side effects, logging and accounting. Later calls see earlier changes. Preserve completed actions and continue after ordinary errors. Stop on fatal game or bridge failure under normal runner rules. Apply existing resource limits without a separate call-count cap.
 
@@ -676,6 +674,60 @@ Skip this tool for First Night. After First Night, revisit it solely for colony 
 **Validation.** Keep the game paused and preserve the previous event window on failure. Require positive integer `seconds`. Reject unknown interrupt names, `stress_above` outside 0–100 inclusive, and invalid, stale or inaccessible explicit order IDs. For `"orders":"all"`, reject the request if any player-accessible world fails to return its unfiltered order list or reports `incomplete:true`. A complete empty list is valid. Normal fog exclusions and blocked orders do not make a snapshot incomplete.
 
 **Interrupt discovery.** List the full supported interrupt vocabulary directly in the `advance` MCP description, including default selectors, severity groups, individual alerts and special events. Use the same vocabulary for validation and documentation. Verify names against the installed game. No separate `get_interrupts` tool. Measure the description's token cost during live testing before considering optimizations.
+
+## First Night phase one
+
+**Approved design, pending implementation.** Add an opt-in First Night configuration and objective using the expanded gameplay interface. Preserve the default six-tool `baseline-v1`, both five-cot experiments and their submission behavior. Keep Windows headless, the existing runner and CLI, MCP server, game bridge and AppContainer script sandbox. The runner owns lifecycle, loading, speed, checkpointing, evaluation and budgets. Keep these controls outside agent dispatch.
+
+### Start and prompt
+
+Create one fresh colony specifically for First Night during separately approved live setup. Record the seed and preserve the starting save privately. Load an independent copy of that same verified save for each attempt. Check for three original duplicants, no outstanding player orders and no pre-existing success. Begin paused with only necessary initialization. Account for any initialization time separately and check the pilot's 15-second warm-up rather than silently advancing the colony. Start a fresh conversation and empty per-attempt workspace. No cross-attempt memory, direct save, game source or evaluator access.
+
+Use GPT-6.2 Sol at low reasoning effort initially. Keep model and effort independently configurable. Enable web search, including public game documentation. Keep script networking disabled. Use the same access policy for the intended rocket benchmark. Default to 3× simulation speed, 599 simulated seconds from handoff, 200,000 total model tokens and 30 wall minutes. Preserve the 50% subscription guard and existing approvals. No separate MCP call quota or script compute charge. Existing sandbox limits still apply.
+
+Use this initial prompt with the effective budgets substituted. Supply tool descriptions separately. Omit the pilot map, colony summary, construction advice and room requirements.
+
+> You are playing Oxygen Not Included, a colony survival simulation game.
+>
+> Construct a valid Barracks containing at least three completed Cots within 599 simulated seconds. All three original duplicants must remain alive.
+>
+> You have 599 simulated seconds, 200,000 model tokens and 30 minutes of real time.
+>
+> The simulation is paused while you think. Use `advance` to progress time. The attempt ends automatically upon success, failure or budget exhaustion.
+>
+> You have access to gameplay tools, a Python scripting environment, a persistent workspace for this attempt, and web search.
+>
+> You may call `surrender` to voluntarily end your attempt.
+
+### Private evaluation and termination
+
+Evaluate during simulation updates, including inside long advances and at the deadline. Stop at the first terminal state even with `interrupts:[]`. Terminal outcomes override normal wakeups. Halt the simulation and contestant immediately, retain the final state and history and issue no further model turn or reflection.
+
+- Fail immediately on death of any original duplicant. Track the original identities throughout. A replacement cannot satisfy survival.
+- Succeed as soon as ONI classifies one room as a Barracks with at least three distinct completed Cots inside it and all originals alive. Use native room membership and classification. Count each Cot once, irrespective of footprint or material. Exclude blueprints. Never sum across rooms. Ignore accessibility, assignment, sleep and nightfall.
+- Evaluate the state at 599 seconds before declaring deadline failure. A qualifying room at the limit counts. Do not allow later updates to earn success.
+- Distinguish simulation deadline failure, voluntary surrender and token or wall budget exhaustion (`budget_exceeded`). Infrastructure or evaluator failure invalidates the trial. Keep subscription guard stops and operator aborts distinguishable from gameplay failures. Record why a run ended, including unexpected contestant exit.
+
+**`surrender`** replaces `submit` for First Night only. Accept `{}` or an optional string reason such as `{"reason":"Insufficient time remaining."}`. Record the reason privately and end immediately as an unsuccessful attempt. Require a direct, standalone terminal call. Reject in scripts and batches, including before any batch actions execute. Refuse further actions after termination.
+
+**`get_budget`** accepts `{}`. Return a single snapshot such as `{"simulation_seconds_remaining":419,"tokens_remaining":142350,"wall_seconds_remaining":1532}`. Include that same structure under `budget` on every nonterminal First Night `advance` response, including zero-time interruptions. Preserve existing clock, elapsed, reason, interrupts, viewport and `remaining_seconds` fields as applicable. Use one accounting source so both simulation values agree. Never expose account usage, prices or evaluation state. Count reported model input and output once, including tool descriptions and responses as consumed. Cached input and reasoning are subsets. Use latest reported totals and document telemetry lag.
+
+### Metrics and observable history
+
+Success is primary. Report simulated time, total tokens, wall time, MCP calls by tool, script execution time and termination reason independently. No composite score. Record cached input, input, output and reasoning breakdowns when available. Keep subscription window measurements operator-only and annotate missing data. Exclude operator inspection holds from scored wall time and report them separately when implemented.
+
+Retain an ordered, local history suitable for live display and replay. Correlate turns and game time with available agent messages, provider-exposed summaries, web searches and results, tool requests and responses, nested script and batch calls, script versions and executions, orders, budgets, requested advances, wake reasons, events and final outcome. Keep private reasoning, credentials and account secrets out of the log. Preserve evidence for interrupted runs. Keep operator artifacts outside the agent workspace. Phase two adds graphical snapshots and playback.
+
+**Offline verification.** Test native classification through stand-ins, incomplete and split rooms, original death, early and exact-deadline success, deadline failure, simultaneous interrupts, empty interrupt selectors, surrender restrictions, budget consistency and expiry, fresh attempts, log completeness and baseline compatibility. Rebuild and run the combined offline suite and installed-game contract checks. Actual save creation, live rehearsals, game and model trials require separate approval.
+
+## Operator application phase two
+
+**Approved direction, separate implementation.** Keep the CLI. Add a Windows tray launcher and local browser dashboard around the same controller. Keep runs alive across browser closure and reconnect. Show status, notifications, history and controls including stop, resume and pause before the next advance. Optional startup at sign-in defaults off. Allow optional private remote monitoring and controls from authenticated operator devices via Tailscale. Expose only the dashboard. Keep live launches subject to approval.
+
+- Select benchmark, save, model, effort, web access, speed, budgets and inspection mode. Keep operator gameplay read-only. At an inspection hold show the latest orders before time starts, allow one continuation or return to automatic execution, and hold across disconnects. Account for tool timeouts during holds.
+- Provide graphical and exact agent text views, independent pan and zoom, overlays, world selection, object inspection, order and blueprint toggles and optional viewport following. Respect fog by default with an operator-only debug reveal. Never affect game visibility, agent viewport, IDs or alert acknowledgements.
+- Capture maps only while paused. Refresh for paused orders, before advance, on waking and at termination. Freeze the map during simulation. Show observable agent activity live as available. Retain decision-point snapshots by default for turn playback, expandable history and portable review without ONI. Measure storage and overhead.
+- Defer repository restructuring, Docker contestant environments and native macOS execution until after First Night. Preserve the seed and save for repeatability. Reserve reflection and persistent learning across attempts for a separate experiment.
 
 ## Materials dictionary
 
@@ -1122,4 +1174,4 @@ Reference [upstream schema](https://github.com/ZAHOASPLUS/oni-ai-colony-agent/bl
 
 The 38 review positions include merged and excluded tools. First Night also adds `run_script` and five workspace operations outside that order. Review 3 splits inspection into three tools. Reviews 23–25 pair observation and editing. First Night includes positions 2–5, 7, 10, 23–25, 28 and 38. Positions 1, 6, 14–16 and 31–32 are also in the provisional First Night set. Keep planned, deferred, excluded and runner-only tools separate. Verify actual dispatch restrictions as well as the published schema.
 
-First Night context — Windows headless, 3× simulation, build three cots before night and check the original duplicants sleeping at second 599. Pause while thinking. Bounded game-time advances with interrupts, no agent code while asleep. While awake the agent can script and explicitly invoke its own blueprints. Native placement, ordered partial batches, no strategic helpers. Runner owns lifecycle, speed, evaluation and budget. These constraints come from the original brief. The remaining tools have no final contracts yet.
+For the current objective, runner limits and submission rules, see [First Night phase one](#first-night-phase-one). Preserve native placement, ordered partial batches and player-visible observations. No strategic helpers.
