@@ -30,6 +30,8 @@ import scripting        # noqa: E402
 
 CONFIG = '--config', 'first-night'
 SECRET = 'the private reasoning'
+STOCK = dict(resources=dict(fields=['category', 'type', 'available', 'unit'], rows=[]))
+PILOT = 'get_sandstone', 'get_cots', 'build_cot'
 PROMPT = '''You are playing Oxygen Not Included, a colony survival simulation game.
 
 Construct a valid Barracks containing at least three completed Cots within 599 simulated seconds. All three original duplicants must remain alive.
@@ -48,7 +50,7 @@ def says(text):
 
 
 def cots(n):
-    return [call('build_cot', x=108 + 2 * i, y=206) for i in range(n)]
+    return [call('build', type='Cot', x=108 + 2 * i, y=206) for i in range(n)]
 
 
 THINKS = dict(type='reasoning', id='r1', summary=[dict(type='summary_text', text='Looking around first')], content=[dict(type='reasoning_text', text=SECRET)])
@@ -60,15 +62,15 @@ try:
 except ToolError as error:
     return [plan.COTS, get_budget()['simulation_seconds_remaining'], error.error['error']]
 '''
-LAST = [[call('get_cots')]]         # The model must not be asked for this any more.
+LAST = [[call('get_resources')]]         # The model must not be asked for this any more.
 MOVES = dict(
-    fn_success=[[THINKS, SEARCH, says('I will build three cots.'), call('get_budget')], [call('batch', calls=[dict(tool='build_cot', args=dict(x=108, y=206)), dict(tool='surrender', args={})])],
+    fn_success=[[THINKS, SEARCH, says('I will build three cots.'), call('get_budget')], [call('batch', calls=[dict(tool='build', args=dict(type='Cot', x=108, y=206)), dict(tool='surrender', args={})])],
                 [call('batch', calls=[dict(tool='get_budget', args={}), dict(tool='write_file', args=dict(path='a.txt', content='Größe'))])], [call('run_script', code=CODE)], cots(3),
-                [call('advance', seconds=30, interrupts=['dupe_idle'])], [call('advance', seconds=30, interrupts=[]), call('get_cots')], [call('advance', seconds=500, interrupts=[])], *LAST],
+                [call('advance', seconds=30, interrupts=['dupe_idle'])], [call('advance', seconds=30, interrupts=[]), call('get_resources')], [call('advance', seconds=500, interrupts=[])], *LAST],
     fn_exact=[cots(3), [call('advance', seconds=10 ** 6, interrupts=[])], *LAST],
     fn_deadline=[cots(2), [call('advance', seconds=300, interrupts=[])], [call('advance', seconds=300, interrupts=[])], *LAST],
     fn_death=[cots(2), [call('advance', seconds=599, interrupts=['duplicant_death'])], *LAST],
-    fn_surrender=[[call('surrender', reason=5)], [call('surrender', reason='No "stone" left.'), call('get_cots')], *LAST],
+    fn_surrender=[[call('surrender', reason=5)], [call('surrender', reason='No "stone" left.'), call('get_resources')], *LAST],
     fn_quits=[[says('I am done.')], *LAST], fn_tokens=[[call('get_budget')]] * 200, fn_orders=LAST, fn_stop=[[call('advance', seconds=599, interrupts=[])], *LAST])
 
 
@@ -191,7 +193,8 @@ class Night:
         """Like Controller.cs: time first, then the answer, unless the attempt ended meanwhile"""
         self.asked.append(line)
         if not line.startswith('advance|'):
-            return '7'
+            (self.folder / f'resources.{len(self.asked)}').write_text('{"rows":[]}')
+            return f'resources.{len(self.asked)}'
         n, seconds = len(self.asked), min(float(line.split('|')[1]), self.left)
         zero = 'dupe_idle' in json.loads(base64.urlsafe_b64decode(line.split('|')[2] + '=='))['events']
         ran = 0 if zero else seconds
@@ -227,14 +230,33 @@ class ServerTest(unittest.TestCase):
     def test_the_tools(self):
         """map-v1 is as it was. First Night has surrender instead of submit, and get_budget."""
         ours, theirs = Night(self).server.session.tools, map_server.MapServer(Night(self).folder).session.tools
-        self.assertEqual([t['name'] for t in ours], [t['name'].replace('submit', 'surrender') for t in theirs] + ['get_budget'])
+        self.assertEqual([t['name'] for t in ours], [t['name'].replace('submit', 'surrender') for t in theirs if t['name'] not in PILOT] + ['get_budget'])
+        self.assertEqual((len(ours), {'get_resources', 'find', 'get_orders', 'build'} - {t['name'] for t in ours}), (42, set()))
         same = {t['name']: t for t in theirs}
         self.assertEqual({t['name'] for t in ours if same.get(t['name']) != t}, {'surrender', 'get_budget', 'advance', 'batch', 'run_script'})
-        self.assertNotIn('submit', json.dumps(ours))
+        for gone in 'submit', *PILOT:
+            self.assertNotIn(gone, json.dumps(ours))
         for tool in batch.TOOL, scripting.TOOL:
             self.assertIn('submit', tool['description'])
             self.assertIn(tool['description'].replace('submit', 'surrender'), [t['description'] for t in ours])
         self.assertTrue(next(t for t in ours if t['name'] == 'advance')['description'].startswith(advance.DESCRIPTION))
+
+    def test_the_shortcuts_of_the_pilot_are_gone(self):
+        """Not in the list, and whoever calls one gets the answer for a tool that does not exist. The game hears nothing."""
+        s = Night(self)
+        unknown = s.raw('no_such_tool')
+        for name, given in ('get_sandstone', {}), ('get_cots', {}), ('build_cot', dict(x=108, y=206)):
+            self.assertEqual(s.raw(name, **given), unknown)
+            bad, body = s('batch', calls=[dict(tool='get_resources', args={}), dict(tool=name, args=given)])
+            self.assertEqual((bad, body['error'], body['tool']), (True, 'unknown_tool', name))
+            bad, body = s('run_script', code=f'return {name}(**{given})')
+            self.assertTrue(bad)
+            self.assertIn('NameError', json.dumps(body))
+        self.assertEqual(s.asked, [])
+        run = config.load(HERE.parent / 'profiles/first-night.json', 'profile')
+        self.assertEqual((len(run['tools']), {*PILOT} & {*run['tools'], *run['calls']}), (42, set()), 'the controller refuses them too')
+        for name in 'baseline-v1', 'map-v1':
+            self.assertLessEqual({*PILOT}, {*config.load(HERE.parent / f'profiles/{name}.json', 'profile')['tools']})
 
     def test_get_budget_and_every_answer_of_advance_agree(self):
         s = Night(self, used=57650)
@@ -258,7 +280,7 @@ class ServerTest(unittest.TestCase):
         self.assertIsNone(s.raw('surrender', reason='Insufficient time remaining.'), 'there is no answer')
         end = ending.read(s.folder)
         self.assertEqual({k: end[k] for k in end if k != 'at'}, dict(outcome='failure', reason='surrendered', by='server', simulated_seconds=180, detail='Insufficient time remaining.'))
-        for name, given in ('surrender', {}), ('get_budget', {}), ('get_sandstone', {}), ('advance', dict(seconds=5)), ('write_file', dict(path='a', content='b')), ('get_map', {}), ('nothing', {}):
+        for name, given in ('surrender', {}), ('get_budget', {}), ('get_resources', {}), ('advance', dict(seconds=5)), ('write_file', dict(path='a', content='b')), ('get_map', {}), ('nothing', {}):
             self.assertIsNone(s.raw(name, **given), name)
         self.assertEqual((s.asked, ending.read(s.folder)), ([], end))
         self.assertFalse((s.folder / 'workspace/a').exists())
@@ -268,10 +290,10 @@ class ServerTest(unittest.TestCase):
 
     def test_surrender_is_a_call_of_its_own(self):
         s = Night(self)
-        bad, body = s('batch', calls=[dict(tool='get_sandstone', args={}), dict(tool='write_file', args=dict(path='a', content='b')), dict(tool='surrender', args={})])
+        bad, body = s('batch', calls=[dict(tool='get_resources', args={}), dict(tool='write_file', args=dict(path='a', content='b')), dict(tool='surrender', args={})])
         self.assertEqual((bad, body['error']), (True, 'not_available_in_batch'))
         self.assertEqual((s.asked, (s.folder / 'workspace/a').exists()), ([], False), 'nothing was done before')
-        self.assertEqual(s('run_script', code='try:\n    surrender()\nexcept ToolError as error:\n    return [error.error["error"], get_sandstone()]'), (False, ['not_available_in_scripts', 7]))
+        self.assertEqual(s('run_script', code='try:\n    surrender()\nexcept ToolError as error:\n    return [error.error["error"], get_resources()]'), (False, ['not_available_in_scripts', STOCK]))
         self.assertEqual(s('batch', calls=[dict(tool='submit', args={})])[1]['error'], 'unknown_tool')
         self.assertIsNone(ending.read(s.folder))
 
@@ -288,11 +310,10 @@ class ServerTest(unittest.TestCase):
         s = Night(self)
 
         def ask(line):
-            s.asked.append(line)
             ending.claim(s.folder, 'failure', 'budget_exceeded', 'driver')
-            return '7'
+            return s.answer(line)
         s.server.mail.ask = ask
-        self.assertIsNone(s.raw('batch', calls=[dict(tool='get_sandstone', args={}), dict(tool='write_file', args=dict(path='a', content='b')), dict(tool='get_cots', args={})]))
+        self.assertIsNone(s.raw('batch', calls=[dict(tool='get_resources', args={}), dict(tool='write_file', args=dict(path='a', content='b')), dict(tool='get_orders', args={})]))
         self.assertEqual((len(s.asked), (s.folder / 'workspace/a').exists()), (1, False))
 
     def test_a_new_attempt_knows_nothing(self):
@@ -303,17 +324,17 @@ class ServerTest(unittest.TestCase):
 
     def test_the_history_of_calls(self):
         s = Night(self)
-        s('run_script', code='open("s.py", "w").write("return get_budget()")\nreturn get_sandstone()', args=dict(n=1))
+        s('run_script', code='open("s.py", "w").write("return get_budget()")\nreturn get_resources()', args=dict(n=1))
         s('run_script', file='s.py')
-        s('batch', calls=[dict(tool='get_sandstone', args={}), dict(tool='delete_file', args=dict(path='s.py'))])
+        s('batch', calls=[dict(tool='get_resources', args={}), dict(tool='delete_file', args=dict(path='s.py'))])
         s('advance', seconds=10)
         s('advance', seconds=0)
         events = s.events()
         self.assertEqual([e['seq'] for e in events], list(range(1, len(events) + 1)))
         calls = {e['seq']: e for e in events if e['event'] == 'tool_call'}
         self.assertEqual([(e['tool'], e['via'], e['within'] and calls[e['within']]['tool']) for e in calls.values()], [
-            ('run_script', None, None), ('get_sandstone', 'script', 'run_script'), ('run_script', None, None), ('get_budget', 'script', 'run_script'),
-            ('batch', None, None), ('get_sandstone', 'batch', 'batch'), ('delete_file', 'batch', 'batch'), ('advance', None, None), ('advance', None, None)])
+            ('run_script', None, None), ('get_resources', 'script', 'run_script'), ('run_script', None, None), ('get_budget', 'script', 'run_script'),
+            ('batch', None, None), ('get_resources', 'batch', 'batch'), ('delete_file', 'batch', 'batch'), ('advance', None, None), ('advance', None, None)])
         self.assertEqual(sorted(e['call'] for e in events if e['event'] == 'tool_result'), sorted(calls))
         first, second = [e for e in events if e['event'] == 'script']
         emptied, version = [e for e in events if e['event'] == 'file_version']      # open(..., 'w') empties it first
@@ -463,12 +484,12 @@ class ResultsTest(unittest.TestCase):
     def test_a_run_that_was_cut_off(self):
         """Nobody has claimed an end, there is no summary, and one call has no answer."""
         s = Night(self)
-        s('get_sandstone')
+        s('get_resources')
         s('advance', seconds=30)
         history.History(s.folder, 'server').note('tool_call', tool='advance', arguments={}, within=None, via=None)
         done = results.measure(s.folder)
         self.assertEqual((done['success'], done['outcome'], done['termination_reason'], done['simulated_seconds'], done['tokens']), (False, 'invalid', 'infrastructure_failure', 30, None))
-        self.assertEqual(done['mcp_calls'], dict(total=3, by_the_agent=dict(advance=2, get_sandstone=1), by_scripts_and_batches={}))
+        self.assertEqual(done['mcp_calls'], dict(total=3, by_the_agent=dict(advance=2, get_resources=1), by_scripts_and_batches={}))
         self.assertTrue(done['missing'])
         self.assertEqual([e['event'] for e in s.events()][-2:], ['unanswered', 'outcome'])
         n = len(s.events())

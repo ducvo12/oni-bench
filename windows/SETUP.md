@@ -20,7 +20,7 @@ Optional environment variables, for example `setx ONI_GAME_DIR "D:\SteamLibrary\
 
 ```powershell
 headless\v0.6\build.ps1          # the mod, and its offline tests
-bench-runner\game\build.ps1      # the runner. Needs the mod from the first step
+bench-runner\game\build.ps1      # the runner and ONIBench.exe. Needs the mod from the first step
 dashboard\build.ps1              # the viewer and its tests
 ```
 
@@ -60,6 +60,8 @@ so results on another save are not comparable with it. Then `bench-runner\game\b
 First Night needs a new colony of its own, registered with its seed: [bench-runner/README.md](bench-runner/README.md#first-night).
 
 ## 6. A live run
+
+First Night: start `bench-runner\ONIBench.exe` and follow **Settings**, then **New benchmark**, see [the dashboard](bench-runner/README.md#the-dashboard). Everything can also be done here:
 
 ```powershell
 bench-runner\game\BenchRunner.exe preflight            # lists everything that blocks a run. Starts nothing

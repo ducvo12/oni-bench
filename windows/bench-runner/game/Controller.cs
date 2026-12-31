@@ -2,6 +2,7 @@
 // "check" reads files. "preflight" also looks at running processes and the approval. "attend" starts ONI through Steam.
 // "attend rehearse" plays the profile's script. "attend trial" plays ../agent/contestant.py. Both use the same tools and limits.
 // --config and --set choose the settings, see ../agent/config.py. Without them it is the five-cot run with baseline-v1.
+// --operator <folder> is how the dashboard starts an attempt, see ../app/desk.py. Its approval covers one attempt and stands for the files that a person at the keyboard gives.
 // An objective with an evaluation, such as First Night, ends with the first claim of ending.json. See Ending.cs.
 using System;
 using System.Collections.Generic;
@@ -21,7 +22,10 @@ namespace BenchRun {
         static readonly string Here=AppDomain.CurrentDomain.BaseDirectory;
         static string At(string name){return Path.GetFullPath(Path.Combine(Here,name));}
         static readonly string Mods=Path.Combine(Outside.Klei,"mods"),Installed=Path.Combine(Mods,@"Local\BenchHeadless");
-        static readonly string Staged=At("RunHelper.dll"),Helper=Path.Combine(Installed,"RunHelper.dll"),Receipt=Path.Combine(Outside.Pilot,"attempt.id"),StopFile=Path.Combine(Outside.Pilot,"STOP");
+        static readonly string Staged=At("RunHelper.dll"),Helper=Path.Combine(Installed,"RunHelper.dll"),StopFile=Path.Combine(Outside.Pilot,"STOP");
+        static string desk;                     // the folder of the attempt in the dashboard, or null for a run from the command line
+        static string Receipt {get{return Path.Combine(desk??Outside.Pilot,"attempt.id");}}
+        static bool Stopped {get{return File.Exists(StopFile) || desk!=null && File.Exists(Path.Combine(desk,"STOP"));}}
 
         static void Require(bool ok,string why){if(!ok)throw new InvalidOperationException(why);}
         static string Hash(string file){
@@ -139,14 +143,15 @@ namespace BenchRun {
             Require(File.Exists(Staged) && File.ReadAllText(At("expected.txt")).Split('|').Length==2,"Build first");
         }
         static bool Approved(){
-            return File.Exists(Outside.Approval) && Regex.IsMatch(File.ReadAllText(Outside.Approval),@"^[ \t]*APPROVED[ \t]*\r?$",RegexOptions.Multiline);
+            string given=desk==null?Outside.Approval:Path.Combine(desk,"approval.txt");
+            return File.Exists(given) && Regex.IsMatch(File.ReadAllText(given),@"^[ \t]*APPROVED[ \t]*\r?$",RegexOptions.Multiline);
         }
         // Every blocker, not just the first.
         static List<string> Blockers(Chosen c){
             var no=new List<string>();
             try{Check(c);}catch(Exception e){no.Add(e.Message);}
-            if(!Approved())no.Add("This attempt is not approved (start-approval.txt)");
-            if(File.Exists(StopFile))no.Add("STOP file present");
+            if(!Approved())no.Add("This attempt is not approved ("+(desk==null?"start-approval.txt":"dashboard")+")");
+            if(Stopped)no.Add("STOP file present");
             if(File.Exists(Receipt))no.Add("Already attempted. attempt.id is moved away only with a new approval");
             foreach(string p in new[]{Outside.Game,"Stock","LadderHost","Probe","Terra","DigPilot","CotPilot"})
                 foreach(var q in Process.GetProcessesByName(p))no.Add(p+" is running, PID "+q.Id);
@@ -196,6 +201,7 @@ namespace BenchRun {
         static Dictionary<string,string> Get(Session s,string name){return Facts.Parse(Read(s,name));}
         // An approval holds the session ID. For the order it also holds the place, so it cannot approve another one.
         static bool Gate(Session s,string step,string more=""){
+            if(desk!=null && step!="review")return true;         // the notice about mods is for a person to read, also here
             string f="allow-"+step;
             return File.Exists(s.At(f)) && s.Fresh(f,30) && Read(s,f).Trim()==s.Id+more;
         }
@@ -245,6 +251,10 @@ namespace BenchRun {
             Require(no.Count==0,"BLOCKED\n  "+String.Join("\n  ",no.ToArray()));
             var s=Session.Create(c.Source);
             File.WriteAllText(s.At("config.json"),c.Text);
+            if(desk!=null){
+                File.Move(Path.Combine(desk,"approval.txt"),Path.Combine(desk,"approval.used"));         // for this one attempt
+                File.WriteAllText(Path.Combine(desk,"session"),s.Folder);
+            }
             Process game=null,agent=null;
             var step=Step.Load;
             bool review=false,helper=false,loading=false,submitted=false;
@@ -283,7 +293,7 @@ namespace BenchRun {
                 while(Session.Now<deadline){
                     Thread.Sleep(step==Step.Playing?30:150);
                     s.Pulse();
-                    Require(!File.Exists(StopFile) && (step==Step.Close || !s.Cancelled),"Stopped by the operator");
+                    Require(!Stopped && (step==Step.Close || !s.Cancelled),"Stopped by the operator");
                     if(File.Exists(s.At("host.error")))throw new Exception("Helper: "+Read(s,"host.error"));
                     if(game==null){
                         if(!File.Exists(s.At("attached")) || !File.Exists(s.At("host.id")))continue;
@@ -446,7 +456,7 @@ namespace BenchRun {
                 Require(prior=="Closed","Timed out in "+step);
             }catch(Exception e){
                 // Before the stop file, so that everybody else finds an attempt that is over already.
-                if(c.Judged){if(File.Exists(StopFile) || s.Cancelled)claim("stopped","operator_abort",e.Message);else claim("invalid","infrastructure_failure",e.Message);}
+                if(c.Judged){if(Stopped || s.Cancelled)claim("stopped","operator_abort",e.Message);else claim("invalid","infrastructure_failure",e.Message);}
                 Console.WriteLine("STOPPED "+e.Message);
                 File.WriteAllText(s.At("run.error"),e.ToString());
                 throw;
@@ -484,9 +494,14 @@ namespace BenchRun {
                     if(!saved)Console.WriteLine("This session has no config.json, so it is from before configs. Using the default save");
                     Restored(old,saved?new Chosen(File.ReadAllText(old.At("config.json"))):Choose(new string[0]));return 0;
                 }
-                int fixedPart=mode=="attend"?2:1;
+                int fixedPart=mode=="attend"?2:1,at=Array.IndexOf(args,"--operator");
+                if(at>=fixedPart){
+                    Require(at+1<args.Length && Directory.Exists(args[at+1]),"--operator needs the folder of an attempt");
+                    desk=Path.GetFullPath(args[at+1]);
+                    args=args.Take(at).Concat(args.Skip(at+2)).ToArray();
+                }
                 Require(mode=="check" || mode=="preflight" || mode=="attend" && args.Length>1 && (args[1]=="rehearse" || args[1]=="trial"),
-                    "Use check, preflight, attend rehearse or attend trial, each with optional --config <name> and --set key=value, or cleanup <session>");
+                    "Use check, preflight, attend rehearse or attend trial, each with optional --config <name>, --set key=value and --prompt <file>, or cleanup <session>");
                 Chosen c;
                 try{c=Choose(args.Skip(fixedPart).ToArray());}catch(InvalidOperationException e){Console.WriteLine(e.Message);return 2;}
                 Console.WriteLine(c.Line);

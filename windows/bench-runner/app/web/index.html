@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ONI Bench</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="app.css">
+<script src="theme.js"></script>
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header id="top">
+  <a class="brand" href="#/">ONI Bench</a>
+  <nav id="nav" aria-label="Pages"></nav>
+  <a id="now" class="now" hidden></a>
+  <label class="theme">Theme <select id="theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+</header>
+<main id="page" tabindex="-1"></main>
+<div id="toasts" role="status" aria-live="polite"></div>
+</body>
+</html>

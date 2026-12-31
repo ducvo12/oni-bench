@@ -81,7 +81,7 @@ def measure(folder):
     scripts = [e for e in events if e['event'] == 'script_ended']
     account, final = load(folder / 'codex/account.json') or {}, summary.get('windowsAtTheEnd')
     result = dict(
-        session=folder.name, config=run['config'], config_id=run['id'], settings=run['settings'], save={k: run['save'].get(k) for k in ('seed', 'sha256')},
+        session=folder.name, config=run['config'], config_id=run['id'], settings=run['settings'], custom_prompt='prompt' in run, save={k: run['save'].get(k) for k in ('seed', 'sha256')},
         success=end['outcome'] == 'success', outcome=end['outcome'], termination_reason=end['reason'], detail=end['detail'], ended_by=end['by'],
         simulated_seconds=known(simulated, 'the simulated time: the attempt had not begun'),
         wall_seconds=known(round(end['at'] - count['at'], 3) if count else None, 'the real time: the model was not asked'),

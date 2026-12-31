@@ -1,4 +1,4 @@
-# Copies the MCP design, then builds the in-game helper and BenchRunner.exe. Installs nothing, reads game files only, never starts Steam or ONI.
+# Copies the MCP design, then builds the in-game helper, BenchRunner.exe and ONIBench.exe. Installs nothing, reads game files only, never starts Steam or ONI.
 #   .\build.ps1            compile and check the contract with the installed game
 #   .\build.ps1 -Check     also check the start save and the installed bridge, which SETUP.md sets up
 param([switch]$Check)
@@ -35,6 +35,9 @@ if($LASTEXITCODE){throw 'Runner build failed'}
 # The same runner for tests\test_run.py: temporary folders, stand-in game and Codex
 & $c /nologo /warn:4 /define:TEST /target:exe /main:BenchRun.Controller /out:Rehearsal.exe @forms Controller.cs Ending.cs Rehearsal.cs $facts "$base\Runner.cs" "$base\Session.cs"
 if($LASTEXITCODE){throw 'Rehearsal build failed'}
+# The icon in the notification area, beside the folder app that it starts
+& $c /nologo /warn:4 /warnaserror+ /target:winexe /out:..\ONIBench.exe @forms ..\app\ONIBench.cs
+if($LASTEXITCODE){throw 'Tray build failed'}
 if($Check){
     & .\BenchRunner.exe check
     if($LASTEXITCODE){throw 'File check failed'}

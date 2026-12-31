@@ -367,7 +367,7 @@ class Judge:
         if ending.there(folder):
             return True
         if g['clock'] >= (self.limit if scenario == 'fn_exact' else self.start + 60):
-            g.update(cots=g['cots'] + g['plans'], plans=[])
+            g.update(cots=[*dict.fromkeys(g['cots'] + g['blueprints'])], plans=[])
         end = ('failure', 'duplicant_death', 'Größe') if scenario == 'fn_death' and g['clock'] >= self.start + 100 else ('success', 'barracks_completed', 'cots') if len(g['cots']) >= self.cots \
             else ('failure', 'simulation_deadline', None) if g['clock'] >= self.limit else None
         if end:
@@ -378,7 +378,7 @@ class Judge:
 def game():
     judge = Judge()
     tree, school, will, shifts, pod, watch, blueprints, wrecks, swept, mops, levels, crops = Research(), Skills(), Chores(), Schedules(), Pod(), Watch(), [], set(), set(), set(), {}, {}
-    g = dict(phase='Ready', note='Ready', clock=76.1, goal=0, done=0, stock=820.0, digs=set(), plans=[], cots=[], dug=0)
+    g = dict(phase='Ready', note='Ready', clock=76.1, goal=0, done=0, stock=820.0, digs=set(), plans=[], cots=[], dug=0, blueprints=blueprints)
 
     def report():
         running = g['phase'] == 'Running'

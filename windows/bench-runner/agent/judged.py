@@ -111,7 +111,7 @@ def begin(folder, run):
     """The prompt of a new attempt. Its first line in the history"""
     text = contestant.prompt(folder, run)
     history.History(folder, 'driver').note('attempt', session=folder.name, config=run['config'], config_id=run['id'], settings=run['settings'], save={k: run['save'][k] for k in ('seed', 'sha256')},
-                                           evaluation=run['evaluation'], prompt_sha256=hashlib.sha256((folder / 'prompt.txt').read_bytes()).hexdigest())
+                                           evaluation=run['evaluation'], custom_prompt='prompt' in run, prompt_sha256=hashlib.sha256((folder / 'prompt.txt').read_bytes()).hexdigest())
     return text
 
 

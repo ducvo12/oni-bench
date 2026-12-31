@@ -29,6 +29,9 @@ game\BenchRunner.exe attend trial --config my-run                      # configs
 | `speed` | 1, 2 or 3 |
 | `game_seconds`, `tokens`, `wall_minutes` | 1 to 1800, 1000 to 2000000, 1 to 120 |
 
+`--prompt <text file>` replaces the prompt of an objective with an evaluation, with the same `{names}` for the budgets. The rules stay the same, `config.json` keeps the exact text, and the result
+has `custom_prompt: true`.
+
 Anything unknown, missing, out of range or not matching (tools, save, bridge, model) prints `INVALID` and stops before a session exists. Nothing is replaced by
 a default. The session folder gets `config.json` with every value, version and file hash. The contestant uses only that file and refuses if anything changed.
 The 50% usage-window guard, the subscription check and the approvals cannot be configured.
@@ -369,7 +372,8 @@ a run records the hash of every file it uses. Build again after a change there. 
 is `research/mcp-design.md`, "First Night phase one". Nothing of it is active for other configs. **It has only been tested offline, with stand-ins for the game, Codex and the model.**
 
 GPT-6.2 Sol low, web on, 3x, 599 simulated seconds, 200000 tokens and 30 minutes. `--set` changes these as usual and the prompt follows, but `web` has to stay on, because the prompt mentions it. The profile
-`first-night` has the tools of `map-v1` with `surrender` instead of `submit`, and `get_budget`. The rules are in `objectives/first-night.json`. The profile has no fixed script, so `attend rehearse` refuses it.
+`first-night` has 42 tools: those of `map-v1` without `get_sandstone`, `get_cots` and `build_cot`, which were shortcuts for the pilot, with `surrender` instead of `submit`, and with `get_budget`. The
+three do not exist for the agent in any way, also not in `batch` or `run_script`. The rules are in `objectives/first-night.json`. The profile has no fixed script, so `attend rehearse` refuses it.
 
 ### The start save
 
@@ -435,6 +439,30 @@ All of this is in the session folder. The agent can only reach `workspace` in it
 
 - The private reasoning of the model is not kept, neither here nor in `codex/events.jsonl`. Codex gives the queries of web searches and the pages that were opened, but not the results.
 
+## The dashboard
+
+`ONIBench.exe` puts an icon in the notification area and opens a local web page in the browser. There an attempt of First Night is made, approved, watched and stopped. The other experiments and the
+command line work as before. **The dashboard has only been tested offline, with the stand-ins.**
+
+- **New benchmark** starts with the official values and marks everything that differs. A changed prompt makes the attempt a custom experiment. A preset keeps a whole configuration under a name.
+- **Create attempt starts nothing.** The page of the attempt shows what would stop a start, the settings and the exact prompt. A live start needs the tick for this one attempt. It takes the place of
+  `start-approval.txt`, `allow-load`, `allow-warm` and `allow-run`. ONI's notice about changed mods still waits for a person, on the same page.
+- **Stop** ends an attempt as `operator_abort`. It cannot be continued.
+- **Settings** has the checks of `SETUP.md`, the start save, and the notifications. They come up on the page and from the tray icon, and as notifications of the browser if you allow it. Gameplay milestones are off at first.
+- **Exit** in the menu of the icon ends the icon and the background program. A running attempt goes on with all of its limits, and ONI Bench finds it again at the next start. The same holds for closing the browser.
+- **Start at sign-in** in that menu is off at first. It is one entry of this user in the registry, `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\ONIBench`.
+
+| Program | Task |
+|---|---|
+| `ONIBench.exe` (`app/ONIBench.cs`) | the icon, notifications on the desktop, start and end of the background program |
+| `app/service.py` | the web server. Only on 127.0.0.1, with a key that is new at every start. The icon opens the page with it, so open the page from there |
+| `app/desk.py` | settings, presets, attempts, notifications |
+| `app/web/` | the pages. No libraries, nothing from the internet |
+| `game/BenchRunner.exe` | plays each attempt in a process of its own, started with `attend trial --config ... --operator <folder of the attempt>` |
+
+Everything of the dashboard is in `%USERPROFILE%\ONI-Bench\Dashboard`, the sessions stay in `BenchRunnerLogs`. The agent sees neither. If the page does not open, read `service.log` there.
+`ONIBench.exe --status` prints the state, `--quit` ends the background program, `--quiet` starts without the browser.
+
 ## What needs game-side support first
 
 - **Any new game action.** The controller handles `get_sandstone`, `get_cots`, `dig`, `build_cot`, `wait`, `submit` (`run-calls/1`), and `get_map`, `get_status`, `get_reports`, `get_resources`, `get_buildable`, `get_orders`, `find`, `get_research`, `set_research`, `get_skills`, `learn_skill`, `get_chore_priorities`, `set_chore_priority`, `get_schedules`, `set_schedule`, `get_printables`, `choose_printable`, `dig_area`, `place`, `drag`, `cancel_area`, `cancel_ids`, `deconstruct_area`, `deconstruct_ids`, `prioritize_area`, `prioritize_ids`, `harvest_area`, `harvest_ids`, `sweep_area`, `sweep_ids`, `mop_area`, `move_dupes`, `move_debris`, `advance`, `get_configure`, `configure`, `inspect_cell`, `inspect_id` and `inspect_dupe` for profiles with `run-calls/1+map+status+reports+resources+buildable+configure+inspect+orders+find+research+skills+printables+dig+build+cancel+deconstruct+priority+harvest+sweep+mop+chores+schedules+move+advance`. A profile can rename, combine
@@ -452,6 +480,7 @@ All of this is in the session folder. The agent can only reach `workspace` in it
 - Approvals: `start-approval.txt` with a line `APPROVED`, then `allow-load`, `allow-review`, `allow-warm`, `allow-run` in the session folder, each holding the
   session ID. All are the owner's to give, never an agent's. `start-approval.txt` does not name a config, so read the `Config` line before `allow-load`. `allow-run` covers the session, the
   final save in the session folder and closing ONI. `attempt.id` blocks a second run.
+- An attempt from the dashboard has its own `approval.txt`, `attempt.id` and `STOP` in its folder in `Dashboard\attempts`. The approval is used up by the start. The `STOP` here stops it too.
 - Afterwards the session folder holds `config.json`, `prompt.txt`, `calls.log` (every call, clock, reason), `final.state`, `codex/summary.json`,
   `codex/events.jsonl` and `Bench-<id>.sav`. Create `STOP` here to stop. `BenchRunner.exe cleanup <session>` removes the helper if ONI had to be closed by hand.
 

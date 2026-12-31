@@ -1,0 +1,42 @@
+// Home: the attempt that is running, and the recent ones.
+import { act, api, count, date, fill, h, outcome, seconds, span } from './ui.js';
+import { budgets } from './attempt.js';
+
+export function open(page) {
+  const active = h('section'), recent = h('section'), low = h('p.note.warn', { hidden: true });
+  page.append(h('h1', {}, 'Benchmarks'), low, active, recent);
+  let shown = '', strip = null;
+  return {
+    update(state) {
+      low.hidden = !state.disk.low;
+      low.textContent = `Only ${(state.disk.free / 1e9).toFixed(1)} GB of disk space are left. Runs are kept until you delete them.`;
+      const a = state.active;
+      if (!a) { strip = null; active.dataset.id = ''; fill(active); }
+      else {
+        if (active.dataset.id !== a.id) {
+          active.dataset.id = a.id;
+          strip = budgets();
+          fill(active, h('div.card.running', {}, h('div.row', {}, h('div', {}, h('h2', {}, a.name), h('p.stage')), h('div.buttons', {}, h('a.button', { href: '#/attempt/' + a.id }, 'Open'),
+            h('button', { onclick: act(() => api(`attempts/${a.id}/stop`, {})) }, 'Stop'))), strip.element));
+        }
+        active.querySelector('.stage').textContent = a.stopping ? 'Stopping' : a.stage;
+        strip.update(a);
+      }
+      const key = JSON.stringify(state.attempts.map(x => [x.id, x.state, x.outcome]));
+      if (key === shown) return;
+      shown = key;
+      fill(recent, h('h2', {}, 'Recent attempts'), state.attempts.length ? table(state.attempts.slice(0, 20)) : h('div.empty', {}, h('p', {}, 'No attempts yet.'), h('a.button.primary', { href: '#/new' }, 'New benchmark')));
+    }
+  };
+}
+
+function table(attempts) {
+  const go = a => () => { location.hash = '#/attempt/' + a.id; };
+  return h('div.scroll', {}, h('table.runs', {}, h('thead', {}, h('tr', {}, ['Attempt', 'Outcome', 'Model', 'Simulated', 'Real time', 'Tokens', 'Created'].map((t, n) => h('th' + (n > 2 && n < 6 ? '.n' : ''), {}, t)))),
+    h('tbody', {}, attempts.map(a => {
+      const r = a.result || {};
+      return h('tr', { onclick: go(a) }, h('td', {}, h('a', { href: '#/attempt/' + a.id }, a.name), a.custom ? h('span.tag', { title: 'The prompt was changed' }, 'Custom') : null),
+        h('td', {}, a.state === 'over' ? outcome(a.outcome) : h('span.mark.quiet', {}, a.state === 'running' ? 'Running' : 'Not started')),
+        h('td', {}, `${a.settings.model} · ${a.settings.effort}`), h('td.n', {}, seconds(r.simulated_seconds)), h('td.n', {}, span(r.wall_seconds)), h('td.n', {}, count(r.tokens)), h('td', {}, date(a.created)));
+    }))));
+}

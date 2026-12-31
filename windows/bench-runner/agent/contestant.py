@@ -77,11 +77,16 @@ def map_text(raw):
     return '\n'.join(out)
 
 
-def prompt(folder, run):
-    want, text = run['settings'], config.load_objective(config.PROJECT / run['objective'])[1]
+def filled(run):
+    """The prompt with the budgets of the run, all but {map}, which only the game knows"""
+    want, text = run['settings'], run.get('prompt') or config.load_objective(config.PROJECT / run['objective'])[1]
     for key in 'game_seconds', 'wall_minutes':
         text = text.replace('{%s}' % key, str(want[key]))
-    text = text.replace('{tokens}', f'{want["tokens"]:,}')
+    return text.replace('{tokens}', f'{want["tokens"]:,}')
+
+
+def prompt(folder, run):
+    text = filled(run)
     if '{map}' in text:
         text = text.replace('{map}', map_text((folder / 'map').read_text(encoding='utf-8-sig')))
     whole, file = f'{session_of(run)[2]}\n\n{text}\n', folder / 'prompt.txt'

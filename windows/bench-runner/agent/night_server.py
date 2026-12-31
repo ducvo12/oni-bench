@@ -1,4 +1,5 @@
 """The MCP server of the profile first-night: the tools of map_server.py with surrender instead of submit, get_budget, and the budget with every answer of advance.
+The three shortcuts of the pilot are not there, neither for the agent nor for its scripts and batches: get_resources, find, get_orders and build do the same.
 
     python -B night_server.py <session folder>
 
@@ -28,6 +29,7 @@ BUDGET = dict(name='get_budget', description='\n\n'.join([
     'No simulated time passes. Every answer of `advance` has the same in `budget`.',
     'Tokens are counted when the model has finished a reply, so the one that you are writing now is not included yet. Input counts again with every reply, with the descriptions and answers of tools, and output includes reasoning.']),
     inputSchema=dict(type='object', additionalProperties=False, properties={}))
+PILOT = 'get_sandstone', 'get_cots', 'build_cot'
 AFTER = '`budget` is what `get_budget` returns, at the end of this call. If the attempt ends while time runs, there is no answer.'
 
 
@@ -71,7 +73,7 @@ class NightServer(map_server.MapServer):
             if tool['name'] == 'advance':
                 return dict(tool, description=f'{tool["description"]}\n\n{AFTER}')
             return dict(tool, description=tool['description'].replace('submit', 'surrender')) if tool['name'] in ('batch', 'run_script') else tool
-        self.session.tools = [changed(t) for t in self.session.tools] + [BUDGET]
+        self.session.tools = [changed(t) for t in self.session.tools if t['name'] not in PILOT] + [BUDGET]       # every way of calling a tool looks here
 
     def own_files(self):
         return Files(self.mail.folder, self.log_book)

@@ -1,10 +1,11 @@
 """Turns an experiment config into the exact settings of one run. Anything unknown, missing or unsuitable is an error, never a default.
 
     python -B config.py list
-    python -B config.py show [--config <name or .json path>] [--set key=value ...]
+    python -B config.py show [--config <name or .json path>] [--set key=value ...] [--prompt <text file>]
 
 Without --config it is configs/five-cots.json, with the profile baseline-v1. A config belongs to the library folder around it:
-<library>/configs, profiles, objectives and saves.json. Nothing here contacts an account, a model, Steam or ONI.
+<library>/configs, profiles, objectives and saves.json. --prompt replaces the text of an objective with an evaluation, with the
+same {names} for the budgets, and marks the run as a custom experiment. The evaluation stays the same. Nothing here contacts an account, a model, Steam or ONI.
 """
 import hashlib
 import json
@@ -28,6 +29,7 @@ ALWAYS = ('bench-runner/agent/codex.py bench-runner/agent/contestant.py bench-ru
 # An objective can have a file <name>.json beside its text. Then the game itself evaluates the attempt, and these are the rules. See game/Evaluation.cs and ending.py.
 EVALUATION = dict(evaluator=str, duplicants=int, cots=int, warmup_seconds=int, web=bool)
 JUDGED = [f'bench-runner/agent/{n}.py' for n in ('judged', 'ending', 'history', 'results')]
+PROMPT = 20000              # characters of a prompt that the operator has written
 NAME = '[a-z0-9][a-z0-9.-]{0,40}'
 
 
@@ -81,7 +83,7 @@ def options(argv):
     rest, config, sets, words = [], None, {}, list(argv)
     while words:
         word = words.pop(0)
-        if word not in ('--config', '--set'):
+        if word not in ('--config', '--set', '--prompt'):
             rest.append(word)
             continue
         need(words, f'{word} needs a value')
@@ -89,6 +91,10 @@ def options(argv):
         if word == '--config':
             need(config is None, '--config was given twice')
             config = value
+            continue
+        if word == '--prompt':
+            need('prompt' not in sets, '--prompt was given twice')
+            sets['prompt'] = prompt_file(Path(value))
             continue
         key, equals, text = value.partition('=')
         need(equals and key in KEYS and key not in sets, f'--set {value}: use key=value, each key once. Keys: {", ".join(KEYS)}')
@@ -132,9 +138,32 @@ def load_objective(path):
     """First line "needs: tool tool", then a line ---, then the prompt with {game_seconds}, {tokens}, {wall_minutes} and {map} where wanted."""
     head, line, text = path.read_text(encoding='utf-8-sig').partition('\n---\n')
     need(line and head.startswith('needs:') and '\n' not in head and text.strip(), f'objective {path.name} must start with "needs: ..." and a line ---')
-    unknown = set(re.findall(r'\{(\w*)\}', text)) - {'game_seconds', 'tokens', 'wall_minutes', 'map'}
-    need(not unknown, f'objective {path.name}: unknown {sorted(unknown)}')
+    names_in(text, f'objective {path.name}')
     return head[6:].split(), text
+
+
+def names_in(text, what):
+    unknown = set(re.findall(r'\{(\w*)\}', text)) - {'game_seconds', 'tokens', 'wall_minutes', 'map'}
+    need(not unknown, f'{what}: unknown {sorted(unknown)}')
+
+
+def prompt_file(path):
+    need(path.is_file() and path.stat().st_size <= 4 * PROMPT, f'the prompt file is missing or too long: {path.name}')
+    try:
+        return path.read_text(encoding='utf-8-sig')
+    except ValueError:
+        raise Invalid(f'the prompt file is not UTF-8: {path.name}') from None
+
+
+def custom_prompt(asked, objective, rules):
+    """The text of the operator, or None for the official one. Its numbers come from the settings, like those of the official text."""
+    if asked is None:
+        return None
+    text = asked.replace('\r\n', '\n').strip()
+    need(rules, 'only an objective with an evaluation can have another prompt')
+    need(0 < len(text) <= PROMPT, f'the prompt must have 1 to {PROMPT} characters')
+    names_in(text, 'the prompt')
+    return None if text == load_objective(objective)[1].strip() else text
 
 
 def evaluation_of(objective, want, profile, save):
@@ -188,7 +217,8 @@ def settings_of(config, sets):
 
 
 def resolve(config=DEFAULT, sets=None):
-    sets = sets or {}
+    sets = dict(sets or {})
+    asked = sets.pop('prompt', None)
     want, sources = settings_of(config, sets)
     library = sources[0].parent.parent
 
@@ -216,13 +246,14 @@ def resolve(config=DEFAULT, sets=None):
     start = inside(PROJECT / save['path'])
     need(start.suffix == '.sav' and digest(start) == save['sha256'], f'save {want["save"]} is not the listed file')
     rules, judge = evaluation_of(objective, want, profile, save)
+    text = custom_prompt(asked, objective, rules)
     check_model(want)
 
     files = [*sources, file, server, *uses, *([script] if script else []), objective, save_list(library).resolve(), *(inside(PROJECT / f) for f in ALWAYS), *([judge, *(inside(PROJECT / f) for f in JUDGED)] if rules else [])]
     out = dict(runner=VERSION, config=sources[0].stem, overrides=sets, settings=want,
                profile=dict(profile, server=relative(server), uses=[relative(u) for u in uses], rehearsal=relative(script) if script else None,
                             **(dict(answer_tokens=answer) if answer else {})),
-               objective=relative(objective), save=save, **(dict(evaluation=rules) if rules else {}), files={relative(f): digest(f) for f in files})
+               objective=relative(objective), save=save, **(dict(evaluation=rules) if rules else {}), **(dict(prompt=text) if text else {}), files={relative(f): digest(f) for f in files})
     return dict(out, id=identity(out))
 
 
