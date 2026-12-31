@@ -256,6 +256,7 @@ class DeskTest(unittest.TestCase):
 
     def test_nothing_private_on_the_page(self):
         self.assertEqual(desk.plain('for some.body@mail.example.com with sk-abcdefghijklmnop1234 and eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.x'), 'for <private> with <private> and <private>')
+        self.assertEqual(desk.plain('see C:\\Users\\some.body\\a.log, "c:\\\\users\\\\other\\\\b" and D:/Users/third/c'), 'see ~\\a.log, "~\\\\b" and ~/c')
 
     def test_a_process_is_more_than_its_number(self):
         p = subprocess.Popen([sys.executable, '-c', 'input()'], stdin=subprocess.PIPE)
@@ -397,6 +398,7 @@ class Program:
         self.data = test.room / 'Dashboard'
         env = dict(os.environ, RUN_REHEARSAL=str(test.room), RUN_STANDIN=str(HERE / 'standin.py'), RUN_SCENARIO=scenario)
         self.p = subprocess.Popen([sys.executable, '-B', str(HERE.parent / 'app/service.py'), '--data', str(self.data), '--runner', str(REHEARSAL)], env=env, stdin=subprocess.DEVNULL, creationflags=desk.QUIET)
+        test.addCleanup(self.clear)
         test.addCleanup(self.kill)
         end = time.monotonic() + 20
         while True:
@@ -410,6 +412,15 @@ class Program:
     def kill(self):
         self.p.kill()
         self.p.wait()
+
+    def clear(self):
+        """Ends what a test has left running. A hold would keep it for ever."""
+        left = [a for a in map(desk.load, (self.data / 'attempts').glob('*/attempt.json')) if a and a['state'] == 'running' and desk.since(a['pid']) == a['since']]
+        for a in left:
+            (self.data / 'attempts' / a['id'] / 'STOP').write_text('stop')
+        end = time.monotonic() + 60
+        while time.monotonic() < end and any(desk.since(a['pid']) == a['since'] for a in left):
+            time.sleep(.1)
 
     def ask(self, path, body=None, status=200):
         c = http.client.HTTPConnection('127.0.0.1', self.note['port'], timeout=120)
@@ -523,9 +534,13 @@ class PlayTest(test_run.RunTest):
         p.ask(f'attempts/{a["id"]}/start', dict(approve=True))
         return a['id']
 
+    @staticmethod
+    def where(p, key):
+        return Path(p.data.joinpath('attempts', key, 'session').read_text(encoding='utf-8-sig'))
+
     def of(self, p, key):
-        """(session, history, everything that is kept of the run as one text)"""
-        session = Path(p.data.joinpath('attempts', key, 'session').read_text(encoding='utf-8-sig'))
+        """(session, history, everything that is kept of the run as one text). Only for one that is over"""
+        session = self.where(p, key)
         return session, history.lines(session)[0], ''.join(f.read_text(encoding='utf-8', errors='replace') for f in session.rglob('*') if f.is_file())
 
     def test_a_hold_inside_an_advance(self):

@@ -136,8 +136,17 @@ class History:
 
 def lines(folder):
     """(the events, how many lines are broken)"""
+    return read(Path(folder) / 'history.jsonl')
+
+
+def rows(path):
+    """The lines of another such file, without broken ones"""
+    return read(path)[0]
+
+
+def read(path):
     try:
-        with open(Path(folder) / 'history.jsonl', 'rb') as f:
+        with open(path, 'rb') as f:
             raw = [line for line in f if line.strip()]
     except FileNotFoundError:
         return [], 0

@@ -5,15 +5,18 @@ its first moment and, once it is over, its last one, both on time.monotonic(), w
 the intervals, so those that overlap are taken off once. The limit of the driver, get_budget, advance, the history and the results all ask here.
 
     allowance     waits for the operator because of the subscription's usage. Its file is gone afterwards and the beginning of the attempt moves instead, so nothing is left of it
-    technical     waits for the operator after a technical failure
+    technical     waits for the operator after a technical failure. Nothing is left of it either
     inspection    waits for the operator before an advance
-    checkpoint    the runner saves the colony
+    checkpoint    the runner saves the colony and looks whether the save is whole
+
+The last two are written by game/Watcher.cs. They stay, so that the results can say how long each took.
 """
 from pathlib import Path
 import time
 import uuid
 
 FOLDER = 'clock'
+_over = {}                  # An interval that has its end never changes, and a long attempt has hundreds of them.
 
 
 def begin(folder, kind, at=None):
@@ -34,11 +37,16 @@ def spans(folder):
     """[(kind, first moment, last moment or None)]"""
     out = []
     for path in (Path(folder) / FOLDER).glob('*.*'):
-        try:
-            first, *last = map(float, path.read_text(encoding='ascii').split())
-        except (OSError, ValueError):
-            continue                # being written or gone at this moment
-        out.append((path.name.partition('.')[0], first, last[0] if last else None))
+        span = _over.get(path)
+        if span is None:
+            try:
+                first, *last = map(float, path.read_text(encoding='ascii').split())
+            except (OSError, ValueError):
+                continue            # being written or gone at this moment
+            span = path.name.partition('.')[0], first, last[0] if last else None
+            if last:
+                _over[path] = span
+        out.append(span)
     return out
 
 

@@ -18,10 +18,18 @@ namespace BenchRun {
     internal static class Identity {
         sealed class Holder {public GameObject Go;public int Turn=1;public string Was;}         // Was: the key that it has from before it grew up
         static readonly Dictionary<int,Holder> holders=new Dictionary<int,Holder>();
+        // While the operator's snapshot is taken: everything gets the key that a tool would give it now, but nothing is remembered. So no later answer is another one.
+        public static bool Silent {set{silent=value;ahead=0;}}
+        static bool silent;
+        static int ahead;
         // The reference stays after the object is destroyed, so a second one with the same number is noticed.
         public static string Of(GameObject go){
             int id=go.GetInstanceID();
             Holder h;
+            if(silent){
+                if(!holders.TryGetValue(id,out h))return "o"+id;
+                return System.Object.ReferenceEquals(h.Go,go) || h.Go?h.Was??"o"+id+(h.Turn==1?"":"g"+h.Turn):"o"+id+"g"+(h.Turn+1);
+            }
             if(!holders.TryGetValue(id,out h))holders.Add(id,h=new Holder{Go=go});
             else if(!System.Object.ReferenceEquals(h.Go,go) && !h.Go){h.Go=go;h.Turn++;h.Was=null;}
             return h.Was??"o"+id+(h.Turn==1?"":"g"+h.Turn);
@@ -49,7 +57,8 @@ namespace BenchRun {
         }
         public static void Swept(Clearable item){if(item)Renew(item);}                              // it is called only for a new mark
         public static void Relocated(Movable item){if(item)Renew(item);}                            // also for a piece that is taken from a marked stack
-        public static int Of(Movable item){return marks.GetValue(item,k=>new Mark{Number=++numbers}).Number;}  // never 0, because a marker can have several from before the run
+        public static int Of(Movable item){Mark m;return silent && !marks.TryGetValue(item,out m)?numbers+ ++ahead:Marked(item);}
+        static int Marked(Movable item){return marks.GetValue(item,k=>new Mark{Number=++numbers}).Number;}  // never 0, because a marker can have several from before the run
         public static void Targeted(FactionAlignment target,bool before){if(!before && target.IsPlayerTargeted())Renew(target);}
         public static bool Awaits(SuitLocker dock){return dock.smi!=null && dock.smi.sm.isWaitingForSuit.Get(dock.smi);}
         public static void Awaited(SuitLocker dock,bool before){if(!before)Renew(dock);}
@@ -85,6 +94,7 @@ namespace BenchRun {
         public static int Request(string owner,string control,object token){
             string key=owner+"|"+control;
             Wait w;
+            if(silent)return token==null?0:waits.TryGetValue(key,out w) && w.Token.Equals(token)?w.Number:numbers+ ++ahead;
             if(token==null){waits.Remove(key);return 0;}
             if(!waits.TryGetValue(key,out w) || !w.Token.Equals(token))waits[key]=w=new Wait{Token=token,Number=++numbers};
             return w.Number;

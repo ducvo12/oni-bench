@@ -16,7 +16,7 @@ import time
 import urllib.request
 
 MODELS = {'gpt-6.2-sol': ('low', 'medium', 'high'), 'gpt-6.1-terra': ('low', 'medium', 'high'), 'gpt-6.3-astra': ('low', 'medium', 'high')}
-ACCOUNT = dict(email='somebody@example.com', plan='plus', used=7, week=11, credits=False, exhausted=False, minutes=300)       # exhausted: the next request to the model is refused
+ACCOUNT = dict(email='somebody@example.com', plan='plus', used=7, week=11, credits=False, exhausted=False, minutes=300, broken=None)       # exhausted: the next request to the model is refused. broken: it fails, for this reason
 DEFAULT_ANSWER_TOKENS = 10000       # Longer tool answers lose their middle unless tool_output_token_limit says otherwise.
 
 
@@ -166,6 +166,10 @@ class App:
         while not self.stopped.is_set():
             if account()['exhausted']:
                 error = dict(message="You've hit your usage limit.", codexErrorInfo='usageLimitExceeded', additionalDetails=None)
+                self.note('error', error=error, willRetry=False, threadId='thread-1', turnId='turn-1')
+                return self.note('turn/completed', threadId='thread-1', turn=dict(id='turn-1', status='failed', durationMs=1, error=error))
+            if account()['broken']:
+                error = dict(message='stream disconnected before completion, see C:\\Users\\somebody\\log', codexErrorInfo=account()['broken'], additionalDetails=None)
                 self.note('error', error=error, willRetry=False, threadId='thread-1', turnId='turn-1')
                 return self.note('turn/completed', threadId='thread-1', turn=dict(id='turn-1', status='failed', durationMs=1, error=error))
             items, used = self.model(history)

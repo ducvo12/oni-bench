@@ -8,6 +8,8 @@ interrupts it. Everything is written to the history of the operator (history.py)
 and files, and what happened while time ran.
 """
 import json
+import msvcrt
+import os
 import sys
 import time
 
@@ -16,6 +18,7 @@ import batch                    # noqa: E402
 import ending                   # noqa: E402
 import history                  # noqa: E402
 import map_server               # noqa: E402
+import scored                   # noqa: E402
 import scripting                # noqa: E402
 import server                   # noqa: E402
 import workspace                # noqa: E402
@@ -40,10 +43,17 @@ class Post(server.Mailbox):
 
     def problem(self):
         now, before = time.monotonic(), self.looked
-        self.looked = now if (self.folder / 'hold').exists() else None
+        self.looked = now if (self.folder / 'hold').exists() or scored.held(self.folder) else None
         if before is not None:
             self.waited += now - before
         return 'the attempt is over' if ending.there(self.folder) else super().problem()
+
+
+def present(folder):
+    """A file that this process has locked as long as it lives. So guarded.py notices when all tools are gone, before the agent does."""
+    lock = os.open(os.path.join(folder, f'server.{os.getpid()}.lock'), os.O_RDWR | os.O_CREAT)
+    msvcrt.locking(lock, msvcrt.LK_NBLCK, 1)
+    return lock
 
 
 class Files(workspace.Workspace):
@@ -165,6 +175,7 @@ if __name__ == '__main__':
     reader, writer = sys.stdin.buffer, sys.stdout.buffer
     sys.stdout = sys.stderr         # A stray print must not corrupt the protocol.
     try:
+        own = present(sys.argv[1])
         NightServer(sys.argv[1]).serve(reader, writer)
     except BrokenPipeError:
         pass

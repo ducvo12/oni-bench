@@ -9,7 +9,8 @@ Everything here is for the operator and stays on this computer, in ~/ONI-Bench/D
     attempts/<id>/attempt.json      what was asked for, and how far it is
                   prompt.txt        only for a prompt that the operator has changed
                   approval.txt      written when the operator approves the start, used up by BenchRunner.exe
-                  account.json      the account for it, see agent/guarded.py. hold.json and resume are the pause when its included usage is up
+                  account.json      the account for it, see agent/guarded.py. hold.json and resume are the pause when its included usage is up or its provider fails
+                  inspect           manual or auto: does each advance wait for the operator? advance.json and continue are such a wait, see game/Watcher.cs
                   session           the folder of the run in ~/ONI-Bench/BenchRunnerLogs, written by BenchRunner.exe
                   runner.log, STOP
 
@@ -45,6 +46,7 @@ import history          # noqa: E402
 import saves            # noqa: E402
 import accounts         # noqa: E402
 import remote           # noqa: E402
+import viewer           # noqa: E402
 
 DATA = Path.home() / 'ONI-Bench/Dashboard'
 RUNNER = HERE.parent / 'game/BenchRunner.exe'
@@ -54,7 +56,10 @@ SETTINGS = dict(notifications=EVENTS, low_disk_gb=5)
 QUIET = subprocess.CREATE_NO_WINDOW
 KINDS = dict(config.KEYS, agent=str)
 PRIVATE = re.compile(r'[\w.+-]+@[\w-]+(?:\.[\w-]+)+|\b(?:sk|sess|rt)-[\w-]{12,}|\beyJ[\w.-]{20,}')      # mail addresses, keys and tokens, should a program ever print one
-NO_RESUME = 'This attempt cannot be resumed. The conversation of the agent and the numbers it knows would not fit a loaded save.'
+INSPECT = 'auto', 'manual'
+# After an end there is nothing to go on with: the programs keep no conversation, and what a save brings back has other numbers than the agent knows.
+NO_RESUME = 'This attempt cannot be resumed. {} {}'
+GONE = 'The conversation of the agent ended with its program, and nothing can prove that a loaded save would have the same objects, orders and alerts that it knew.'
 WORDS = dict(barracks_completed='Barracks completed', duplicant_death='A duplicant died', simulation_deadline='The simulated time ran out', surrendered='The agent surrendered',
              budget_exceeded='A budget ran out', contestant_exit='The agent stopped by itself', start_check='The colony is not a valid start', evaluator_failure='The evaluation failed',
              contestant_crashed='The agent program crashed', infrastructure_failure='A technical failure', subscription_guard='The usage guard stopped it', operator_abort='Stopped by the operator')
@@ -115,7 +120,7 @@ def plain(text):
     for folder, name in (str(config.PROJECT.parent), 'the project'), (str(Path.home()), '~'):
         for way in (folder, folder.replace('\\', '/'), folder.replace('\\', '\\\\')):
             text = re.sub(re.escape(way), lambda _: name, text, flags=re.I)
-    return text
+    return re.sub(r'''[a-z]:([\\/]+)users\1[^\\/\s"'<>|:*?]+''', '~', text, flags=re.I)              # as somebody else's
 
 
 class Tail:
@@ -183,7 +188,7 @@ class Desk:
         self.data, self.runner, self.environment = Path(data).resolve(), Path(runner), environment
         self.lock, self.tails, self.told, self.count = threading.RLock(), {}, deque(maxlen=200), 0
         self.kept, self.disk_low, self.stopping, self.child = {}, False, threading.Event(), None
-        self.gate, self.held, self.stages = threading.Lock(), {}, {}         # gate: one start at a time. The other two are what the last look has seen of a running attempt
+        self.gate, self.held, self.stages, self.told_wait = threading.Lock(), {}, {}, None         # gate: one start at a time. The others are what the last look has seen of a running attempt
         (self.data / 'attempts').mkdir(parents=True, exist_ok=True)
         self.accounts, self.remote = accounts.Accounts(self.data, load, keep, need, plain), remote.Remote(self.data / 'remote.json', load, keep, need)
         self.settings = self.whole(load(self.data / 'settings.json', {}))
@@ -257,7 +262,8 @@ class Desk:
     @staticmethod
     def request(given):
         """What the form asks for, in the only shape that is kept"""
-        need(isinstance(given, dict) and set(given) <= {'benchmark', 'sets', 'prompt', 'account'}, 'This is not a configuration.')
+        need(isinstance(given, dict) and set(given) <= {'benchmark', 'sets', 'prompt', 'account', 'inspect'}, 'This is not a configuration.')
+        need(given.get('inspect', INSPECT[0]) in INSPECT, 'Choose whether an advance waits for you.')
         known = benchmarks()
         need(given.get('benchmark') in known, 'There is no such benchmark.')
         own = known[given['benchmark']]
@@ -268,7 +274,7 @@ class Desk:
         sets = {**own['defaults'], **sets}
         account = given.get('account') or sets['agent']         # The usual sign-in of a program has its name
         need(sets['agent'] in accounts.PROVIDERS and isinstance(account, str), 'Choose Codex or Claude Code, and one of its accounts.')
-        return dict(benchmark=given['benchmark'], sets=sets, prompt=None if prompt == own['prompt'] else prompt, account=account)
+        return dict(benchmark=given['benchmark'], sets=sets, prompt=None if prompt == own['prompt'] else prompt, account=account, inspect=given.get('inspect', INSPECT[0]))
 
     def options(self, request, folder):
         """The command line of BenchRunner.exe for this configuration"""
@@ -389,6 +395,7 @@ class Desk:
 
     def launch(self, a):
         folder = self.folder(a)
+        (folder / 'inspect').write_text(a['request'].get('inspect', INSPECT[0]), encoding='ascii')
         (folder / 'approval.txt').write_text(f'Approved in the dashboard for attempt {a["id"]}, {time.strftime("%Y-%m-%d %H:%M:%S")}\nAPPROVED\n', encoding='utf-8')
         try:
             with open(folder / 'runner.log', 'ab') as log:
@@ -411,7 +418,9 @@ class Desk:
         """The operator wants a held attempt to go on. The contestant looks at the account again before it does, and stays where it is unless everything is confirmed."""
         with self.lock:
             a = self.get(key)
-            need(a['state'] == 'running' and self.hold(a), 'This attempt is not on hold.')
+            hold = self.hold(a)
+            need(a['state'] == 'running' and hold, 'This attempt is not on hold.')
+            need(hold['kind'] != 'technical' or hold['resumable'], 'This attempt cannot go on safely: ' + (hold.get('differs') or 'it is still being checked') + '.')
             keep(self.folder(a) / 'account.json', dict(load(self.folder(a) / 'account.json'), threshold=self.accounts.get(self.account(a))['threshold']))      # and nothing else of it
             history.replace(self.folder(a) / 'resume', 'resume')
         return a
@@ -419,6 +428,34 @@ class Desk:
     def hold(self, a):
         found = load(self.folder(a) / 'hold.json') if a['state'] == 'running' else None
         return dict(found, why=plain(found['why']), resuming=(self.folder(a) / 'resume').exists()) if found else None
+
+    # ---- the wait before an advance
+    def inspect(self, key, mode):
+        """From the next advance on, and at once for one that waits. It is a file, so nothing changes when the dashboard or a browser is gone."""
+        need(mode in INSPECT, 'Choose whether an advance waits for you.')
+        with self.lock:
+            a = self.get(key)
+            need(a['state'] == 'running', 'This attempt is not running.')
+            history.replace(self.folder(a) / 'inspect', mode)
+        return a
+
+    def proceed(self, key):
+        """This one advance begins. The next one waits again."""
+        with self.lock:
+            a = self.get(key)
+            need(self.waiting(a), 'No advance is waiting.')
+            history.replace(self.folder(a) / 'continue', 'continue')
+        return a
+
+    def mode(self, a):
+        try:
+            return ending.text_of(self.folder(a) / 'inspect').strip() if a['state'] == 'running' else a['request'].get('inspect', INSPECT[0])
+        except OSError:
+            return INSPECT[0]
+
+    def waiting(self, a):
+        found = load(self.folder(a) / 'advance.json') if a['state'] == 'running' else None
+        return dict(found, going=(self.folder(a) / 'continue').exists()) if found else None
 
     def limit(self, key, threshold):
         """Another threshold for an account. An attempt that runs with it gets it when it is resumed, and any other one when it starts."""
@@ -434,6 +471,11 @@ class Desk:
         """restart: a new attempt with the same save and settings, a new conversation and an empty workspace. cancel: leave it at that."""
         with self.lock:
             a = self.get(key)
+            if (self.hold(a) or {}).get('kind') == 'technical':         # It is still there, but it cannot or shall not go on.
+                need(what == 'cancel' or approve is True, 'A live attempt needs your approval.')
+                a['again'] = what == 'restart'
+                self.store(a)
+                return self.stop(key)
             need(a.get('decision') == 'open', 'There is nothing to decide.')
             need(not a.get('dirty'), 'Close Oxygen Not Included and clean up first.')
         if what == 'cancel':
@@ -441,12 +483,24 @@ class Desk:
         else:
             need(approve is True, 'A live attempt needs your approval.')
             need(not self.active(), 'Another attempt is running.')
-            new = self.create(a['name'], a['request'])
-            new['after'] = key
-            self.store(new)
-            a.update(decision='restarted', next=new['id'])
+            new = self.anew(a)
         self.store(a)
         return a if what == 'cancel' else self.go(new['id'])
+
+    def anew(self, a):
+        new = self.create(a['name'], a['request'])
+        new['after'] = a['id']
+        self.store(new)
+        a.update(decision='restarted', next=new['id'])
+        self.store(a)
+        return new
+
+    def replace(self, a):
+        """In a thread of its own: the new attempt for one that the operator has given up during a technical failure"""
+        try:
+            self.go(self.anew(a)['id'])
+        except Exception as problem:
+            self.tell('technical_failure', f'{a["name"]} did not start again', plain(problem), a.get('next') or a['id'])
 
     # ---- the queue
     def keep_queue(self):
@@ -563,9 +617,11 @@ class Desk:
             return 'Checking the files'
         hold, phase = self.hold(a), self.phase(session)[0]
         if hold and not ending.there(session):
-            return 'Looking at the account again' if hold['resuming'] else 'On hold, waiting for you'
+            return 'Looking at the account again' if hold['resuming'] else 'The provider has failed, waiting for you' if hold['kind'] == 'technical' else 'On hold, waiting for you'
         if ending.there(session):
             return 'Saving the final colony'
+        if self.waiting(a):
+            return 'Waiting for you before the advance'
         if not phase:
             return 'Waiting for Steam to start ONI'
         if phase in ('Boot', 'Menu', 'Ready', 'Loading', 'Probe'):
@@ -582,7 +638,8 @@ class Desk:
         out = dict(id=a['id'], name=a['name'], state=a['state'], stage=self.stage(a, session), custom=a['custom'], created=a['created'], began=a['began'], ended=a['ended'], problem=a['problem'],
                    dirty=bool(a.get('dirty')), stopping=a['state'] == 'running' and (self.folder(a) / 'STOP').exists(), settings=a['request']['sets'], benchmark=a['request']['benchmark'],
                    outcome=a.get('outcome'), result=a.get('result'), budget=None, clock=None, duplicants=None, notice=None, account=self.named(a), hold=self.hold(a), queued=a['id'] in self.queue['items'],
-                   decision=a.get('decision'), failed=a.get('failed'), next=a.get('next'), after=a.get('after'), resumable=None if a.get('decision') != 'open' else NO_RESUME)
+                   decision=a.get('decision'), failed=a.get('failed'), next=a.get('next'), after=a.get('after'), resumable=None if a.get('decision') != 'open' else a.get('lost') or NO_RESUME.format(GONE, '').strip(),
+                   inspect=self.mode(a), waiting=self.waiting(a))
         if a['state'] == 'running' and session and session.is_dir():
             phase, out['clock'], out['duplicants'] = self.phase(session)
             if phase == 'Review':
@@ -610,7 +667,18 @@ class Desk:
     def detail(self, key):
         with self.lock:
             a = self.get(key)
-            return dict(self.live(a), prompt=a['prompt'], request=a['request'])
+            out, session = dict(self.live(a), prompt=a['prompt'], request=a['request']), self.session(a)
+        return dict(out, storage=viewer.storage(session) if session and session.is_dir() else None, checkpoints=viewer.checkpoints(session) if session else [])
+
+    def viewer(self, key, mark=None):
+        session = self.session(self.get(key))
+        return viewer.shown(session, self.tail(session).read(), mark) if session and (session / 'config.json').is_file() else dict(mark='0-0', points=[], maps=[], views=[], ids={}, failed=0)
+
+    def picture(self, key, name):
+        session = self.session(self.get(key))
+        data = viewer.picture(session, name) if session else None
+        need(data, 'There is no such picture any more.')
+        return data
 
     def activity(self, key, after=0, most=500):
         """The history from one line on. Answers can be long, so they come cut here and whole with entry()."""
@@ -645,7 +713,7 @@ class Desk:
             log = (self.folder(a) / 'runner.log').read_text(encoding='utf-8', errors='replace')
         except OSError:
             log = ''
-        result = load(session / 'result.json') if session else None
+        result, again = load(session / 'result.json') if session else None, a.pop('again', False)
         a.update(state='over', ended=round(time.time(), 1), pid=None, dirty=bool(session) and (session / 'backup').is_dir() and 'RESTORED' not in log)
         if result:
             a['outcome'] = dict(outcome=result['outcome'], reason=result['termination_reason'], detail=result['detail'])
@@ -656,15 +724,19 @@ class Desk:
             a['outcome'] = dict(outcome='stopped', reason='operator_abort', detail=None)         # before the agent had begun
         technical = a['outcome']['outcome'] == 'invalid'
         if technical:
-            a.update(problem=self.reason(log) or 'BenchRunner.exe ended without a word.', failed=self.stages.get(a['id']), decision='open')
-        for name in 'hold.json', 'resume', 'account.json':
+            whole = [c for c in viewer.checkpoints(session) if c['whole']] if session else []
+            kept = 'Whole saves from before an advance are kept for a look: ' + ', '.join(f'number {c["number"]} with {c["simulated_seconds_left"]:g} s left' for c in whole) + '.' if whole else ''
+            a.update(problem=self.reason(log) or 'BenchRunner.exe ended without a word.', failed=self.stages.get(a['id']), decision='open', lost=NO_RESUME.format(GONE, kept).strip())
+        for name in 'hold.json', 'resume', 'account.json', 'inspect', 'advance.json', 'continue':
             (self.folder(a) / name).unlink(missing_ok=True)
         self.store(a)
         if self.queue['on']:
             self.queue['done'] += 1
             if technical or a['outcome']['outcome'] == 'stopped':
                 self.pause(f'{a["name"]} ended with a technical failure.' if technical else f'You stopped {a["name"]}.')
-        if technical:
+        if again and not technical:
+            threading.Thread(target=self.replace, args=(a,), daemon=True).start()
+        elif technical:
             self.tell('technical_failure', f'{a["name"]}: technical failure', a['problem'], a['id'])
         else:
             self.tell('attempt_completed', f'{a["name"]}: {a["outcome"]["outcome"]}', WORDS.get(a['outcome']['reason'], a['outcome']['reason']), a['id'])
@@ -702,8 +774,15 @@ class Desk:
                     if not (session and ending.there(session)):
                         self.stages[a['id']] = self.stage(a, session)
                     if hold and self.held.get(a['id']) != hold['since']:
-                        self.tell('usage_hold', f'{a["name"]} is on hold', f'{hold["why"][:1].upper()}{hold["why"][1:]}. Nothing goes on until you resume or cancel it.', a['id'])
+                        if hold['kind'] == 'technical':
+                            self.tell('technical_failure', f'{a["name"]}: the provider has failed', f'{hold["why"].rstrip(".")}. Nothing goes on until you decide.', a['id'])
+                        else:
+                            self.tell('usage_hold', f'{a["name"]} is on hold', f'{hold["why"][:1].upper()}{hold["why"][1:]}. Nothing goes on until you resume or cancel it.', a['id'])
                     self.held[a['id']] = hold and hold['since']
+                    waits = self.waiting(a)
+                    if waits and self.told_wait != (a['id'], waits['since']):
+                        self.told_wait = a['id'], waits['since']
+                        self.tell('waiting_advance', f'{a["name"]} waits for you', f'The agent wants {waits["seconds"]:g} simulated seconds. Its orders are given and no time passes.', a['id'])
                 else:
                     self.finish(a)
             else:

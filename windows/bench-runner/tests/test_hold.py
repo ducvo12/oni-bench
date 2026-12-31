@@ -8,7 +8,8 @@ import unittest
 from unittest import mock
 
 from test_first_night import Night
-import history          # noqa: E402  from agent/, which test_run added
+import guarded          # noqa: E402  from agent/, which test_run added
+import history          # noqa: E402
 import scored           # noqa: E402
 import scripting        # noqa: E402
 
@@ -50,6 +51,17 @@ class ClockTest(unittest.TestCase):
         self.assertAlmostEqual(moved, 20, delta=.1)
         self.assertAlmostEqual(clock(now - 100 + moved), before, delta=.1)
         self.assertEqual([k for k, _, _ in scored.spans(self.folder)], ['inspection'])
+
+    def test_the_limits_of_the_driver(self):
+        """An hour in front of an advance is neither real time of the agent nor a program that has gone silent."""
+        now = time.monotonic()
+        driver = mock.Mock(folder=self.folder, began=now - 4000, server=mock.Mock(last=now - 3700))
+        self.span('inspection', now - 3650, now - 50)
+        self.span('checkpoint', now - 3660, now - 3640)
+        self.assertAlmostEqual(guarded.Guarded.elapsed(driver, now), 390, delta=.01)
+        self.assertAlmostEqual(guarded.Guarded.silent(driver, now), 90, delta=.01)
+        self.span('technical', now - 20)
+        self.assertAlmostEqual(guarded.Guarded.elapsed(driver, now), 370, delta=.01)
 
     def test_everybody_reads_the_same_clock(self):
         s = Night(self)

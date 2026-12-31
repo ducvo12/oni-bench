@@ -18,7 +18,7 @@ ships with Windows. Start with [SETUP.md](SETUP.md).
   prompt, tools and Codex settings to those of the trial. Rehearse it live before relying on it.
 - `map-v1` has never run in the game. Watch its first live run and compare it with the screen.
 - First Night has never run in the game either, and its start save still has to be made.
-- The dashboard of `bench-runner` has only run offline, with stand-ins for the game, Codex, Claude Code and the model. No account was signed in for it, and no provider was asked.
+- The dashboard of `bench-runner` has only run offline, with stand-ins for the game, Codex, Claude Code and the model. No account was signed in for it, and no provider was asked. How long its pictures and saves take with a real colony is not known, and none of the saves has been loaded.
 - The runner does not write the format of the older viewer in `dashboard/`.
 
 Private and not included: saves, recordings, session logs, game files, built programs. See [ATTRIBUTION.md](ATTRIBUTION.md) for sources.

@@ -3,7 +3,7 @@
 // "attend rehearse" plays the profile's script. "attend trial" plays ../agent/contestant.py. Both use the same tools and limits.
 // --config and --set choose the settings, see ../agent/config.py. Without them it is the five-cot run with baseline-v1.
 // --operator <folder> is how the dashboard starts an attempt, see ../app/desk.py. Its approval covers one attempt and stands for the files that a person at the keyboard gives.
-// An objective with an evaluation, such as First Night, ends with the first claim of ending.json. See Ending.cs.
+// An objective with an evaluation, such as First Night, ends with the first claim of ending.json. See Ending.cs. If the dashboard has started it, Watcher.cs takes pictures and saves.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -266,13 +266,20 @@ namespace BenchRun {
             bool ordered=false;                     // the current call has an order out
             int armed=0;                            // the order that began the advance, once the helper watches it
             bool resting=false;                     // it has begun, and somebody holds the attempt. See agent/guarded.py
+            var eye=desk!=null && c.Judged?new Watcher(s,desk):null;
+            string due=null;                        // the picture that is to be taken next: woke or orders
+            int gate=0;                             // before the time of an advance begins: 1 a picture, 2 a save, 3 the operator
+            bool seen=false;                        // the last picture is taken
+            double told=0;                          // when the last call was answered
             double ago=Session.Now;                 // when this loop was here before
             double want=0,passed=0;                   // how long that advance may be, and what has passed of it
             int people=c.People,before=people;      // duplicants alive. They differ until the bridge has counted one that the Printing Pod made
             Console.WriteLine("Session "+s.Folder);
             Action<string,string> answer=(text,detail)=>{
                 Log(s,(calls+1)+"|"+ask+"|"+text+"|clock="+still+"|left="+Session.F(left)+"|ms="+(int)((Session.Now-asked)*1000)+"|"+detail);
-                calls++;s.Publish("answer."+calls,text);ask=null;ordered=false;
+                calls++;s.Publish("answer."+calls,text);
+                if(eye!=null && due==null && text!="Error" && Regex.IsMatch(ask,@"\A(?!get_|inspect_|find\||advance\|)"))due="orders";
+                ask=null;ordered=false;told=Session.Now;
             };
             // An attempt that goes on always has some time left, even if it is less than a tenth.
             Func<string> tenths=()=>Math.Max(c.Judged && !Ending.There(s.Folder)?.1:0,Math.Floor(left*10)/10).ToString("0.0",Session.Ci);
@@ -298,7 +305,7 @@ namespace BenchRun {
                     Thread.Sleep(step==Step.Playing?30:150);
                     s.Pulse();
                     bool hold=step==Step.Playing && File.Exists(s.At("hold"));
-                    if(hold){double pause=Session.Now-ago;deadline+=pause;asked+=pause;}       // no time passes for the attempt
+                    if(hold || eye!=null && (eye.Busy || eye.Holding)){double pause=Session.Now-ago;deadline+=pause;asked+=pause;}       // no time passes for the attempt
                     ago=Session.Now;
                     Require(!Stopped && (step==Step.Close || !s.Cancelled),"Stopped by the operator");
                     if(File.Exists(s.At("host.error")))throw new Exception("Helper: "+Read(s,"host.error"));
@@ -340,6 +347,11 @@ namespace BenchRun {
                         Dictionary<string,string> f=File.Exists(s.At("host.state"))?Get(s,"host.state"):null;
                         bool sure=f!=null && f["why"]=="" && f["clock"]==a[5] && f["done"]==ops.ToString();
                         if(f!=null)Require(!f["why"].StartsWith("missing"),"DEPENDENCY "+f["why"]);
+                        if(eye!=null && eye.Busy){
+                            if(File.Exists(s.At("op."+ops+".done")))eye.Done(Get(s,"op."+ops+".done"));
+                            else if(eye.Overdue)throw new TimeoutException("The helper does not answer the controller");
+                            continue;
+                        }
                         if(step==Step.Load){step=Step.Settle;since=opened=now;loaded=t;deadline=now+60;}
                         else if(step==Step.Settle && now-since>=5 && f!=null){step=c.Warm>0?Step.Warm:Step.Map;deadline=now+60;}
                         else if(step==Step.Warm){
@@ -354,6 +366,7 @@ namespace BenchRun {
                                 if(ops==1){ops=2;s.Publish("op.2",s.Id+"|evaluate|"+c.Budget+"|"+c.People+"|"+c.Cots);continue;}
                                 string why=Get(s,"op.2.done")["outcome"];
                                 if(why!="begun"){claim("invalid","start_check",why);throw new InvalidOperationException("The attempt cannot start with this colony: "+why);}
+                                if(eye!=null && ops==2){ops=3;eye.Snapshot(3,"start",turn,left,t);continue;}
                                 s.Publish("initialization.json","{\"simulated_seconds\":"+Session.F(t-loaded)+",\"warmup_seconds\":"+c.Warm+",\"clock\":"+Session.F(t)+",\"wall_seconds\":"+Session.F(now-opened)+"}");
                                 begun=true;
                             }
@@ -372,6 +385,10 @@ namespace BenchRun {
                             if(ending && ask!=null && !ordered){answer("Error","the attempt is over");continue;}
                             if(ask==null){
                                 if(submitted || ending || agent.HasExited){step=Step.Final;since=now;deadline=now+90;continue;}
+                                if(eye!=null && sure && (due=="woke" || due=="orders" && now-told>.7 && now-eye.Last>2 && !File.Exists(s.At("call."+(calls+1))))){
+                                    ops++;eye.Snapshot(ops,due,turn,left,t);due=null;continue;
+                                }
+                                if(due=="woke")continue;            // before anything else, so that it shows what the agent finds
                                 string next="call."+(calls+1);
                                 if(hold || !File.Exists(s.At(next)))continue;
                                 ask=Read(s,next);asked=now;
@@ -395,7 +412,15 @@ namespace BenchRun {
                             else if(q[0]=="advance"){
                                 // The helper takes a snapshot, time runs in stretches until the helper stops it or the time is over, and then the helper writes down what has happened.
                                 bool on=false;
-                                if(resting){
+                                if(gate>0){
+                                    // The orders of the agent are given and it waits. Now the operator can see them and hold them, and there is a save before the first moment passes.
+                                    bool over=Ending.There(s.Folder);
+                                    if(gate==1 && !over){gate=2;due=null;ops++;eye.Snapshot(ops,"decided",turn,left,t);continue;}
+                                    if(gate==2 && !over){gate=3;ops++;eye.Checkpoint(ops,turn,left,t,calls+1,ask);continue;}
+                                    if(eye.Waits(turn,want,left,over))continue;
+                                    gate=0;on=!over;
+                                    if(over){ops++;s.Publish("op."+ops,s.Id+"|woke|"+armed);continue;}
+                                }else if(resting){
                                     bool done=Ending.There(s.Folder);
                                     if(hold && !done)continue;
                                     resting=false;on=!done;
@@ -416,10 +441,11 @@ namespace BenchRun {
                                     on=armed==0 && result["ok"]=="yes" && result["outcome"]=="armed";
                                     if(on)armed=ops;
                                     // Time must not begin any more. The watch still has to be put down.
+                                    if(on && eye!=null){gate=1;continue;}
                                     if(on && c.Judged && Ending.There(s.Folder)){on=false;ops++;s.Publish("op."+ops,s.Id+"|woke|"+armed);continue;}
                                     if(!on){
                                         // Before the answer, so whoever sees that finds it
-                                        if(passed>0){turn++;tell();}
+                                        if(passed>0){turn++;tell();if(eye!=null)due="woke";}
                                         if(c.Judged){if(left<=0)claim("invalid","evaluator_failure","the time is over, and the game has not said so");}
                                         else if(armed>0 && left<.1){submitted=true;ended="the simulation budget ran out";s.Publish("expired","");}
                                         answer(result["ok"]=="yes"?Readings[q[0]][0]+(armed>0?armed:ops)+"|"+tenths():"Error",result["outcome"]+" ran="+Session.F(passed));
@@ -457,6 +483,7 @@ namespace BenchRun {
                             }
                         }else if(step==Step.Final && (agent.HasExited || now-since>30)){
                             if(!sure)continue;
+                            if(eye!=null && !seen){seen=true;ops++;eye.Snapshot(ops,"final",turn,left,t);continue;}
                             if(c.Judged)ended=Read(s,Ending.Name);
                             if(ended==null)ended="the contestant process ended with "+agent.ExitCode+" without submit";
                             string text="ended="+ended+"\ncompleted="+Count(f["cots"])+"\npending="+Count(f["plans"])+"\nsimulated="+Session.F(c.Budget-left)+"\ncalls="+calls+"\n"+Read(s,"host.state");
@@ -474,6 +501,7 @@ namespace BenchRun {
                 File.WriteAllText(s.At("run.error"),e.ToString());
                 throw;
             }finally{
+                if(eye!=null)eye.Release();
                 if(prior!="Closed" && !s.Cancelled)s.Publish("stop","stop");      // the contestant watches this file too
                 if(agent!=null && !agent.WaitForExit(30000))Console.WriteLine("The contestant process "+agent.Id+" is still running");
                 if(c.Judged)Results(s);

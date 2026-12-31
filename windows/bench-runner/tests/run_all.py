@@ -17,7 +17,7 @@ import time
 
 HERE = Path(__file__).resolve().parent
 INTERFACE = HERE.parents[1] / 'interface'
-LONGEST = 'test_app', 'test_scripting', 'test_first_night', 'test_run', 'test_config', 'test_cancel', 'test_orders'       # these start first, so that none of them runs alone at the end
+LONGEST = 'test_app', 'test_recovery', 'test_watcher', 'test_scripting', 'test_first_night', 'test_run', 'test_config', 'test_cancel', 'test_orders'       # these start first, so that none of them runs alone at the end
 
 
 def run(name):

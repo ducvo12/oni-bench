@@ -27,6 +27,11 @@ namespace BenchRun {
             for(int i=0;i<known.Count;i++)if(Viewable(known[i]))all.Add(i+1,known[i]);
             return all;
         }
+        // The same for the operator's snapshot: with the numbers that All would give now, but without giving them.
+        public List<KeyValuePair<int,WorldContainer>> Peek(){
+            return known.Concat(ClusterManager.Instance.WorldContainers.Where(w=>Viewable(w) && !known.Contains(w)).OrderBy(w=>w.DiscoveryTimestamp).ThenBy(w=>w.id))
+                .Select((w,i)=>new KeyValuePair<int,WorldContainer>(i+1,w)).Where(p=>Viewable(p.Value)).ToList();
+        }
         // The world with this number if the player can view it now, else null, whatever the reason.
         public WorldContainer Find(int number){
             WorldContainer w;
@@ -53,7 +58,25 @@ namespace BenchRun {
 
     internal sealed class MapReader {
         readonly Worlds worlds;
-        public MapReader(Worlds shared){worlds=shared;}
+        public MapReader(Worlds shared,bool operators=false){worlds=shared;whole=operators;}
+        readonly bool whole;                                        // Only for WorldReader.cs: through is on while it reads what the fog hides
+        bool through;
+        public Dictionary<string,object> Named {get{return elements;}}
+        public void Begin(){if(!whole)throw new InvalidOperationException();elements.Clear();Faults.Clear();}
+        // Every record of a world twice, as JSON and with cells of the grid: as the player sees it, and with everything that is there.
+        public void Pair(WorldContainer place,out List<string> shown,out List<string> all){
+            if(!whole)throw new InvalidOperationException();
+            var things=new Things();
+            world=place;
+            try{
+                found=new List<Found>();objects.Clear();
+                Scan(things);
+                shown=objects.Select(o=>JsonConvert.SerializeObject(o)).ToList();
+                through=true;found.Clear();objects.Clear();
+                Scan(things);
+                all=objects.Select(o=>JsonConvert.SerializeObject(o)).ToList();
+            }finally{through=false;found=null;objects.Clear();}
+        }
         WorldContainer world;                                       // the one being read. The game's active world is never changed
         readonly bool radiation=DlcManager.IsExpansion1Active() && DlcManager.FeatureRadiationEnabled();
         static readonly FieldInfo uprootChore=Field(typeof(Uprootable),"chore"),
@@ -96,7 +119,7 @@ namespace BenchRun {
         static readonly string[] categories={"Metal RefinedMetal","BuildableRaw BuildableProcessed","Filter",
             "ConsumableOre Sublimating","Organics","Farmable Agriculture","Liquifiable","Breathable Unbreathable","Liquid","Other"};
         readonly Dictionary<string,object> elements=new Dictionary<string,object>();
-        string Material(Element e){
+        internal string Material(Element e){
             string id=e.id.ToString();
             if(!elements.ContainsKey(id)){
                 string state=e.IsVacuum?"Vacuum":e.IsGas?"Gas":e.IsLiquid?"Liquid":"Solid";
@@ -144,7 +167,7 @@ namespace BenchRun {
         bool See(int cell,out int index){
             index=cell;
             if(found==null)return visible.TryGetValue(cell,out index);
-            if(!Grid.IsValidCell(cell) || Grid.Visible[cell]==0)return false;
+            if(!Grid.IsValidCell(cell) || !through && Grid.Visible[cell]==0)return false;
             var p=Grid.CellToXY(cell);
             return Inside(p.x,p.y);
         }
@@ -515,7 +538,7 @@ namespace BenchRun {
             var dig=go.GetComponent<Diggable>();
             var mop=go.GetComponent<Moppable>();
             var haul=item?null:go.GetComponent<CancellableMove>();
-            if(!dig && !mop && !haul && Hidden(go))return;
+            if(!dig && !mop && !haul && Hidden(go) && !(through && Feature(area)))return;
             var receptacle=go.GetComponent<ReceptacleMonitor>();
             var uproot=go.GetComponent<Uprootable>();
             // Several wild plants lack the Plant tag, such as the Buried Muckroot and the Wheezewort.
@@ -605,7 +628,7 @@ namespace BenchRun {
                 if(sweep && k.HasTag(GameTags.Garbage))order("sweep",key+":s"+Identity.Of(sweep));
             }else if(Feature(area)){
                 // The ground covers its buried part, so only open cells show it.
-                at=occupied.Where(c=>Seen(c) && !Grid.Solid[c]).Select(Index).Distinct().OrderBy(i=>i).ToArray();
+                at=occupied.Where(c=>Seen(c) && (through || !Grid.Solid[c])).Select(Index).Distinct().OrderBy(i=>i).ToArray();
                 if(at.Length==0 || near!=null && !near(at))return;
                 Note(go,"building",key,type,rect,at,priority);
                 objects.Add(new{kind="building",key,type,symbol="Z",rect,at,priority,utility,net,germ,element=(string)null,

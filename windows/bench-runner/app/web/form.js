@@ -34,6 +34,7 @@ async function draw(box, from) {
   const save = pick(choices.saves.length ? choices.saves.map(s => [s.id, s.seed ? `${s.id} (${s.seed})` : s.id]) : [[own.defaults.save, `${own.defaults.save} (not registered)`]]);
   const agent = pick(choices.agents.map(a => [a.id, a.name])), account = h('select'), model = h('select'), offline = h('p.note.warn', { hidden: true }), usageNow = h('div'), effort = h('select'), web = h('input', { type: 'checkbox' }), why = h('small');
   const prompt = h('textarea', { rows: 14, spellcheck: false, maxLength: choices.longest, 'aria-label': 'Prompt' }), actual = h('pre'), about = h('p.note.warn', { hidden: true });
+  const inspect = pick([['auto', 'Runs by itself'], ['manual', 'Waits for me']], 'auto');
   const summary = h('dl.summary'), problem = h('p.note.warn', { hidden: true }), presets = h('select', { 'aria-label': 'Preset' }), presetName = h('input', { placeholder: 'Name for a new preset', maxLength: 80, 'aria-label': 'Name for a new preset' });
 
   const program = () => choices.agents.find(a => a.id === agent.value);
@@ -63,7 +64,7 @@ async function draw(box, from) {
       h('label.check', {}, web, h('span', {}, 'Web access', mark('web', web))), why),
     h('fieldset', {}, h('legend', {}, 'Budgets'), h('div.fields', {}, field('game_seconds', 'Simulated seconds', number('game_seconds'), 'Counted from the handoff to the agent'),
       field('tokens', 'Model tokens', number('tokens'), 'Input and output, cached input included'), field('wall_minutes', 'Real minutes', number('wall_minutes')))),
-    h('fieldset', {}, h('legend', {}, 'Monitoring'), h('p', {}, 'You are told about: ' + (Object.keys(EVENTS).filter(e => choices.notifications[e]).map(e => EVENTS[e].toLowerCase()).join(', ') || 'nothing') + '.'),
+    h('fieldset', {}, h('legend', {}, 'Monitoring'), h('div.fields', {}, h('label.field', {}, h('span', {}, 'Each advance'), inspect, h('small', {}, 'Waiting shows you the orders before time passes. It costs the agent no time, and you can change it during the attempt'))), h('p', {}, 'You are told about: ' + (Object.keys(EVENTS).filter(e => choices.notifications[e]).map(e => EVENTS[e].toLowerCase()).join(', ') || 'nothing') + '.'),
       h('small', {}, h('a', { href: '#/settings' }, 'Change the notifications'), ' for all attempts. The agent never learns of them.')),
     h('fieldset', {}, h('legend', {}, 'Prompt'), about, prompt, h('p.hint', {}, 'The names in braces stand for the budgets: ', NAMES.map((n, i) => [i ? ', ' : '', h('code', {}, `{${n}}`)]), '. The evaluation stays the same whatever the text says.'),
       h('div.buttons', {}, h('button', { type: 'button', onclick: () => { prompt.value = own.prompt; update(); } }, 'Restore the official prompt')), h('details', {}, h('summary', {}, 'What the agent will read'), actual)));
@@ -78,6 +79,7 @@ async function draw(box, from) {
   agent.addEventListener('input', () => { agents(); efforts(own.defaults.effort); update(); });
   model.addEventListener('input', () => { efforts(effort.value); update(); });
   prompt.addEventListener('input', update);
+  inspect.addEventListener('input', update);
 
   function listed(chosen) {
     const all = Object.keys(choices.presets).sort();
@@ -91,7 +93,7 @@ async function draw(box, from) {
 
   function request() {
     const text = prompt.value.trim();
-    return { benchmark: own.id, sets: sets(), prompt: text === own.prompt ? null : text, account: account.value };
+    return { benchmark: own.id, sets: sets(), prompt: text === own.prompt ? null : text, account: account.value, inspect: inspect.value };
   }
 
   function use(given) {
@@ -106,6 +108,7 @@ async function draw(box, from) {
     web.disabled = own.rules.web === true;
     why.textContent = web.disabled ? 'Stays on: the text of this benchmark tells the agent that it can search the web.' : '';
     speeds.value = want.speed;
+    inspect.value = given.inspect || 'auto';
     for (const key of NAMES) inputs[key].value = want[key];
     prompt.value = given.prompt || own.prompt;
     if (!name.value) name.value = own.name;
@@ -123,7 +126,7 @@ async function draw(box, from) {
     about.textContent = 'Changed. This attempt will be marked as a custom experiment.' + (missing.length ? ` The text no longer has ${missing.map(m => `{${m}}`).join(' and ')}. Check that it does not promise a different budget.` : '');
     const changed = Object.keys(marks).filter(k => !marks[k].hidden);
     fill(summary, [['Benchmark', own.name], ['Agent', program().name], ['Account', chosen ? chosen.name : 'none'], ['Model', `${now.model || 'none'} · ${now.effort}`], ['Web', now.web ? 'on' : 'off'], ['Simulation', `${now.game_seconds} s at ${now.speed}×`], ['Tokens', count(now.tokens)], ['Real time', span(now.wall_minutes * 60)],
-      ['Tools', own.tools], ['Settings', changed.length ? `${changed.length} changed` : 'official'], ['Prompt', custom ? 'custom' : 'official']].map(([k, v]) => [h('dt', {}, k), h('dd', {}, String(v))]));
+      ['Tools', own.tools], ['Each advance', inspect.value === 'manual' ? 'waits for you' : 'runs by itself'], ['Settings', changed.length ? `${changed.length} changed` : 'official'], ['Prompt', custom ? 'custom' : 'official']].map(([k, v]) => [h('dt', {}, k), h('dd', {}, String(v))]));
   }
 
   async function create() {

@@ -39,8 +39,8 @@ class Reader:
         atexit.register(self.close)
         shutil.copy(JSON, self.folder)
         self.compile('reader.exe', f'/r:{self.folder / JSON.name}', '/r:netstandard.dll',
-                     *(HERE / f'stub/{name}.cs' for name in ('Game', 'Panels', 'Inspect', 'Works', 'Stock', 'Menu', 'Orders', 'Research', 'Skills', 'Printables', 'Dig', 'Blueprint', 'Cancel', 'Deconstruct', 'Priority', 'Harvest', 'Sweep', 'Mop', 'Chores', 'Schedules', 'Move', 'Advance', 'FirstNight')),
-                     *(HERE.parent / f'game/{name}.cs' for name in ('Identity', 'MapReader', 'StatusReader', 'InspectReader', 'OrderReader', 'FindReader', 'ResearchReader', 'SkillReader', 'ChoreReader', 'ScheduleReader', 'PrintableReader', 'DigArea', 'BlueprintOrder', 'CancelOrders', 'DeconstructOrder', 'PriorityOrder', 'HarvestOrder', 'SweepOrder', 'MopArea', 'MoveOrder', 'ReportReader', 'ResourceReader', 'BuildReader', 'Configurator', 'Controls', 'Errands', 'Actions', 'NotifierWatch', 'AdvanceWatch', 'Endings', 'Ending', 'Evaluation')))
+                     *(HERE / f'stub/{name}.cs' for name in ('Game', 'Panels', 'Inspect', 'Works', 'Stock', 'Menu', 'Orders', 'Research', 'Skills', 'Printables', 'Dig', 'Blueprint', 'Cancel', 'Deconstruct', 'Priority', 'Harvest', 'Sweep', 'Mop', 'Chores', 'Schedules', 'Move', 'Advance', 'FirstNight', 'Saves')),
+                     *(HERE.parent / f'game/{name}.cs' for name in ('Identity', 'MapReader', 'StatusReader', 'InspectReader', 'OrderReader', 'FindReader', 'WorldReader', 'Checkpoint', 'ResearchReader', 'SkillReader', 'ChoreReader', 'ScheduleReader', 'PrintableReader', 'DigArea', 'BlueprintOrder', 'CancelOrders', 'DeconstructOrder', 'PriorityOrder', 'HarvestOrder', 'SweepOrder', 'MopArea', 'MoveOrder', 'ReportReader', 'ResourceReader', 'BuildReader', 'Configurator', 'Controls', 'Errands', 'Actions', 'NotifierWatch', 'AdvanceWatch', 'Endings', 'Ending', 'Evaluation')))
         self.compile('keeper.exe', HERE / 'keeper.cs')
 
     def compile(self, name, *given):

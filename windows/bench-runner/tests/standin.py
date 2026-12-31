@@ -3,6 +3,7 @@
     python standin.py game|scripted.py|contestant.py <session folder> <scenario>
 """
 import base64
+import hashlib
 import json
 import os
 import sys
@@ -316,6 +317,23 @@ def inspection(verb, asked, *more):
     return dict(tables=tables, places=[], faults=[])
 
 
+def snapshot(worlds, clock, digs, plans):
+    """The colony for the operator, with the orders that the agent has given in the ways above"""
+    from mapworld import picture
+    at = lambda c: c[1] * 340 + c[0]
+    given = [dict(kind='order', key=f'dig:{x},{y}', action='dig', type='Sandstone', priority=5, symbol=None, utility=False, net=None, at=[at((x, y))], rect=[x, y, 1, 1]) for x, y in sorted(digs)]
+    given += [dict(kind='order', key=f'o{7001 + n}', action='build', type='Cot', priority=5, symbol='F', utility=False, net=None, at=[at((x + i, y + j)) for i in (0, 1) for j in (0, 1)], rect=[x, y, 2, 2])
+              for n, (x, y) in enumerate(plans) if (x, y)]
+    return picture([(int(n), name, worlds[n]) for n, name in (('1', 'Terra'), ('2', 'Star Hopper'))], clock, given)
+
+
+def checkpoint(name, clock):
+    """A save that says which one it is, enough for its way through the runner. test_watcher.py has the real rules."""
+    data = f'the colony at {clock:.3f} '.encode() * 1000
+    (folder / name).write_bytes(data)
+    return dict(bytes=len(data), uncompressed=len(data), sha256=hashlib.sha256(data).hexdigest().upper(), cycle=0, duplicants=RUN['save']['duplicants'], clock=clock, seconds=dict(serialize=0, write=0, verify=0))
+
+
 class Watch:
     """One advance, enough for its way through the runner. test_advance.py has the real rules. Somebody is always idle, and in two scenarios something happens after a while."""
     def __init__(self):
@@ -451,6 +469,14 @@ def game():
                         put('advance' + op.suffix, text)
                 elif verb == 'woke':
                     put('advance.' + x, watch.wake(g['clock']))
+                elif verb == 'snapshot':
+                    put('world' + op.suffix, json.dumps(snapshot(worlds, g['clock'], g['digs'], [p for p in blueprints if p])))
+                elif verb == 'checkpoint':
+                    time.sleep(.2)
+                    if scenario == 'fn_no_save' and x.endswith('-2.sav'):
+                        ok, outcome = False, 'checkpoint failed'
+                    else:
+                        put('checkpoint' + op.suffix, json.dumps(checkpoint(x, g['clock'])))
                 elif verb == 'get_map':
                     put('map' + op.suffix, json.dumps(worlds[x].answer(y, *more) if x in worlds else {}))
                 elif verb == 'get_status':

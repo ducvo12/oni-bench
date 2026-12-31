@@ -28,7 +28,8 @@ class Judged(codex.Contest):
 
     def account(self):
         used = self.usage.total['inputTokens'] + self.usage.total['outputTokens']
-        history.replace(self.folder / 'accounts.json', json.dumps(dict(began=self.began, at=self.at, wall_seconds=self.limits.wall_s, tokens=self.limits.total_tokens, used=used)))
+        history.replace(self.folder / 'accounts.json', json.dumps(dict(
+            began=self.began, at=self.at, wall_seconds=self.limits.wall_s, tokens=self.limits.total_tokens, used=used, conversation=getattr(self.server, 'conversation', None) or self.thread)))
 
     def play_on(self):
         """What there is to do after the turn of the model, see guarded.py"""

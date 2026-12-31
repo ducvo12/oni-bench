@@ -18,7 +18,7 @@ import fakecodex
 
 MODELS = {'claude-opus-5-5': 'Opus 5.5', 'claude-sonnet-5-5': 'Sonnet 5.5', 'claude-haiku-5-5': 'Haiku 5.5'}
 EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
-ACCOUNT = dict(email='somebody@example.com', organization='Somebody', plan='max', key='none', used=7, week=11, extra=False, exhausted=False, unknown=False, more_tools=[])
+ACCOUNT = dict(email='somebody@example.com', organization='Somebody', plan='max', key='none', used=7, week=11, extra=False, exhausted=False, unknown=False, broken=None, more_tools=[])
 
 
 def account():
@@ -94,6 +94,10 @@ class App:
                   permissionMode='default', slash_commands=[], skills=[], apiKeySource=account()['key'], fast_mode_state='off')
         ended = dict(subtype='success', is_error=False, terminal_reason='completed', api_error_status=None, result='')
         while not self.stopped.is_set():
+            if account()['broken']:
+                self.send(type='assistant', error='server_error', uuid=str(uuid.uuid4()), parent_tool_use_id=None, message=dict(content=[dict(type='text', text='API Error: 529')]))
+                ended.update(is_error=True, api_error_status=529, result='API Error: 529')
+                break
             events = None if account()['exhausted'] else self.ask(dict(
                 model=self.given['--model'], stream=True, system=self.given.get('--system-prompt'), messages=self.history, output_config=dict(effort=self.given.get('--effort')),
                 tools=[*[dict(name='WebSearch', input_schema={})] * self.search, *(dict(name=n, description=t['description'], input_schema=t['inputSchema']) for n, t in zip(shown, self.tools.tools if self.tools else []))]))

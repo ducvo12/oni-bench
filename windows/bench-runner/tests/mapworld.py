@@ -86,7 +86,7 @@ class World:
         return dict(self.snapshot(int(left), int(bottom), int(w), int(h)), middle=middle)
 
     def snapshot(self, left, bottom, w, h):
-        cells, visible, used, objects = [], {}, set(), []
+        cells, visible, used = [], {}, set()
         for i in range(w * h):
             c = left + i % w, bottom + h - 1 - i // w
             if c not in self.inside or c in self.fog:
@@ -95,6 +95,12 @@ class World:
             visible[c] = i
             cells.append(dict(self.cells.get(c, CELL)))
             used.add(cells[-1]['element'])
+        objects = self.records(visible, used)
+        return dict(cells=cells, elements={e: ELEMENTS[e] for e in sorted(used)}, objects=objects)
+
+    def records(self, visible, used):
+        """The things that are in the cells of visible, {cell: its number in the answer}. Their materials go into used."""
+        objects = []
         for o in self.objects:
             shown = [c for c in o['cells'] if c in visible]
             if not shown:
@@ -115,7 +121,27 @@ class World:
                 out.update(at=sorted(visible[c] for c in shown), rect=box(shown if o.get('utility') else o['cells']))
                 used |= {o.get('element')} - {None}
             objects.append(out)
-        return dict(cells=cells, elements={e: ELEMENTS[e] for e in sorted(used)}, objects=objects)
+        return objects
+
+    def picture(self, number, name, width, used):
+        """Like a world of game/WorldReader.cs, with what the fog hides. Its cells never change here, so their columns are made once."""
+        x, y, w, h = self.limits['x_min'], self.limits['y_min'], self.limits['x_max'] - self.limits['x_min'] + 1, self.limits['y_max'] - self.limits['y_min'] + 1
+        places = [(x + i % w, y + i // w) for i in range(w * h)]
+        if not hasattr(self, 'columns'):
+            cells = [self.cells.get(c, CELL) for c in places]
+            lists = {k: list(dict.fromkeys(v for v in values if v is not None)) for k, values in dict(
+                palette=(c['element'] for c in cells), rooms=(c['room'] for c in cells), germs=(c['germ'] and c['germ']['name'] for c in cells)).items()}
+            germs = [(i, c['germ']) for i, c in enumerate(cells) if c['germ']]
+            self.columns = dict(
+                lists, element=[lists['palette'].index(c['element']) for c in cells], kg=[c.get('kg', 1840 if ELEMENTS[c['element']]['state'] == 'Solid' else 1.8) for c in cells],
+                temperature=[round(c['temperature'], 1) for c in cells], light=[c['light'] for c in cells], decor=[round(c['decor']) for c in cells], radiation=[c['radiation'] for c in cells] if self.has_radiation else [],
+                room=[-1 if c['room'] is None else lists['rooms'].index(c['room']) for c in cells], air=''.join(c['air'] for c in cells), germ=[n for i, g in germs for n in (i, lists['germs'].index(g['name']), g['count'])])
+        used |= set(self.columns['palette'])
+        built = {c for o in self.objects if o.get('solid') for c in o['cells']}
+        whole = self.records({c: c[1] * width + c[0] for c in places}, used)
+        shown = self.records({c: c[1] * width + c[0] for c in places if c not in self.fog}, set())
+        return dict(self.columns, number=number, name=name, x=x, y=y, w=w, h=h, seen=''.join('01'[c not in self.fog] for c in places), built=''.join('01'[c in built] for c in places),
+                    objects=shown, hidden=[o for o in whole if o not in shown], gone=[i for i, o in enumerate(shown) if o not in whole])
 
     def orders(self):
         """Like game/OrderReader.cs: every revealed order of the world, whatever is in view"""
@@ -196,6 +222,14 @@ def history(last):
             oxygen_generation=([f'{c}.5', 'kg'], ['500', 'g'], [str(c), 'kg'], [
                 ['Ada', ['0', 'g'], ['500', 'g'], ['-500', 'g'], None], ['Oxygen Diffuser', [f'{c}.5', 'kg'], None, None, None], ['Breathing', None, ['-500', 'g'], None, 'Ada']]))
     return reports
+
+
+def picture(worlds, clock, more=()):
+    """What game/WorldReader.cs writes. worlds: [(number, name, World)]. more: records of the first world that its World does not have"""
+    width, used = max(w.limits['x_max'] for _, _, w in worlds) + 1, set()
+    out = dict(width=width, clock=round(clock, 3), radiation=any(w.has_radiation for _, _, w in worlds), worlds=[w.picture(n, name, width, used) for n, name, w in worlds], elements={e: ELEMENTS[e] for e in sorted(used)}, faults=[])
+    out['worlds'][0]['objects'] += more
+    return out
 
 
 def worked():

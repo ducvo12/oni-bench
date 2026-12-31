@@ -14,6 +14,7 @@ from collections import deque
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import sys
 import tempfile
@@ -215,6 +216,7 @@ class Server(codex.AppServer):
 
     def on_system(self, m):
         if m.get('subtype') == 'init':
+            self.conversation = m.get('session_id')
             want = sorted([f'mcp__{self.setup.server}__{t}' for t in self.setup.tools] + [SEARCH] * self.setup.web)
             if sorted(m['tools']) != want:
                 raise Stop('unexpected_tools', str(sorted(set(m['tools']) ^ set(want))))
@@ -322,7 +324,14 @@ class Server(codex.AppServer):
         status = 'interrupted' if m.get('terminal_reason') in ('aborted_streaming', 'aborted_tools') else 'failed' if bad else 'completed'
         limit = self.error == 'rate_limit' or m.get('api_error_status') == 429
         yield dict(method='turn/completed', params=dict(threadId='claude', turn=dict(id=f't{self.turns}', status=status, durationMs=m.get('duration_ms'), error=dict(
-            message=str(m.get('result') or m.get('errors') or m.get('subtype'))[:500], codexErrorInfo='usageLimitExceeded' if limit else self.error) if bad else None)))
+            message=str(m.get('result') or m.get('errors') or m.get('subtype'))[:500], codexErrorInfo='usageLimitExceeded' if limit else self.fault(m)) if bad else None)))
+
+    def fault(self, m):
+        """The kind of a failure. The service gives a status, and without one the way to it can be broken."""
+        status, self.error, was = m.get('api_error_status'), None, self.error
+        if status is not None:
+            return 'server_error' if status >= 500 or status == 408 else was
+        return 'server_error' if was in (None, 'unknown') and re.search(r'connection|network|socket|timed? ?out', str(m.get('result')), re.I) else was
 
 
 def without_private(value):

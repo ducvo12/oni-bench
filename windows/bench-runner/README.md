@@ -447,6 +447,7 @@ command line work as before. **The dashboard has only been tested offline, with 
 - **New benchmark** starts with the official values and marks everything that differs. A changed prompt makes the attempt a custom experiment. A preset keeps a whole configuration under a name.
 - **Create attempt starts nothing.** The page of the attempt shows what would stop a start, the settings and the exact prompt. A live start needs the tick for this one attempt. It takes the place of
   `start-approval.txt`, `allow-load`, `allow-warm` and `allow-run`. ONI's notice about changed mods still waits for a person, on the same page.
+- **The Run Viewer** shows the colony, what the agent has seen, everything it does, and the time line, see below. *Each advance* says whether time runs by itself or waits for you.
 - **Stop** ends an attempt as `operator_abort`. It cannot be continued.
 - **Accounts** and **the queue** have parts of their own below.
 - **Settings** has the checks of `SETUP.md`, the start save, and the notifications. They come up on the page and from the tray icon, and as notifications of the browser if you allow it. Gameplay milestones are off at first.
@@ -458,6 +459,7 @@ command line work as before. **The dashboard has only been tested offline, with 
 | `ONIBench.exe` (`app/ONIBench.cs`) | the icon, notifications on the desktop, start and end of the background program |
 | `app/service.py` | the web server. Only on 127.0.0.1, with a key that is new at every start. The icon opens the page with it, so open the page from there |
 | `app/desk.py` | settings, presets, attempts, the queue, notifications |
+| `app/viewer.py` | pictures of the colony, the maps that the agent has got, saves and storage, for the pages |
 | `app/accounts.py`, `app/remote.py` | which sign-ins there are, and who else than this computer gets an answer |
 | `app/web/` | the pages. No libraries, nothing from the internet |
 | `game/BenchRunner.exe` | plays each attempt in a process of its own, started with `attend trial --config ... --operator <folder of the attempt>` |
@@ -491,7 +493,44 @@ taken off once from the real time everywhere (`agent/scored.py`). `agent/guarded
 - After a success, a failure, a surrender or a budget that ran out, the next one starts.
 - After a technical failure, after *Stop*, and if an attempt cannot start, the queue waits. During a hold everything waits, also an attempt with another account. It never goes on by itself when ONI Bench was closed meanwhile.
 - **After a technical failure** the attempt is `invalid` and does not count. Its page shows what failed, without folders and addresses, and the output of the runner. *Restart* makes a new attempt with the same save and settings, a new
-  conversation and an empty workspace, and needs a new approval. *Cancel* leaves it. *Resume* is off, because nothing can prove yet that the same session would go on.
+  conversation and an empty workspace, and needs a new approval. *Cancel* leaves it. *Resume* is off when the attempt is over, see [When something fails](#when-something-fails).
+
+### The Run Viewer
+
+It is on the page of an attempt, while it runs and afterwards. It only shows files: nothing in it asks the game or the agent, and an attempt is played the same with or without it. Attempts from the command line have no pictures.
+
+- **Colony View** draws the colony with simple shapes and the colours of the game's own liquids and gases. One overlay at a time has its legend below. Blueprints, orders and the yellow lines around what the calls of a turn point at can be
+  turned off one by one. Drag or use the arrow keys to move, the wheel to zoom, and click a tile, or Shift with an arrow key, for everything in it. The place and the zoom stay when anything else changes. *Follow the agent* stays with its view.
+- **The fog is on.** A picture has the whole world, also what the player has not revealed. *Reveal the fog* shows it to you, darker, and never to the agent. Worlds that are not discovered yet are not in the pictures.
+- **Agent View** is the last answer of `get_map` that the agent had got at the chosen moment, to the letter if you want. An answer that only a script has read, that failed or that the end withheld was not seen. It is never drawn anew.
+- **Activity** has a line for each turn with its tokens. What a script or a batch has called is under it, and the same tool several times in a row is one line. What failed stays in sight. A click on a line has the whole call and answer.
+- **The time line** has two pictures for each turn, before the agent decides and after its orders are given, and one of the start and the end. While the agent decides, the picture is renewed after its orders.
+
+`game/WorldReader.cs` reads all of it while the colony is paused, with the readers behind the tools, but without numbers for the agent, its view or its alerts. `game/Watcher.cs` keeps the pictures in `snapshots` of the session, packed. Reading
+them is counted as real time of the attempt, because it happens while the agent thinks or waits. `result.json` has how long it took and the bytes, in `operator`. **How long it takes with a real colony is not known yet.**
+
+### Before each advance
+
+When the agent wants time to pass, its orders are given and it waits. In this order:
+
+1. A picture after the decisions.
+2. **A save to go back to**, without leaving the game. It counts only if the file unpacks to the very bytes that the game has written and its header is of this colony and moment. With it go copies of the settings, the budgets, the numbers of the agent
+   and its workspace, each with its hash, and the call that waits. The two newest whole ones stay, in `checkpoints` of the session. If one fails, the others stay and the attempt goes on.
+3. **You**, if *Each advance* is *Wait for me*. *Continue once* lets this one begin, *Continue and run by itself* all of them. Nothing else does, however long it takes and whoever is connected. You get a notification.
+
+The time for 2 and 3 is not real time of the attempt. It is taken off once, also where holds overlap (`agent/scored.py`), and `result.json` has each in `operator`. The agent and the history have no word about it.
+
+### When something fails
+
+- **The service of the provider or the way there fails**, while the agent program, the runner and the game are still there: the attempt is held, and the clock stands still. *Resume* is on only if every call of the agent has got its answer and the
+  game is at rest at the same operation as the runner. Then the account is looked at again, and the same conversation goes on with the word `Continue.` *Restart* and *Cancel* end this attempt as `operator_abort`. Nothing is sent or done twice.
+- **The agent program, the server of the tools, the runner or the game is gone:** the attempt is over and `invalid`. A new agent program would not know the conversation, and nothing can prove yet that a loaded save has the same
+  objects, orders and alerts that the agent has numbers for, so *Resume* is off. The saves are kept for a look. `Player.log` and the output of the runner say what happened.
+- **The browser or ONI Bench is gone:** nothing happens. The attempt goes on, or stays held.
+
+### Storage
+
+The page of an attempt has the bytes that it takes. Nothing is ever deleted by itself, but for the third save from the end. ONI Bench warns when the disk has less free space than the limit in **Settings**.
 
 ### From another device
 
@@ -510,6 +549,7 @@ Such a device can watch, start, stop and resume. Accounts, sign-ins, start saves
 
 - `game/` helper inside ONI (`Host.cs`) and the runner (`Controller.cs`). Orders go through the native handlers of the dig and cot pilots, unchanged,
   and settings through the setters of the native panels.
+- `game/Watcher.cs`, `WorldReader.cs` and `Checkpoint.cs` make the pictures, the wait and the saves of attempts from the dashboard.
 - `agent/config.py` the settings. `agent/server.py` the six tools. `agent/codex.py` and `contestant.py` the Codex session. `agent/claude.py` puts Claude Code in the place of Codex.
 - `saves.json` the start saves on this computer. Not in git. `saves.example.json` shows its form.
 - Approvals: `start-approval.txt` with a line `APPROVED`, then `allow-load`, `allow-review`, `allow-warm`, `allow-run` in the session folder, each holding the
@@ -519,6 +559,6 @@ Such a device can watch, start, stop and resume. Accounts, sign-ins, start saves
 - Afterwards the session folder holds `config.json`, `prompt.txt`, `calls.log` (every call, clock, reason), `final.state`, `codex/summary.json`,
   `codex/events.jsonl` and `Bench-<id>.sav`. Create `STOP` here to stop. `BenchRunner.exe cleanup <session>` removes the helper if ONI had to be closed by hand.
 
-Offline: `game\build.ps1`, then `python -B tests\run_all.py`, which runs all modules in `tests` and those of `..\interface`, several at a time (1 to 2 minutes with eight cores). `tests/keeper.cs` runs the
+Offline: `game\build.ps1`, then `python -B tests\run_all.py`, which runs all modules in `tests` and those of `..\interface`, several at a time (about 5 minutes with eight cores; whole attempts from the dashboard are the longest). `tests/keeper.cs` runs the
 readers, compiled with the stand-ins of `tests/stub`, in one process with an application domain for each call, so nothing is left of an earlier one. They use a stand-in
 game, stand-ins for Codex and Claude Code (`tests/fakecodex.py`, `tests/fakeclaude.py`) and a mock save. `..\SETUP.md` says how to repeat them with the real programs.

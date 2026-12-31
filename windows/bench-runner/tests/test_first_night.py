@@ -69,6 +69,7 @@ MOVES = dict(
                 [call('advance', seconds=30, interrupts=['dupe_idle'])], [call('advance', seconds=30, interrupts=[]), call('get_resources')], [call('advance', seconds=500, interrupts=[])], *LAST],
     fn_exact=[cots(3), [call('advance', seconds=10 ** 6, interrupts=[])], *LAST],
     fn_deadline=[cots(2), [call('advance', seconds=300, interrupts=[])], [call('advance', seconds=300, interrupts=[])], *LAST],
+    fn_no_save=[cots(2), *([call('advance', seconds=200, interrupts=[])] for _ in range(3)), *LAST],
     fn_death=[cots(2), [call('advance', seconds=599, interrupts=['duplicant_death'])], *LAST],
     fn_surrender=[[call('surrender', reason=5)], [call('surrender', reason='No "stone" left.'), call('get_resources')], *LAST],
     fn_quits=[[says('I am done.')], *LAST], fn_tokens=[[call('get_budget')]] * 200, fn_orders=LAST, fn_stop=[[call('advance', seconds=599, interrupts=[])], *LAST])

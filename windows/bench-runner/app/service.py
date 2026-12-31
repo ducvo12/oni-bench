@@ -71,6 +71,8 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
 
     def say(self, value, status=200):
+        if isinstance(value, bytes):            # a picture, which is packed already
+            return self.send(status, value, Content_Encoding='gzip')
         self.send(status, json.dumps(value, ensure_ascii=False).encode('utf-8', 'backslashreplace'))
 
     def file(self, name):
@@ -163,6 +165,11 @@ class Handler(BaseHTTPRequestHandler):
                 except (KeyError, TypeError, ValueError) as problem:
                     print(time.strftime('%H:%M:%S'), path, repr(problem), file=sys.stderr, flush=True)
                     return self.say(dict(error='The request could not be carried out.'), 400)
+                except ConnectionError:                 # the page is gone
+                    raise
+                except OSError as problem:              # a file that is gone or in use. Never a connection without an answer
+                    print(time.strftime('%H:%M:%S'), path, repr(problem), file=sys.stderr, flush=True)
+                    return self.say(dict(error='A file could not be read or written. Try it again.'), 500)
         self.say(dict(error='There is no such request.'), 404)
 
 
@@ -184,6 +191,8 @@ GET = [
     ('tray', lambda d, g: tray(d, number(g, 'after'))),
     ('remote', lambda d, g: dict(d.remote.shown(), listening=d.port), HERE_ONLY),
     (f'attempts/{ID}', lambda d, g, key: d.detail(key)),
+    (f'attempts/{ID}/viewer', lambda d, g, key: d.viewer(key, g.get('mark'))),
+    (f'attempts/{ID}/snapshots/([a-z0-9.]+)', lambda d, g, key, name: d.picture(key, name)),
     (f'attempts/{ID}/diagnostics', lambda d, g, key: d.diagnostics(key)),
     (f'attempts/{ID}/activity', lambda d, g, key: d.activity(key, number(g, 'after'))),
     (f'attempts/{ID}/activity/([0-9]+)', lambda d, g, key, seq: d.entry(key, int(seq))),
@@ -211,6 +220,8 @@ POST = [
     (f'attempts/{ID}/preflight', lambda d, g, key: d.preflight(key)),
     (f'attempts/{ID}/start', lambda d, g, key: d.live(d.start(key, g.get('approve')))),
     (f'attempts/{ID}/stop', lambda d, g, key: d.live(d.stop(key))),
+    (f'attempts/{ID}/inspect', lambda d, g, key: d.live(d.inspect(key, g['mode']))),
+    (f'attempts/{ID}/continue', lambda d, g, key: d.live(d.proceed(key))),
     (f'attempts/{ID}/resume', lambda d, g, key: d.live(d.resume(key))),
     (f'attempts/{ID}/restart', lambda d, g, key: d.live(d.decide(key, 'restart', g.get('approve')))),
     (f'attempts/{ID}/cancel', lambda d, g, key: d.live(d.decide(key, 'cancel'))),

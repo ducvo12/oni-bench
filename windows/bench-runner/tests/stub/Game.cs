@@ -109,8 +109,9 @@ namespace TUNING {
     }
 }
 public enum SimHashes {Oxygen,Vacuum,SandStone,Cuprite,Water,Obsidian,Milk,Creature,Polypropylene,HardPolypropylene}
+public sealed class Substance {public Color32 uiColour;}
 public sealed partial class Element {
-    public SimHashes id;public byte hardness;public string name;public bool IsSolid{get{return state=="Solid";}}public Tag tag,materialCategory;public string state;public string[] tags=new string[0];
+    public SimHashes id;public byte hardness;public string name;public bool IsSolid{get{return state=="Solid";}}public Tag tag,materialCategory;public string state;public string[] tags=new string[0];public Substance substance;
     public bool IsVacuum{get{return state=="Vacuum";}}
     public bool IsGas{get{return state=="Gas";}}
     public bool IsLiquid{get{return state=="Liquid";}}
@@ -178,6 +179,7 @@ public sealed class GameClock {
     public int GetCycle(){return cycle;}
     public float GetTimeSinceStartOfCycle(){return seconds;}
     public float GetTime(){return cycle*600+seconds;}
+    public double GetTimeAsDouble(){return cycle*600+Math.Round(seconds,3);}
     public bool IsNighttime(){return seconds>=525;}
 }
 public class WorldResourceAmountTracker<T> where T:WorldResourceAmountTracker<T>,new() {
@@ -565,7 +567,7 @@ public static partial class Program {
         string start=reader.Start();
         Console.WriteLine(start);
         foreach(var q in a.Skip(1)){
-            if(Halted(q) || Judging(worlds,reader,q) || Ordering(worlds,reader,q) || Inspected(worlds,reader,q) || Configured(worlds,reader,q) || Worked(worlds,q) || Stocked(worlds,q) || Listed(worlds,q) || Researched(q) || Learned(worlds,reader,q) || Choosing(worlds,reader,q) || Scheduled(worlds,reader,q) || Printed(worlds,q) || Dug(worlds,q) || Placing(worlds,reader,q) || Taking(worlds,reader,q) || Removing(worlds,reader,q) || Ranking(worlds,reader,q) || Reaping(worlds,reader,q) || Sweeping(worlds,reader,q) || Moving(worlds,reader,q) || Advancing(worlds,reader,q) || Mopping(worlds,q) || Happens(q))continue;
+            if(Halted(q) || Saving(worlds,q) || Judging(worlds,reader,q) || Ordering(worlds,reader,q) || Inspected(worlds,reader,q) || Configured(worlds,reader,q) || Worked(worlds,q) || Stocked(worlds,q) || Listed(worlds,q) || Researched(q) || Learned(worlds,reader,q) || Choosing(worlds,reader,q) || Scheduled(worlds,reader,q) || Printed(worlds,q) || Dug(worlds,q) || Placing(worlds,reader,q) || Taking(worlds,reader,q) || Removing(worlds,reader,q) || Ranking(worlds,reader,q) || Reaping(worlds,reader,q) || Sweeping(worlds,reader,q) || Moving(worlds,reader,q) || Advancing(worlds,reader,q) || Mopping(worlds,q) || Happens(q))continue;
             // <world>,<left>,<bottom>,<width>,<height> is a map, <world>:<sections> a status, and reports|<cycles>|<metrics>|<expand> the Daily Reports
             Watch.On=true;
             string text=q.StartsWith("reports|")?BenchRun.ReportReader.Read(("s|get_"+q).Split('|')):q.Contains(':')?colony.Read(("s|get_status|"+q.Replace(':','|')).Split('|')):reader.Read(("s|get_map|"+q.Replace(',','|')).Split('|'));

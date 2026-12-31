@@ -46,6 +46,8 @@ using UnityEngine;
 //                  or <session>|evaluate|<seconds>|<duplicants>|<cots>, once and only for an attempt with an evaluation. The time that the agent has begins. See Evaluation.cs.
 //                  All only after map with x=1, which writes map.start. dig_area, place, drag, cancel_area, cancel_ids, deconstruct_area, deconstruct_ids, prioritize_area, prioritize_ids, harvest_area, harvest_ids, sweep_area, sweep_ids, mop_area, move_dupes, move_debris, configure, set_research, learn_skill, set_chore_priority, set_schedule and choose_printable are the only ones of them
 //                  that change something. The first get_printables of an offer makes the game roll its cards
+//                  or, only for an attempt of the dashboard, <session>|snapshot|<kind>, which writes world.<n>, see WorldReader.cs, and <session>|checkpoint|<file>, which saves the
+//                  colony there without leaving it and writes checkpoint.<n>, see Checkpoint.cs. No tool leads to either.
 //   op.<n>.done    its outcome. After choose_printable also people=, how many duplicants live now
 //   alarms         the Automated Notifiers that have triggered. See NotifierWatch.cs. Also only after map with x=1
 //   map, scout     written by the verb map. scout is for the operator only
@@ -198,6 +200,7 @@ namespace BenchRun {
         InspectReader inspector;
         OrderReader orders;
         FindReader finder;
+        WorldReader operators;
         SkillReader skills;
         PrintableReader printables;
         DigArea area;
@@ -329,6 +332,19 @@ namespace BenchRun {
                     if(text!=null)s.Publish("advance."+(q[1]=="advance"?n:Int32.Parse(q[2])),text);
                 }catch(Exception e){Done(false,"advance unavailable",e.GetType().Name+". "+e.Message,q[1]=="woke");return;}
                 Done(true,outcome,null,false);
+                return;
+            }
+            // For the operator. A failure of either changes nothing in the game, and the attempt goes on without it.
+            var place=Regex.Match(request,"^([0-9a-f]{32})\\|(snapshot\\|(start|orders|decided|woke|final)|checkpoint\\|(checkpoint-[1-9][0-9]{0,5}\\.sav))\\z");
+            if(maps!=null && place.Success && q[0]==s.Id){
+                if(!s.Fresh("heartbeat",5))throw new FormatException("No controller");
+                using(new FileStream(s.At("op."+n+".taken"),FileMode.CreateNew,FileAccess.Write,FileShare.None)){}
+                startFrame=frame;startClock=Clock;
+                try{
+                    if(q[1]=="snapshot")s.Publish("world."+n,(operators??(operators=new WorldReader(worlds))).Read());
+                    else s.Publish("checkpoint."+n,Checkpoint.Save(s.At(q[2])));
+                }catch(Exception error){Done(false,q[1]+" failed",Regex.Replace((error.InnerException??error).GetType().Name+". "+(error.InnerException??error).Message,@"\s+"," "),false);return;}
+                Done(true,"written",null,false);
                 return;
             }
             string file=maps==null || q[0]!=s.Id || q.Length<3?null:q[1]=="get_map"?"map":q[1]=="get_status"?"colony":q[1]=="get_reports"?"reports":q[1]=="get_resources"?"resources":q[1]=="get_buildable"?"buildable":q[1]=="get_configure" || q[1]=="configure"?"configure":

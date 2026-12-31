@@ -14,6 +14,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ending           # noqa: E402
 import history          # noqa: E402
+import scored           # noqa: E402
 
 TOKENS = dict(input='inputTokens', cached_input='cachedInputTokens', cache_write_input='cacheWriteInputTokens', output='outputTokens', reasoning_output='reasoningOutputTokens')
 
@@ -51,6 +52,18 @@ def real(folder, end, count):
     return round(max(0, history.elapsed(folder, count, end['at'] - count['at'] + count['began'])), 3)
 
 
+def beside(folder, end, count):
+    """What the dashboard has done meanwhile, for the operator: holds and saves, whose time does not count, and pictures, whose time does"""
+    until = end['at'] - count['at'] + count['began'] if count else None
+    out = dict(inspection_seconds=round(scored.excluded(folder, until=until, kind='inspection'), 3), checkpoint_seconds=round(scored.excluded(folder, until=until, kind='checkpoint'), 3),
+               excluded_seconds=round(scored.excluded(folder, until=until), 3))
+    saves, shots = (history.rows(folder / name) for name in ('checkpoints/log.jsonl', 'snapshots/index.jsonl'))
+    good = [s for s in saves if s.get('ok')]
+    out['checkpoints'] = dict(written=len(good), failed=len(saves) - len(good), bytes=sum(s['bytes'] for s in good), seconds=[s['seconds'] for s in good])
+    out['snapshots'] = dict(kept=len(shots), failed=len(history.rows(folder / 'snapshots/log.jsonl')), bytes=sum(s['bytes'] for s in shots), seconds=round(sum(s['seconds']['read'] + s['seconds']['pack'] for s in shots), 3))
+    return out
+
+
 def measure(folder):
     run, end, events, broken = load(folder / 'config.json'), ending.read(folder), *history.lines(folder)
     missing = []
@@ -73,7 +86,7 @@ def measure(folder):
     replies = [e for e in events if e['event'] == 'model_reply']
     used = used or (replies[-1]['used'] if replies else None)
     if used and not summary.get('usageComplete'):
-        missing.append('the tokens of the last reply were not reported')
+        missing.append('the tokens of a reply were not reported')
     if used is None:
         missing.append('no tokens were reported')
     if broken:
@@ -103,6 +116,8 @@ def measure(folder):
     if account or not summary or 'windowsAtTheEnd' in summary:          # The dashboard keeps nothing about its accounts, see guarded.py.
         result['operator'] = dict(subscription_windows=dict(used_percent_before=account.get('usedPercent'), last_reported=final, note='Whole percents of the plan, with everything else that used it. '
                                                             + ('' if final else 'Codex reported none during the attempt.')), **result['operator'])
+    if (folder / scored.FOLDER).is_dir():
+        result['operator'].update(beside(folder, end, count))
     (folder / 'result.json').write_text(json.dumps(result, indent=2), encoding='utf-8')
     return result
 
