@@ -1,5 +1,5 @@
 // Attempts side by side: the summary, the charts and the colonies on one time line. For the page of the dashboard and for a replay in a file, so it asks nobody for anything but the sources that it is given.
-import { count, date, fill, h, none, outcome, put, say, seconds, span } from './ui.js';
+import { count, date, fill, h, none, outcome, put, say, seconds, seed, span } from './ui.js';
 import { OVERLAYS, map } from './map.js';
 import { label } from './viewer.js';
 import { bars, chart, keys, swatch } from './charts.js';
@@ -11,7 +11,7 @@ const METRICS = [['simulated_seconds', 'Simulated time', seconds], ['wall_second
   ['tokens_reasoning_output', 'of these for reasoning', count], ['model_replies', 'Model replies', count], ['mcp_calls', 'Tool calls by the agent', count], ['mcp_calls_by_scripts_and_batches', 'Tool calls inside scripts and batches', count], ['script_executions', 'Script runs', count],
   ['script_seconds', 'Script execution time', seconds], ['web_searches', 'Web searches', count]];
 const yes = v => v ? 'on' : 'off';
-const SETTINGS = [['Benchmark', r => r.benchmark], ['Objective', r => r.objective], ['Start save', r => r.seed ? `${r.settings.save} (${r.seed})` : r.settings.save, r => [r.settings.save, r.save_sha256]], ['Agent', r => AGENTS[r.settings.agent] || r.settings.agent], ['Model', r => r.settings.model],
+const SETTINGS = [['Benchmark', r => r.benchmark], ['Objective', r => r.objective], ['Start save', r => `${r.settings.save} (${seed(r.seed)})`, r => [r.settings.save, r.save_sha256]], ['Agent', r => AGENTS[r.settings.agent] || r.settings.agent], ['Model', r => r.settings.model],
   ['Reasoning effort', r => r.settings.effort], ['Web', r => yes(r.settings.web)], ['Speed', r => `${r.settings.speed}×`], ['Simulated time limit', r => seconds(r.settings.game_seconds)], ['Token limit', r => count(r.settings.tokens)], ['Real time limit', r => r.settings.wall_minutes === null ? none : span(r.settings.wall_minutes * 60)],
   ['Tool profile', r => r.settings.profile || none], ['Prompt', r => r.custom ? 'custom' : 'official', r => r.prompt]];
 

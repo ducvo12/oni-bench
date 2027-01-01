@@ -8,7 +8,7 @@ The game (game/Evaluation.cs), the controller, the MCP server and the contestant
               surrendered            by the server. detail has the reason of the agent
               budget_exceeded        by the driver. detail says whether it was tokens or wall time
               contestant_exit        by the driver: the model ended its turn without surrender
-    invalid   start_check            by the controller: the colony is not the start that the objective asks for
+    invalid   start_check            by the controller: the game cannot tell who lives in the colony, so nothing can be evaluated
               evaluator_failure      by the game or the controller
               contestant_crashed     by the controller: the driver is gone without a word
               infrastructure_failure  the detail is for the operator only and never in the history

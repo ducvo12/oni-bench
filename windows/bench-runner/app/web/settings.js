@@ -1,5 +1,5 @@
 // Settings: notifications, the start save, and what is still missing for a live attempt.
-import { act, api, date, fill, h, toast } from './ui.js';
+import { act, api, date, fill, h, seed, toast } from './ui.js';
 
 export const EVENTS = { attempt_completed: 'An attempt is over', queue_completed: 'The queue is done', technical_failure: 'A technical failure', usage_hold: 'A pause because the included usage is up',
   waiting_advance: 'An attempt waits before an advance', low_disk: 'Low disk space', milestone: 'Milestones in the colony' };
@@ -18,7 +18,8 @@ export function open(page) {
     if (here.checked && 'Notification' in window && await Notification.requestPermission() === 'granted') localStorage.setItem('notify', 'yes');
     else { if (here.checked) toast('Not allowed', 'The browser does not allow notifications for this page.', true); localStorage.removeItem('notify'); here.checked = false; }
   } });
-  const name = h('input', { value: 'first-night' }), file = h('input', { placeholder: 'C:\\…\\my colony.sav', size: 50 }), seed = h('input', { placeholder: 'V-SNDST-C-…' }), people = h('input', { type: 'number', min: 1, max: 100, value: 3 });
+  const name = h('input', { value: 'first-night' }), file = h('input', { placeholder: 'C:\\…\\my colony.sav', size: 50 });
+  const browse = h('button', { type: 'button', onclick: act(async () => { const got = await api('saves/browse', {}); if (got.file) file.value = got.file; }) }, 'Browse…');
   const look = async () => {
     fill(checks, h('li.quiet', {}, 'Checking…'));
     fill(checks, (await api('setup')).map(c => h('li', {}, h('span.mark.' + (c.ok ? 'good' : 'warn'), {}, c.ok ? 'Ready' : 'Missing'), h('strong', {}, c.name), h('span', {}, c.text))));
@@ -27,9 +28,9 @@ export function open(page) {
   const only = section => { local.push(section); return section; };
   page.append(h('h1', {}, 'Settings'),
     h('section.card', {}, h('h2', {}, 'Setup'), h('p.hint', {}, 'What a live attempt needs. This check starts neither ONI nor an agent.'), checks, h('button', { onclick: act(look) }, 'Check again')),
-    only(h('section.card', {}, h('h2', {}, 'Start save'), h('p.hint', {}, 'The file is copied and the copy is pinned by its hash. Your own save is not changed. Every attempt begins with the same copy, and a name is never replaced.'),
-      h('div.fields', {}, field('Name', name), field('File', file), field('Seed', seed), field('Duplicants', people)),
-      h('button', { onclick: act(async () => { await api('saves', { name: name.value, file: file.value, seed: seed.value, duplicants: Number(people.value) }); toast('Registered', name.value); await look(); }) }, 'Register'))),
+    only(h('section.card', {}, h('h2', {}, 'Start save'), h('p.hint', {}, 'The file is copied and the copy is pinned by its hash. Your own save is not changed. Every attempt begins with the same copy, and a name is never replaced. Any colony can be a start. Its seed and its duplicants are read from the file.'),
+      h('div.fields', {}, h('div.browse', {}, field('File', file), browse), field('Name', name)),
+      h('button', { onclick: act(async () => { const saves = await api('saves', { name: name.value, file: file.value }), made = saves.find(s => s.id === name.value.trim()); toast('Registered', `${made.id}: ${seed(made.seed)}, duplicants: ${made.duplicants}`); await look(); }) }, 'Register'))),
     h('section.card', {}, h('h2', {}, 'Notifications'), h('p.hint', {}, 'They appear here and, while the tray icon is there, on the Windows desktop. The agent never learns of them.'), events,
       h('div.fields', {}, field('Warn below this many GB of free disk space', disk)), h('label.check', {}, here, 'Also show them as notifications of this browser')), only(remote()));
   disk.addEventListener('change', act(async () => { await api('settings', { low_disk_gb: Number(disk.value) }); }));

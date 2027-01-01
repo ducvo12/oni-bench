@@ -1,5 +1,5 @@
 // New benchmark: what an attempt is made of. The defaults are those of the benchmark, and whatever differs from them is marked.
-import { act, api, count, fill, h, span, toast } from './ui.js';
+import { act, api, count, fill, h, seed, span, toast } from './ui.js';
 import { EVENTS } from './settings.js';
 import { sentence, usage } from './accounts.js';
 
@@ -31,7 +31,7 @@ async function draw(box, from) {
   const number = key => h('input', { type: 'number', min: choices.ranges[key][0], max: choices.ranges[key][1], step: 1, required: true });
 
   const benchmark = pick(benchmarks.map(b => [b.id, b.name]), own.id), name = h('input', { maxLength: 80, required: true });
-  const save = pick(choices.saves.length ? choices.saves.map(s => [s.id, s.seed ? `${s.id} (${s.seed})` : s.id]) : [[own.defaults.save, `${own.defaults.save} (not registered)`]]);
+  const save = pick(choices.saves.length ? choices.saves.map(s => [s.id, `${s.id} (${seed(s.seed)})`]) : [[own.defaults.save, `${own.defaults.save} (not registered)`]]);
   const agent = pick(choices.agents.map(a => [a.id, a.name])), account = h('select'), model = h('select'), offline = h('p.note.warn', { hidden: true }), usageNow = h('div'), effort = h('select'), web = h('input', { type: 'checkbox' }), why = h('small');
   const prompt = h('textarea', { rows: 14, spellcheck: false, maxLength: choices.longest, 'aria-label': 'Prompt' }), actual = h('pre'), about = h('p.note.warn', { hidden: true });
   const inspect = pick([['auto', 'Runs by itself'], ['manual', 'Waits for me']], 'auto');

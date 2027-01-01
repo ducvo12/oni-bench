@@ -28,7 +28,7 @@ PROFILE = dict(name=str, version=str, server_name=str, server=str, uses=list, to
 ALWAYS = ('bench-runner/agent/codex.py bench-runner/agent/contestant.py bench-runner/agent/config.py bench-runner/game/BenchRunner.exe '
           'bench-runner/game/RunHelper.dll bench-runner/game/expected.txt headless/v0.6/BenchHeadless/BenchHeadless.dll').split()
 # An objective can have a file <name>.json beside its text. Then the game itself evaluates the attempt, and these are the rules. See game/Evaluation.cs and ending.py.
-EVALUATION = dict(evaluator=str, duplicants=int, cots=int, warmup_seconds=int, web=bool)
+EVALUATION = dict(evaluator=str, cots=int, web=bool)
 JUDGED = [f'bench-runner/agent/{n}.py' for n in ('judged', 'ending', 'history', 'results', 'scored', 'guarded', 'claude')]
 PROMPT = 20000              # characters of a prompt that the operator has written
 NAME = '[a-z0-9][a-z0-9.-]{0,40}'
@@ -173,7 +173,7 @@ def custom_prompt(asked, objective, rules):
     return None if text == load_objective(objective)[1].strip() else text
 
 
-def evaluation_of(objective, want, profile, save):
+def evaluation_of(objective, want, profile):
     """(the rules, their file), or (None, None) for an objective that the operator judges"""
     path, name = objective.with_suffix('.json'), objective.stem
     ends = 'surrender' in profile['tools']
@@ -182,11 +182,9 @@ def evaluation_of(objective, want, profile, save):
         return None, None
     rules = load(path, 'evaluation')
     fields(rules, EVALUATION, f'evaluation {name}')
-    need(rules['evaluator'] == 'barracks' and rules['cots'] > 0 and 0 <= rules['warmup_seconds'] <= 600, f'evaluation {name}: a value is out of range')
+    need(rules['evaluator'] == 'barracks' and rules['cots'] > 0, f'evaluation {name}: a value is out of range')
     need(ends, f'objective {name} needs a profile with surrender')
     need(want['web'] == rules['web'], f'objective {name} needs web = {json.dumps(rules["web"])}, because its text says so')
-    need(save['duplicants'] == rules['duplicants'], f'objective {name} needs a save with {rules["duplicants"]} duplicants')
-    need(save.get('seed'), f'objective {name} needs a save with its seed. Register it with agent/saves.py')
     return rules, path
 
 
@@ -251,10 +249,10 @@ def resolve(config=DEFAULT, sets=None):
     saves = load(save_list(library), 'save list')
     need(want['save'] in saves, f'unknown save: {want["save"]}')
     save = saves[want['save']]
-    fields(save, dict(path=str, sha256=str, duplicants=int, **({'seed': str} if isinstance(save, dict) and 'seed' in save else {})), f'save {want["save"]}')        # seed: see saves.py
+    fields(save, dict(path=str, sha256=str, duplicants=int, **({'seed': str} if isinstance(save, dict) and 'seed' in save else {})), f'save {want["save"]}')        # without a seed it is unknown, see saves.py
     start = inside(PROJECT / save['path'])
     need(start.suffix == '.sav' and digest(start) == save['sha256'], f'save {want["save"]} is not the listed file')
-    rules, judge = evaluation_of(objective, want, profile, save)
+    rules, judge = evaluation_of(objective, want, profile)
     need(rules or 'agent' not in want, 'only an objective with an evaluation can be played by another agent than Codex')
     text = custom_prompt(asked, objective, rules)
     check_model(want)

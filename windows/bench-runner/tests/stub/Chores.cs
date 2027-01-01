@@ -20,7 +20,7 @@ public sealed class ChoreConsumer:KMonoBehaviour,IPersonalPriorityManager {
     public bool IsChoreGroupDisabled(ChoreGroup g){Trait why;var t=GetComponent<Traits>();return t!=null && t.IsChoreGroupDisabled(new HashedString(g.Id),out why);}
 }
 public sealed class StoredMinionIdentity:KMonoBehaviour,IPersonalPriorityManager {
-    public string storedName,no;public readonly Dictionary<string,int> levels=new Dictionary<string,int>();
+    public Ref<MinionAssignablesProxy> assignableProxy=new Ref<MinionAssignablesProxy>();public string storedName,no;public readonly Dictionary<string,int> levels=new Dictionary<string,int>();
     public string GetProperName(){return storedName;}
     public int GetPersonalPriority(ChoreGroup g){int n;return levels.TryGetValue(g.Id,out n)?n:0;}
     public void SetPersonalPriority(ChoreGroup g,int level){throw new InvalidOperationException("the game does nothing here");}

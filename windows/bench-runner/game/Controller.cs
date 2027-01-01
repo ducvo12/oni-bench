@@ -95,7 +95,7 @@ namespace BenchRun {
             public int People,Speed,Budget;
             public double Wall;
             public bool Judged;                     // First Night. The rest is only for that
-            public int Cots,Warm=Warmup;
+            public int Cots;
             // Reads what config.py printed, or the copy of it in a session folder.
             public Chosen(string text){
                 Text=text;
@@ -109,7 +109,7 @@ namespace BenchRun {
                 if(Judged=all.TryGetValue("evaluation",out judge)){
                     var rules=(Dictionary<string,object>)judge;
                     Require((string)rules["evaluator"]=="barracks","INVALID this build has no evaluator "+rules["evaluator"]);
-                    Cots=(int)rules["cots"];Warm=(int)rules["warmup_seconds"];
+                    Cots=(int)rules["cots"];
                 }
                 bool more=(string)profile["bridge"]==Reading+(Judged?Judging:"");
                 Require(more || !Judged && (string)profile["bridge"]==Bridge,"INVALID profile "+want["profile"]+" needs the bridge "+profile["bridge"]+". This build has "+Bridge+" and "+Reading);
@@ -231,7 +231,7 @@ namespace BenchRun {
         }
 
         const double Patience=900;              // for a person to answer. The colony stays paused, and then the run ends by itself
-        const int Warmup=15;                    // game seconds at 1x before the run
+        const int Warmup=15;                    // game seconds at 1x before every run, outside its budgets. ONI counts the stock only when time passes
         const int Longest=600;                  // game seconds the bridge accepts in one advance
         const double Overshoot=.75;             // most game time a wait may run past its target
         enum Step {Load,Settle,Warm,Warming,Map,Ready,Playing,Final,Saving,Close}
@@ -337,6 +337,7 @@ namespace BenchRun {
                     }else if(phase=="Paused"){
                         double t=Number(a[5]);
                         bool stretch=step==Step.Playing && seconds>0 && armed>0;
+                        if(c.Judged && (step==Step.Load || step==Step.Warming))people=before=Int32.Parse(a[7]);      // whoever lives in the colony, until the handoff
                         if(stretch && t!=mark)people=before=Int32.Parse(a[7]);         // a death is something to play on with
                         if(a[7]==people.ToString())before=people;
                         Require(a[13]=="paused" && Number(a[14])==0 && (a[7]==people.ToString() || a[7]==before.ToString()),"Not paused with "+people+" duplicants");
@@ -353,25 +354,29 @@ namespace BenchRun {
                             continue;
                         }
                         if(step==Step.Load){step=Step.Settle;since=opened=now;loaded=t;deadline=now+60;}
-                        else if(step==Step.Settle && now-since>=5 && f!=null){step=c.Warm>0?Step.Warm:Step.Map;deadline=now+60;}
+                        else if(step==Step.Settle && now-since>=5 && f!=null){step=Step.Warm;deadline=now+60;}
                         else if(step==Step.Warm){
-                            if(Gate(s,"warm")){mark=t;still=null;Advance(s,c.Warm,1);step=Step.Warming;deadline=now+45+c.Warm;}else wait="warm";
+                            if(Gate(s,"warm")){mark=t;still=null;Advance(s,Warmup,1);step=Step.Warming;deadline=now+45+Warmup;}else wait="warm";
                         }else if(step==Step.Warming){
-                            Require(Arrived(a,t-mark,c.Warm),"Warm-up ended wrongly: "+a[1]);
+                            Require(Arrived(a,t-mark,Warmup),"Warm-up ended wrongly: "+a[1]);
                             step=Step.Map;deadline=now+90;
                         }else if(step==Step.Map){
                             if(!sure)continue;
                             if(ops==0){ops=1;s.Publish("op.1",s.Id+(c.Calls.Intersect(Readings.Keys).Any()?"|map|1|0":"|map|0|0"));continue;}
                             if(c.Judged){
-                                if(ops==1){ops=2;s.Publish("op.2",s.Id+"|evaluate|"+c.Budget+"|"+c.People+"|"+c.Cots);continue;}
+                                if(ops==1){ops=2;s.Publish("op.2",s.Id+"|evaluate|"+c.Budget+"|"+people+"|"+c.Cots);continue;}
                                 string why=Get(s,"op.2.done")["outcome"];
-                                if(why!="begun"){claim("invalid","start_check",why);throw new InvalidOperationException("The attempt cannot start with this colony: "+why);}
+                                if(why!="begun"){claim("invalid","start_check",why);throw new InvalidOperationException("This colony cannot be evaluated: "+why);}
                                 if(eye!=null && ops==2){ops=3;eye.Snapshot(3,"start",turn,left,t);continue;}
-                                s.Publish("initialization.json","{\"simulated_seconds\":"+Session.F(t-loaded)+",\"warmup_seconds\":"+c.Warm+",\"clock\":"+Session.F(t)+",\"wall_seconds\":"+Session.F(now-opened)+"}");
+                                s.Publish("initialization.json","{\"simulated_seconds\":"+Session.F(t-loaded)+",\"warmup_seconds\":"+Warmup+",\"clock\":"+Session.F(t)+",\"wall_seconds\":"+Session.F(now-opened)+"}");
                                 begun=true;
                             }
                             Show(f,"clock","cost","free","total");Show(Get(s,"scout"),"space","dig","cot");
                             s.Publish("first.state",Read(s,"host.state"));
+                            if(c.Judged && Ending.There(s.Folder)){         // at 0 seconds. There is nothing to ask the model
+                                Console.WriteLine("The attempt is over at the start. The model is not asked");
+                                tell();step=Step.Final;since=now;deadline=now+90;continue;
+                            }
                             step=Step.Ready;deadline=now+60;
                         }else if(step==Step.Ready){
                             if(Gate(s,"run")){
@@ -481,7 +486,7 @@ namespace BenchRun {
                                 answer(o["ok"]=="yes"?"Success":"Error",o["outcome"]+" / "+o["detail"]);
                                 Require(o["fault"]!="yes" && o["clock.before"]==o["clock.after"],"An order failed inside ONI: "+o["detail"]);
                             }
-                        }else if(step==Step.Final && (agent.HasExited || now-since>30)){
+                        }else if(step==Step.Final && (agent==null || agent.HasExited || now-since>30)){
                             if(!sure)continue;
                             if(eye!=null && !seen){seen=true;ops++;eye.Snapshot(ops,"final",turn,left,t);continue;}
                             if(c.Judged)ended=Read(s,Ending.Name);
@@ -514,7 +519,7 @@ namespace BenchRun {
             }
             Require(Read(s,"Player.log").Contains("Game.OnApplicationQuit()"),"ONI did not exit cleanly");
             Console.WriteLine("Output "+s.Output+" SHA-256 "+Hash(s.Output));
-            if(agent.ExitCode!=0)Console.WriteLine("The "+kind+" script reported a problem, exit "+agent.ExitCode);
+            if(agent!=null && agent.ExitCode!=0)Console.WriteLine("The "+kind+" script reported a problem, exit "+agent.ExitCode);
         }
         // Steam may still be starting ONI after a failed launch. Give it time to see the stop file and leave.
         static bool Vanished(){

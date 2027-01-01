@@ -2,7 +2,7 @@ needs: advance surrender get_budget
 ---
 You are playing Oxygen Not Included, a colony survival simulation game.
 
-Construct a valid Barracks containing at least three completed Cots within {game_seconds} simulated seconds. All three original duplicants must remain alive.
+Construct a valid Barracks containing at least three completed Cots within {game_seconds} simulated seconds. Cots that are already there count. All duplicants who are alive at the start must remain alive.
 
 You have {game_seconds} simulated seconds, {tokens} model tokens and {wall_minutes} minutes of real time.
 

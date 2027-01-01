@@ -2,8 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-// Judges First Night after every update of the game, so also inside a long advance: have all original duplicants survived, and is there one Barracks with enough finished cots? The rules
-// are in research/mcp-design.md. Nothing here changes the game, and nothing of it is told to the agent.
+// Judges First Night after every update of the game, so also inside a long advance: have all duplicants survived who were alive at the start, and is there one Barracks with enough finished cots? The rules
+// are in research/mcp-design.md, but any colony can be a start: whoever lives in it, whatever it has been ordered to do, and also if it has what is wanted already. Nothing here changes the game, and nothing of it is told to the agent.
 //
 // What a room is, what it contains and what type it has is what ONI itself has found. It looks again once per second after something has changed (RoomProber.Sim1000ms), so a cot counts
 // at most a second after it was finished. The update in which the clock reaches the limit is the last one that counts.
@@ -20,21 +20,20 @@ namespace BenchRun {
 
         public bool Over {get;private set;}                         // no more time, whoever has ended the attempt
 
-        // Null, or why an attempt cannot start with this colony. The time counts from here.
-        public string Begin(double seconds,int people,int wanted,MapReader maps,Worlds worlds){
+        // Null, or why nothing can be evaluated with this colony. The time counts from here, and the first look is now, so an attempt can be over at 0 seconds.
+        // people: how many the controller has seen in the paused colony. Those inside a rocket are not among them, but they are originals too.
+        public string Begin(double seconds,int people,int wanted){
             var alive=Components.LiveMinionIdentities.Items.Where(m=>m).ToArray();
             if(alive.Length!=people)return "there are "+alive.Length+" duplicants instead of "+people;
-            originals=alive.Select(m=>m.assignableProxy.Get()).ToArray();
-            if(originals.Any(p=>!p) || originals.Distinct().Count()!=people || originals.Any(Dead))return "the duplicants cannot be told apart";
-            var orders=maps.Look(worlds.All().Values,null,null).Where(f=>f.Kind=="order" && !f.Automatic).Select(f=>f.Key).Distinct().ToArray();
-            if(maps.Faults.Count>0)return "some orders could not be read: "+String.Join(", ",maps.Faults.ToArray());
-            if(orders.Length>0)return "there are "+orders.Length+" outstanding orders";
+            var inside=Components.MinionStorages.Items.Where(s=>s).SelectMany(s=>s.GetStoredMinionInfo()).Select(i=>i.serializedMinion==null?null:i.serializedMinion.Get<StoredMinionIdentity>()).Where(m=>m);
+            originals=alive.Select(m=>m.assignableProxy.Get()).Concat(inside.Select(m=>m.assignableProxy.Get())).ToArray();
+            if(originals.Any(p=>!p) || originals.Distinct().Count()!=originals.Length || originals.Any(Dead))return "the duplicants cannot be told apart";
             cots=wanted;start=clock();limit=start+seconds;
-            string detail,reason=Verdict(out detail);
-            return reason==null?null:"it has ended already: "+reason+", "+detail;
+            Ended();
+            return null;
         }
 
-        // Is the attempt over? Called after every update while time runs.
+        // Is the attempt over? Called at the start and after every update while time runs.
         public bool Ended(){
             if(Over || Ending.There(folder))return Over=true;
             string reason,detail;

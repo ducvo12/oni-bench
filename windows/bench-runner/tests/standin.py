@@ -407,7 +407,7 @@ def game():
     def state():
         def cots(at):
             return ';'.join(f'{900 + i}:Bed:{x},{y}:SandStone' for i, (x, y) in enumerate(at))
-        counted = g['clock'] > 76.1 or 'evaluation' in RUN         # First Night has no warm-up
+        counted = g['clock'] > 76.1         # only the warm-up lets ONI count it
         put('host.state', f'clock={g["clock"]:.6f}\nwhy={"" if counted else "stock not counted yet"}\ndone={g["done"]}\n' + (
             f'cost=200.000000\nfree={g["stock"] - 200 * len(g["plans"]):.6f}\ntotal={g["stock"]:.6f}\nplans={cots(g["plans"])}\ncots={cots(g["cots"])}\ndigs=\n' if counted else '') + (f'advance={"over" if watch.over else "held" if watch.held else "on"}\n' if watch.on else ''))
 

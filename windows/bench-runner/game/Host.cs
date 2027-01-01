@@ -315,7 +315,7 @@ namespace BenchRun {
                 startFrame=frame;startClock=Clock;
                 goal=new Evaluation(()=>Clock,s.Folder);
                 string no;
-                try{no=goal.Begin(Double.Parse(q[2],Session.Ci),Int32.Parse(q[3]),Int32.Parse(q[4]),maps,worlds);}
+                try{no=goal.Begin(Double.Parse(q[2],Session.Ci),Int32.Parse(q[3]),Int32.Parse(q[4]));}
                 catch(Exception e){no="it cannot be evaluated. "+e.GetType().Name+". "+e.Message;}
                 if(no==null)advance.Goal=goal;
                 Done(no==null,no==null?"begun":Regex.Replace(no,@"\s+"," "),null,false);

@@ -60,7 +60,7 @@ Copy an expendable save to `bench-runner\saves\test1.sav`. Copy `saves.example.j
 Both are ignored by git. The five-cot task expects sandstone within reach of the Printing Pod and room for cots. The colony of the first trial is private,
 so results on another save are not comparable with it. Then `bench-runner\game\build.ps1 -Check` confirms the save and the installed mod.
 
-First Night needs a new colony of its own, registered with its seed: [bench-runner/README.md](bench-runner/README.md#first-night).
+First Night needs a colony of its own, registered once. Any colony can be a start: [bench-runner/README.md](bench-runner/README.md#first-night).
 
 ## 6. A live run
 

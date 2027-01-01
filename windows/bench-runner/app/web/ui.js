@@ -60,6 +60,7 @@ export function act(work) {
 }
 
 export const none = '—';
+export const seed = s => s ? `seed ${s}` : 'seed unknown';
 export const count = n => n === null || n === undefined ? none : Math.round(n).toLocaleString('en-US');
 export function span(seconds) {
   if (seconds === null || seconds === undefined) return none;

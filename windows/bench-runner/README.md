@@ -3,6 +3,9 @@
 `game\BenchRunner.exe attend rehearse` plays a fixed script. `attend trial` plays one Codex subscription session. Both use the same server, tools,
 limits and controller, each on its own fresh copy of the save.
 
+**Every run begins with the same warm-up**, whatever the config, the profile or the objective: exactly 15 game seconds at 1x after the save is loaded and before the agent gets the colony. ONI counts the stock only when time
+passes. The warm-up is outside the simulated time, the real time and the tokens of the run, and there is no setting for it.
+
 ## Choosing an experiment
 
 Without options it is the five-cot run that worked live on December 26, 2026: profile `baseline-v1` (six tools), test1, GPT-6.2 Sol low, web on, 3x after the
@@ -23,7 +26,7 @@ game\BenchRunner.exe attend trial --config my-run                      # configs
 |---|---|
 | `profile` | a file in `profiles/`: the MCP server, its exact tools, base instructions, and the bridge calls it uses |
 | `objective` | a file in `objectives/`: the tools it needs, then the prompt with `{game_seconds}`, `{tokens}`, `{wall_minutes}`, `{map}`. With a file `<name>.json` beside it the game judges the attempt, see [First Night](#first-night) |
-| `save` | a name in `saves.json`: path, SHA-256, duplicants, and for First Night the seed |
+| `save` | a name in `saves.json`: path, SHA-256, duplicants, and the seed if it is known |
 | `model`, `effort` | must be in the installed Codex. The account is asked when a run starts |
 | `web` | `true` or `false` |
 | `speed` | 1, 2 or 3 |
@@ -368,8 +371,8 @@ a run records the hash of every file it uses. Build again after a change there. 
 
 ## First Night
 
-`--config first-night` is an attempt that the runner judges itself: one Barracks with at least three completed Cots within 599 simulated seconds, and all three original duplicants alive. The specification
-is `research/mcp-design.md`, "First Night phase one". Nothing of it is active for other configs. **It has only been tested offline, with stand-ins for the game, Codex and the model.**
+`--config first-night` is an attempt that the runner judges itself: one Barracks with at least three completed Cots within 599 simulated seconds, and everybody alive who was alive at the start. The specification
+is `research/mcp-design.md`, "First Night phase one", except that any colony can be a start, see below. Nothing of it is active for other configs. **It has only been tested offline, with stand-ins for the game, Codex and the model.**
 
 GPT-6.2 Sol low, web on, 3x, 599 simulated seconds, 200000 tokens and 30 minutes. `--set` changes these as usual and the prompt follows, but `web` has to stay on, because the prompt mentions it. The profile
 `first-night` has 42 tools: those of `map-v1` without `get_sandstone`, `get_cots` and `build_cot`, which were shortcuts for the pilot, with `surrender` instead of `submit`, and with `get_budget`. The
@@ -377,19 +380,23 @@ three do not exist for the agent in any way, also not in `batch` or `run_script`
 
 ### The start save
 
-Make a new colony for it once, by hand, and note the seed that the game shows. Then close ONI and register the save. This makes a copy, never changes yours, and never replaces a name that exists:
+Any colony can be a start: a new one, one with blueprints and other orders, or one in trouble. Close ONI and register the save. This makes a copy, never changes yours, and never replaces a name that exists:
 
 ```powershell
-python -B agent\saves.py register first-night "C:\path\to\the colony.sav" --seed <seed> --duplicants 3
+python -B agent\saves.py register first-night "C:\path\to\the colony.sav"
 python -B agent\saves.py check first-night
 ```
 
-Copy and entry stay on this computer (`saves/`, `saves.json`). Each attempt loads a fresh copy whose hash was checked, with a new conversation and an empty workspace. Before the handoff the game checks the colony:
-exactly three living duplicants, no outstanding order, no success already. Otherwise the attempt is `invalid` and the model is never asked.
+Copy and entry stay on this computer (`saves/`, `saves.json`). Each attempt loads a fresh copy whose hash was checked, with a new conversation and an empty workspace. Orders that the colony
+has stay as they are, and the agent finds them with `get_orders`. The originals are all duplicants who are alive at the handoff, also those inside a rocket. If the colony already has what is wanted, the attempt is a
+`success` at 0 seconds and the model is never asked. Only if the game cannot tell the duplicants apart is the attempt `invalid` (`start_check`).
 
-**There is no warm-up.** The five-cot run lets 15 seconds pass first, because the stock was only counted after that in the pilot. First Night waits for the count while the colony is paused. Whether ONI does it
-then is not known before a live run. If it does not, the run stops with `Timed out in Map` before the model is asked. Then set `warmup_seconds` in `objectives/first-night.json`, for example to 15. That time is not part of the
-599 seconds, needs `allow-warm`, and is in `initialization` of the result in any case.
+**The seed and the number of duplicants are read from the file** (`agent/savefile.py`). The seed is the number of the world in the settings that the save keeps. The whole coordinate that the game shows, such as
+`V-SNDST-C-7-0-0-0`, is not in a save, because the game puts it together when it shows it. If the seed is not there for certain, the save is registered without one and shown as *seed unknown*. Entries from before keep what
+was entered by hand. A file that is cut off or is not an ONI save is refused.
+
+**The colony is judged from the end of the warm-up.** The 599 seconds and the real time begin after it, and the originals are whoever is alive then. Without it the game never counted the stock, and the run stopped with
+`Timed out in Map` before the model was asked. How long the start took is in `initialization` of the result, only for the record. From a terminal it needs `allow-warm`. The dashboard gives that itself.
 
 ### How it ends
 
@@ -451,7 +458,7 @@ command line work as before. **The dashboard has only been tested offline, with 
 - **Stop** ends an attempt as `operator_abort`. It cannot be continued.
 - **History** has every attempt that is kept, compares them and makes files of them for others, see below.
 - **Accounts** and **the queue** have parts of their own below.
-- **Settings** has the checks of `SETUP.md`, the start save, and the notifications. They come up on the page and from the tray icon, and as notifications of the browser if you allow it. Gameplay milestones are off at first.
+- **Settings** has the checks of `SETUP.md`, the start save, and the notifications. *Browse…* beside the file opens the usual window of Windows on this computer and only fills in the path; *Register* makes the copy. The notifications come up on the page and from the tray icon, and as notifications of the browser if you allow it. Gameplay milestones are off at first.
 - **Exit** in the menu of the icon ends the icon and the background program. A running attempt goes on with all of its limits, and ONI Bench finds it again at the next start. The same holds for closing the browser.
 - **Start at sign-in** in that menu is off at first. It is one entry of this user in the registry, `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\ONIBench`.
 
@@ -460,6 +467,7 @@ command line work as before. **The dashboard has only been tested offline, with 
 | `ONIBench.exe` (`app/ONIBench.cs`) | the icon, notifications on the desktop, start and end of the background program |
 | `app/service.py` | the web server. Only on 127.0.0.1, with a key that is new at every start. The icon opens the page with it, so open the page from there |
 | `app/desk.py` | settings, presets, attempts, the queue, notifications |
+| `app/picker.py` | the window of Windows for choosing a start save |
 | `app/viewer.py` | pictures of the colony, the maps that the agent has got, saves and storage, for the pages |
 | `app/exports.py`, `app/private.py` | what is compared, the exported files, and what never goes into them |
 | `app/accounts.py`, `app/remote.py` | which sign-ins there are, and who else than this computer gets an answer |
@@ -568,7 +576,7 @@ Such a device can watch, start, stop, resume, compare and export. Accounts, sign
 
 - **Any new game action.** The controller handles `get_sandstone`, `get_cots`, `dig`, `build_cot`, `wait`, `submit` (`run-calls/1`), and `get_map`, `get_status`, `get_reports`, `get_resources`, `get_buildable`, `get_orders`, `find`, `get_research`, `set_research`, `get_skills`, `learn_skill`, `get_chore_priorities`, `set_chore_priority`, `get_schedules`, `set_schedule`, `get_printables`, `choose_printable`, `dig_area`, `place`, `drag`, `cancel_area`, `cancel_ids`, `deconstruct_area`, `deconstruct_ids`, `prioritize_area`, `prioritize_ids`, `harvest_area`, `harvest_ids`, `sweep_area`, `sweep_ids`, `mop_area`, `move_dupes`, `move_debris`, `advance`, `get_configure`, `configure`, `inspect_cell`, `inspect_id` and `inspect_dupe` for profiles with `run-calls/1+map+status+reports+resources+buildable+configure+inspect+orders+find+research+skills+printables+dig+build+cancel+deconstruct+priority+harvest+sweep+mop+chores+schedules+move+advance`. A profile can rename, combine
   or leave out these. Anything else needs code in `Host.cs` and `Controller.cs`, a rebuild and a live check. Such a profile is refused until then.
-- Speeds above 3x, another warm-up, map area or build material. One wait is at most 300 game seconds in `baseline-v1` and 600 in the bridge. `advance` has no limit but the time of the run.
+- Speeds above 3x, another length of the warm-up, map area or build material. One wait is at most 300 game seconds in `baseline-v1` and 600 in the bridge. `advance` has no limit but the time of the run.
 - A new save has only been tried with mock files. The map is drawn around the Printing Pod with one fixed window size. Rehearse a new save first.
 - `attend rehearse` needs a script in the profile. The one of `baseline-v1` and `map-v1` needs about 205 game seconds and a free dig and cot place.
 

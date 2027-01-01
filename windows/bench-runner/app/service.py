@@ -208,6 +208,7 @@ POST = [
     ('presets', lambda d, g: d.save_preset(g['name'], g['request'])),
     ('presets/delete', lambda d, g: d.drop_preset(g['name'])),
     ('saves', lambda d, g: d.register(g), HERE_ONLY),
+    ('saves/browse', lambda d, g: d.browse(), HERE_ONLY),
     ('accounts', lambda d, g: d.accounts.add(g['provider'], d.title(g['name'], 'the account')), HERE_ONLY),
     (f'accounts/{SHORT}/check', lambda d, g, key: d.accounts.check(key)),
     (f'accounts/{SHORT}/confirm', lambda d, g, key: d.accounts.check(key, confirm=True), HERE_ONLY),

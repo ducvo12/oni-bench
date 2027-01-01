@@ -1,7 +1,5 @@
 {
   "evaluator": "barracks",
-  "duplicants": 3,
   "cots": 3,
-  "warmup_seconds": 0,
   "web": true
 }

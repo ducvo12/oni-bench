@@ -7,11 +7,13 @@ import base64
 import json
 import os
 from pathlib import Path
+import struct
 import subprocess
 import tempfile
 import threading
 import time
 import unittest
+import zlib
 
 import test_run
 from test_run import HERE, SEARCH, call, codex, config, contestant
@@ -34,7 +36,7 @@ STOCK = dict(resources=dict(fields=['category', 'type', 'available', 'unit'], ro
 PILOT = 'get_sandstone', 'get_cots', 'build_cot'
 PROMPT = '''You are playing Oxygen Not Included, a colony survival simulation game.
 
-Construct a valid Barracks containing at least three completed Cots within 599 simulated seconds. All three original duplicants must remain alive.
+Construct a valid Barracks containing at least three completed Cots within 599 simulated seconds. Cots that are already there count. All duplicants who are alive at the start must remain alive.
 
 You have 599 simulated seconds, 200,000 model tokens and 30 minutes of real time.
 
@@ -151,16 +153,21 @@ class EvaluationTest(unittest.TestCase):
         self.assertEqual(seen['elapsed'], 11, 'no more time for anybody')
 
     def test_the_colony_at_the_start(self):
+        """Any colony can be a start: with orders, with more people, and also if it has what is wanted already"""
         def begin(*before, given='599|3|3'):
+            """(null or why it cannot start, ending.json or null)"""
             with tempfile.TemporaryDirectory() as t:
-                code, lines = build()('seen', *before, f'session={t}', f'evaluate|{given}')
-                self.assertEqual((code, list(Path(t).iterdir())), (0, []), lines)
-                return json.loads(lines[-1])
-        self.assertIsNone(begin(*self.crew))
-        self.assertIsNone(begin(*self.crew, *self.three))
-        self.assertEqual(begin(*self.crew, given='599|4|3'), 'there are 3 duplicants instead of 4')
-        self.assertEqual(begin(*self.crew, 'bed=Plan,10,25,planned'), 'there are 1 outstanding orders')
-        self.assertIn('barracks_completed', begin(*self.crew, *self.three, 'room=N,Barracks,A,B,C'))
+                code, lines = build()('seen', *before, f'session={t}', f'evaluate|{given}', 'ended=')
+                self.assertEqual(code, 0, lines)
+                return tuple(map(json.loads, lines[-2:]))
+        self.assertEqual(begin(*self.crew), (None, None))
+        self.assertEqual(begin(*self.crew, *self.three), (None, None), 'cots, but no Barracks')
+        self.assertEqual(begin(*self.crew, 'bed=Plan,10,25,planned'), (None, None), 'orders from before stay')
+        self.assertEqual(begin('person=Di,23,20', *self.crew, given='599|4|3'), (None, None))
+        self.assertEqual(begin(*self.crew, given='599|4|3'), ('there are 3 duplicants instead of 4', None))
+        why, end = begin(*self.crew, *self.three, 'room=N,Barracks,A,B,C')
+        self.assertIsNone(why)
+        self.check(end, 'success', 'barracks_completed', 0)
 
 
 # ---- the server, the driver and what they write
@@ -479,6 +486,7 @@ class DriverTest(unittest.TestCase):
         self.assertEqual((ending.read(s.folder)['reason'], [p.name for p in s.folder.glob('ending*')]), (f'r{won[0]}', ['ending.json']))
 
 
+
 class ResultsTest(unittest.TestCase):
     maxDiff = None
 
@@ -499,18 +507,31 @@ class ResultsTest(unittest.TestCase):
 
 
 class SavesTest(unittest.TestCase):
+    def colony(self, people=3, seed='7'):
+        """The bytes of a save, as far as agent/savefile.py reads it"""
+        def text(t):
+            return struct.pack('<i', len(t)) + t.encode()
+        given = {'ClusterLayout': 'clusters/Test', **({'WorldgenSeed': seed} if seed else {})}
+        listed = b''.join(map(text, [*given.values(), *given]))
+        about = json.dumps(dict(numberOfDuplicants=people, clusterId='clusters/Test')).encode()
+        return struct.pack('<IiIi', 1, len(about), 1, 1) + about + zlib.compress(b'\x05\0\0\0world' + bytes(50) + struct.pack('<ii', len(listed), len(given)) + listed)
+
     def test_registration(self):
         with tempfile.TemporaryDirectory(dir=HERE) as t:
-            library, source = Path(t) / 'library', Path(t) / 'My Colony.sav'
+            library, source, other, broken = Path(t) / 'library', Path(t) / 'My Colony.sav', Path(t) / 'Other.sav', Path(t) / 'Broken.sav'
             library.mkdir()
-            source.write_bytes(b'0123456789abcdef!')
-            entry = saves.register('night-1', source, 'V-SNDST-C-7-0-0-0', 3, library)
+            source.write_bytes(self.colony())
+            other.write_bytes(self.colony(12, None))
+            broken.write_bytes(self.colony()[:-9])
+            entry = saves.register('night-1', source, library)
             self.assertEqual(entry, json.loads((library / 'saves.json').read_text())['night-1'])
-            self.assertEqual((entry['seed'], entry['duplicants'], (library / 'saves/night-1.sav').read_bytes()), ('V-SNDST-C-7-0-0-0', 3, source.read_bytes()))
-            for name, file, seed in ('night-1', source, 'V'), ('Night 1', source, 'V'), ('b', Path(t), 'V'), ('b', source, ''), ('b', Path(t) / 'x.sav', 'V'):
-                with self.subTest(name, file=file.name, seed=seed), self.assertRaises(config.Invalid):
-                    saves.register(name, file, seed, 3, library)
-            saves.register('night-2', source, 'V', 3, library)
+            self.assertEqual((entry['seed'], entry['duplicants'], (library / 'saves/night-1.sav').read_bytes()), ('7', 3, source.read_bytes()))
+            for name, file in ('night-1', source), ('Night 1', source), ('b', Path(t)), ('b', Path(t) / 'x.sav'), ('b', broken):
+                with self.subTest(name, file=file.name), self.assertRaises(config.Invalid):
+                    saves.register(name, file, library)
+            entry = saves.register('night-2', other, library)
+            self.assertEqual((entry['duplicants'], 'seed' in entry), (12, False), 'a seed that is not in the save is unknown')
+            self.assertEqual(sorted(p.name for p in (library / 'saves').iterdir()), ['night-1.sav', 'night-2.sav'], 'nothing of what was refused stays')
             self.assertEqual(list(json.loads((library / 'saves.json').read_text())), ['night-1', 'night-2'])
             self.assertEqual((library / 'saves/night-1.sav').read_bytes(), source.read_bytes())
 
@@ -526,7 +547,7 @@ class NightConfigTest(unittest.TestCase):
         run = config.resolve('first-night')
         setup, limits, base = contestant.session_of(run)
         self.assertEqual((setup.model, setup.effort, setup.web, limits.wall_s, limits.total_tokens, limits.used_percent), ('gpt-6.2-sol', 'low', True, 1800, 200000, 50))
-        self.assertEqual((run['settings']['speed'], run['settings']['game_seconds'], run['evaluation']), (3, 599, dict(evaluator='barracks', duplicants=3, cots=3, warmup_seconds=0, web=True)))
+        self.assertEqual((run['settings']['speed'], run['settings']['game_seconds'], run['evaluation']), (3, 599, dict(evaluator='barracks', cots=3, web=True)))
         with tempfile.TemporaryDirectory() as t:
             self.assertEqual(contestant.prompt(Path(t), run).strip(), PROMPT)
         for hint in 'sandstone', 'evaluat', 'V-SNDST', 'submit':
@@ -536,10 +557,13 @@ class NightConfigTest(unittest.TestCase):
             self.assertEqual(contestant.prompt(Path(t), other).strip(), PROMPT.replace('599', '300').replace('200,000', '50,000').replace('30 minutes', '5 minutes'))
 
     def test_what_does_not_fit(self):
-        for name, sets in (('first-night', dict(web=False)), ('first-night', dict(save='test1')), ('first-night', dict(profile='map-v1')),
+        for name, sets in (('first-night', dict(web=False)), ('first-night', dict(profile='map-v1')),
                            ('five-cots', dict(profile='first-night')), ('first-night', dict(objective='five-cots-advance'))):
             with self.subTest(sets), self.assertRaises(config.Invalid):
                 config.resolve(name, sets)
+
+    def test_any_registered_save_fits(self):
+        self.assertNotIn('seed', config.resolve('first-night', dict(save='test1'))['save'], 'also one without a known seed')
 
     def test_the_others_know_nothing_of_it(self):
         for name in 'five-cots', 'map-v1':
@@ -552,7 +576,7 @@ class NightConfigTest(unittest.TestCase):
 
 class NightTest(test_run.RunTest):
     test_rehearsal = test_trial = test_limits_and_early_ends = None     # these belong to test_run
-    gates = ['allow-load', 'allow-run']
+    gates = ['allow-load', 'allow-warm', 'allow-run']
     maxDiff = None
 
     def one(self, scenario, outcome, reason, replies, *options):
@@ -577,7 +601,7 @@ class NightTest(test_run.RunTest):
 
     def test_success(self):
         done = self.one('fn_success', 'success', 'barracks_completed', 8)
-        self.assertEqual(self.commands(), ['load', 'advance 30 3 Standard', 'advance 500 3 Standard', 'save'], 'no warm-up, and nothing after the end')
+        self.assertEqual(self.commands(), ['load', 'advance 15 1 Standard', 'advance 30 3 Standard', 'advance 500 3 Standard', 'save'], 'one warm-up, and nothing after the end')
         answers = {}
         for e in self.events:
             if e['event'] == 'tool_call':
@@ -598,7 +622,7 @@ class NightTest(test_run.RunTest):
         used = self.result['tokens']
         self.assertEqual(used['total'], used['input'] + used['output'])
         self.assertEqual(self.result['mcp_calls']['by_scripts_and_batches'], dict(get_budget=2, write_file=1))
-        self.assertEqual((self.result['scripts']['executions'], self.result['web_searches'], self.result['initialization']['simulated_seconds'], self.result['save']['seed']), (1, 1, 0, 'V-SNDST-C-1-0-0-0'))
+        self.assertEqual((self.result['scripts']['executions'], self.result['web_searches'], round(self.result['initialization']['simulated_seconds']), self.result['save']['seed']), (1, 1, 15, 'V-SNDST-C-1-0-0-0'))
         self.assertLessEqual({'attempt', 'turn_started', 'reasoning_summary', 'web_search', 'agent_message', 'model_reply', 'tool_call', 'tool_result', 'script', 'script_ended', 'file_version', 'interval', 'outcome'},
                              {e['event'] for e in self.events})
         self.assertEqual([(e['turn'], e['reason']) for e in self.events if e['event'] == 'interval'], [(1, 'interrupted'), (2, 'completed'), (3, 'ended')])
@@ -620,7 +644,7 @@ class NightTest(test_run.RunTest):
         self.one('fn_death', 'failure', 'duplicant_death', 2)
         self.assertLess(self.result['simulated_seconds'], 599)
         done = self.one('fn_surrender', 'failure', 'surrendered', 2)
-        self.assertEqual((done['ending']['detail'], self.commands(), self.result['simulated_seconds']), ('No "stone" left.', ['load', 'save'], 0))
+        self.assertEqual((done['ending']['detail'], self.commands(), self.result['simulated_seconds']), ('No "stone" left.', ['load', 'advance 15 1 Standard', 'save'], 0))
         self.one('fn_quits', 'failure', 'contestant_exit', 1)
 
     def test_the_token_budget(self):
@@ -630,7 +654,7 @@ class NightTest(test_run.RunTest):
         self.assertGreaterEqual(result['tokens']['total'], 5000)
 
     def test_a_colony_that_is_no_start(self):
-        self.gates = ['allow-load']
+        self.gates = ['allow-load', 'allow-warm']
         self.attend('trial', 'fn_orders', *CONFIG)
         result = json.loads((self.folder / 'result.json').read_text())
         self.assertEqual((result['outcome'], result['success'], result['tokens']), ('invalid', False, None))
@@ -642,7 +666,7 @@ class NightTest(test_run.RunTest):
 
         def later():
             while not over.wait(.02):
-                if any('advance' in p.read_text(errors='replace') for p in self.room.glob('offline-*/*/commands.log')):
+                if any('advance 599' in p.read_text(errors='replace') for p in self.room.glob('offline-*/*/commands.log')):
                     return (self.room / 'pilot/STOP').write_text('x')
         thread = threading.Thread(target=later)
         thread.start()

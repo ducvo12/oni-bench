@@ -165,7 +165,7 @@ class Night:
             ended_by='game', simulated_seconds=self.clock, wall_seconds=round(self.wall, 3), tokens=dict(total=self.used['inputTokens'] + self.used['outputTokens'], input=self.used['inputTokens'], cached_input=self.used['cachedInputTokens'],
                                                                                                     cache_write_input=0, output=self.used['outputTokens'], reasoning_output=self.used['reasoningOutputTokens']),
             model_replies=sum(e['event'] == 'model_reply' for e in self.lines), mcp_calls=dict(total=sum(count(False).values()), by_the_agent=count(False), by_scripts_and_batches=count(True)),
-            scripts=dict(executions=count(False).get('run_script', 0), seconds=1.5, cpu_seconds=.8, seconds_in_tools=.4), web_searches=1, initialization=dict(simulated_seconds=0, wall_seconds=5), missing=[], operator=dict(stopped=None))
+            scripts=dict(executions=count(False).get('run_script', 0), seconds=1.5, cpu_seconds=.8, seconds_in_tools=.4), web_searches=1, initialization=dict(simulated_seconds=15.02, wall_seconds=5), missing=[], operator=dict(stopped=None))
         (self.folder / 'result.json').write_text(json.dumps(self.result))
         (self.folder / 'ending.json').write_text(json.dumps(self.lines[-1]['ending']))
         return self

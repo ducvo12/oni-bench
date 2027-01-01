@@ -57,6 +57,7 @@ SETS = 'save', 'agent', 'model', 'effort', 'web', 'speed', 'game_seconds', 'toke
 EVENTS = dict(attempt_completed=True, queue_completed=True, technical_failure=True, usage_hold=True, waiting_advance=True, low_disk=True, milestone=False)       # and whether they are on at first
 SETTINGS = dict(notifications=EVENTS, low_disk_gb=5)
 QUIET = subprocess.CREATE_NO_WINDOW
+PICKER, PICKING = [sys.executable, '-B', str(HERE / 'picker.py')], 240          # seconds. A browser gives up on an answer after five minutes
 KINDS = dict(config.KEYS, agent=str)
 PRIVATE = re.compile(r'[\w.+-]+@[\w-]+(?:\.[\w-]+)+|\b(?:sk|sess|rt)-[\w-]{12,}|\beyJ[\w.-]{20,}')      # mail addresses, keys and tokens, should a program ever print one
 INSPECT = 'auto', 'manual'
@@ -66,7 +67,7 @@ Download = namedtuple('Download', 'name kind data')
 NO_RESUME = 'This attempt cannot be resumed. {} {}'
 GONE = 'The conversation of the agent ended with its program, and nothing can prove that a loaded save would have the same objects, orders and alerts that it knew.'
 WORDS = dict(barracks_completed='Barracks completed', duplicant_death='A duplicant died', simulation_deadline='The simulated time ran out', surrendered='The agent surrendered',
-             budget_exceeded='A budget ran out', contestant_exit='The agent stopped by itself', start_check='The colony is not a valid start', evaluator_failure='The evaluation failed',
+             budget_exceeded='A budget ran out', contestant_exit='The agent stopped by itself', start_check='The colony cannot be evaluated', evaluator_failure='The evaluation failed',
              contestant_crashed='The agent program crashed', infrastructure_failure='A technical failure', subscription_guard='The usage guard stopped it', operator_abort='Stopped by the operator')
 
 
@@ -193,6 +194,7 @@ class Desk:
         self.data, self.runner, self.environment = Path(data).resolve(), Path(runner), environment
         self.lock, self.tails, self.told, self.count = threading.RLock(), {}, deque(maxlen=200), 0
         self.kept, self.disk_low, self.stopping, self.child = {}, False, threading.Event(), None
+        self.browsing = threading.Lock()            # one file window at a time
         self.sizes, self.gate, self.held, self.stages, self.told_wait = {}, threading.Lock(), {}, {}, None         # gate: one start at a time. The others are what the last look has seen of a running attempt
         (self.data / 'attempts').mkdir(parents=True, exist_ok=True)
         self.accounts, self.remote = accounts.Accounts(self.data, load, keep, need, plain), remote.Remote(self.data / 'remote.json', load, keep, need)
@@ -633,9 +635,10 @@ class Desk:
             return 'Loading the colony'
         if phase == 'Review':
             return 'ONI shows a notice about mods'
+        agent = (session / 'accounts.json').exists()
         if phase == 'Running':
-            return 'Simulating'
-        return 'The agent is deciding' if (session / 'accounts.json').exists() else 'Preparing the attempt'
+            return 'Simulating' if agent else 'Warming up the colony'
+        return 'The agent is deciding' if agent else 'Preparing the attempt'
 
     def live(self, a):
         """What changes while an attempt runs, and what is left of it afterwards"""
@@ -924,11 +927,31 @@ class Desk:
             add('ONI and the headless mod', code == 0, 'The installed files match.' if code == 0 else self.reason(text))
         return out
 
-    def register(self, given):
-        need(isinstance(given, dict) and set(given) == {'name', 'file', 'seed', 'duplicants'} and all(isinstance(given[k], str) for k in ('name', 'file', 'seed')) and type(given['duplicants']) is int,
-             'Give a name, a file, the seed and the number of duplicants.')
+    def browse(self):
+        """The file that the operator chooses in a window of Windows on this computer, or None after Cancel. Registers nothing."""
+        need(self.browsing.acquire(blocking=False), 'A window to choose a file is open already. Finish or cancel that one first.')
         try:
-            saves.register(given['name'].strip(), given['file'].strip().strip('"'), given['seed'].strip(), given['duplicants'])
+            p, end = subprocess.Popen(PICKER, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding='utf-8', errors='replace', creationflags=QUIET), time.monotonic() + PICKING
+            while True:
+                try:
+                    said, problem = p.communicate(timeout=.2)
+                    break
+                except subprocess.TimeoutExpired:
+                    if self.stopping.is_set() or time.monotonic() > end:
+                        p.kill()
+                        p.communicate()
+                        raise Wrong('The window to choose a file was open for too long and has been closed. Try it again.') from None
+            if p.returncode:
+                print(problem, file=sys.stderr, flush=True)
+                raise Wrong('The window to choose a file could not be opened. Enter the path by hand.')
+            return dict(file=json.loads(said))
+        finally:
+            self.browsing.release()
+
+    def register(self, given):
+        need(isinstance(given, dict) and set(given) == {'name', 'file'} and all(isinstance(v, str) for v in given.values()), 'Give a name and a file.')
+        try:
+            saves.register(given['name'].strip(), given['file'].strip().strip('"'))
         except (config.Invalid, OSError) as problem:
             raise Wrong(plain(problem)) from None
         return start_saves()

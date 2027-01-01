@@ -28,7 +28,7 @@ public static partial class Program {
             var a=q.Split('|');
             wake=wake??new BenchRun.AdvanceWatch(worlds,reader,Alarms(worlds),Time,()=>runs,s=>s.Depth);
             wake.Goal=new BenchRun.Evaluation(Time,session);
-            Console.WriteLine(Newtonsoft.Json.JsonConvert.SerializeObject(wake.Goal.Begin(Double.Parse(a[1]),Int32.Parse(a[2]),Int32.Parse(a[3]),reader,worlds)));
+            Console.WriteLine(Newtonsoft.Json.JsonConvert.SerializeObject(wake.Goal.Begin(Double.Parse(a[1]),Int32.Parse(a[2]),Int32.Parse(a[3]))));
             return true;
         }
         int at=q.IndexOf('=');

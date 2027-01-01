@@ -381,11 +381,72 @@ class ServiceTest(unittest.TestCase):
         self.assertEqual(self.ask('/api/remote', **self.far(Cookie=cookie))[0], 403)
         self.assertEqual(post('/api/settings', dict(low_disk_gb=9), Cookie=cookie)[0], 200)
         self.assertEqual(post('/api/settings', dict(low_disk_gb=9), Cookie=cookie, Origin='https://evil.example')[0], 403)
+        with mock.patch.object(self.service.desk, 'browse') as browse:
+            self.assertEqual(post('/api/saves/browse', {}, Cookie=cookie)[0], 403)
+            browse.assert_not_called()
         for path in 'saves', 'accounts', 'accounts/codex/signin', 'accounts/codex/confirm', 'accounts/codex/threshold', 'accounts/codex/remove', 'remote', 'remote/pair', 'remote/drop', 'shutdown':
             self.assertEqual(post('/api/' + path, {}, Cookie=cookie)[0], 403, path)
         self.assertFalse(self.service.desk.stopping.is_set())
         there.drop(there.shown()['devices'][0]['id'])
         self.assertEqual(self.ask('/api/overview', **self.far(Cookie=cookie))[0], 401)
+
+    def picks(self, code):
+        """A stand-in for app/picker.py: no window in a test"""
+        started = mock.patch.object(desk, 'PICKER', [sys.executable, '-B', '-c', code])
+        started.start()
+        self.addCleanup(started.stop)
+
+    def test_the_file_window(self):
+        own = dict(Cookie=f'{service.COOKIE}={self.service.key}', X_ONI_Bench='1')
+        ask = lambda **more: (lambda got: (got[0], json.loads(got[1])))(self.ask('/api/saves/browse', 'POST', b'{}', **dict(own, **more)))
+        with mock.patch.object(desk.saves, 'register') as register:
+            path = 'C:\\Saves of \u00d6\u4e2d\\my colony.sav'
+            self.picks(f'import json; print(json.dumps({path!r}))')
+            self.assertEqual(ask(), (200, dict(file=path)))
+            self.assertEqual(ask(Origin='https://evil.example')[0], 403)
+            self.assertEqual(self.ask('/api/saves/browse', **own)[0], 404, 'a GET opens nothing')
+            self.picks('print("null")')
+            self.assertEqual(ask(), (200, dict(file=None)), 'Cancel')
+            self.picks('raise SystemExit("no window")')
+            with mock.patch('sys.stderr'):
+                self.assertIn('by hand', ask()[1]['error'])
+            self.picks('import time; time.sleep(60)')
+            with mock.patch.object(desk, 'PICKING', 1.5):
+                answers = []
+                first = threading.Thread(target=lambda: answers.append(ask()))
+                first.start()
+                while not self.service.desk.browsing.locked():
+                    time.sleep(.01)
+                self.assertIn('open already', ask()[1]['error'])
+                self.assertEqual(self.ask('/api/overview', **own)[0], 200, 'the dashboard goes on meanwhile')
+                first.join(20)
+            self.assertIn('too long', answers[0][1]['error'])
+            self.assertFalse(self.service.desk.browsing.locked())
+            register.assert_not_called()
+
+    @unittest.skipUnless(browser.EDGE, 'Edge is not installed')
+    def test_browse_on_the_page(self):
+        value = 'document.querySelector(".browse input").value'
+        with mock.patch.object(desk.saves, 'register') as register, mock.patch.object(self.service.desk, 'setup', return_value=[]), \
+                browser.Page(f'http://{self.host}/open?key={self.service.key}') as page:
+            page.press('Settings')
+            page.until('document.querySelector(".browse")')
+            page.write('.browse input', 'C:\\by hand.sav')
+            self.picks('print("null")')
+            page.press('Browse\u2026')
+            page.until('!document.querySelector(".browse button").disabled')
+            self.assertEqual(page.run(value), 'C:\\by hand.sav', 'Cancel leaves it')
+            self.picks(r"""print('"C:\\\\a folder\\\\my colony.sav"')""")
+            page.press('Browse\u2026')
+            page.until(value + '.includes("colony")')
+            self.assertEqual(page.run(value), 'C:\\a folder\\my colony.sav')
+            if SHOTS:
+                page.shot(Path(SHOTS) / 'browse.png')
+            page.size(420, 860)
+            if SHOTS:
+                page.shot(Path(SHOTS) / 'browse-narrow.png')
+            self.assertLessEqual(page.run('document.documentElement.scrollWidth'), 420)
+            self.assertEqual((register.call_count, page.said), (0, []))
 
     def test_this_computer_only(self):
         self.assertEqual(self.service.server_address[0], '127.0.0.1')

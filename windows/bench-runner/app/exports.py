@@ -182,7 +182,7 @@ def as_csv(records):
     table.writerow(['attempt', 'name', 'date_utc', 'benchmark', 'objective', 'outcome', 'termination_reason', 'detail', *SETTINGS, 'seed', 'custom_prompt', 'prompt_sha256', *COUNTS, *BESIDE, *(f'calls_{t}' for t in tools), 'missing'])
     for r in records:
         when = datetime.datetime.fromtimestamp(r['date'], datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
-        table.writerow(map(cell, [r['id'], r['name'], when, r['benchmark'], r['objective'], r['outcome'], r['reason'], r['detail'], *(r['settings'][k] for k in SETTINGS), r['seed'], r['custom'], digest(r['prompt']),
+        table.writerow(map(cell, [r['id'], r['name'], when, r['benchmark'], r['objective'], r['outcome'], r['reason'], r['detail'], *(r['settings'][k] for k in SETTINGS), r['seed'] or 'unknown', r['custom'], digest(r['prompt']),
                                   *(r['metrics'][k] for k in COUNTS + BESIDE), *(None if r['calls'] is None else r['calls'].get(t, 0) for t in tools), '; '.join(r['missing'])]))
     return b'\xef\xbb\xbf' + out.getvalue().encode('utf-8', 'backslashreplace')            # with the mark that spreadsheets need for UTF-8
 
