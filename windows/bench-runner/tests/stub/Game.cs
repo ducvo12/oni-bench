@@ -315,6 +315,9 @@ public sealed class KPrefabID:KMonoBehaviour {
     public string id="";public List<string> tags=new List<string>();
     public Tag PrefabID(){return new Tag(id);}
     public bool HasTag(Tag t){return tags.Contains(t.Name);}
+    // As in the installed game: all things of one type are equal.
+    public override bool Equals(object o){var other=o as KPrefabID;return other && other.id==id;}
+    public override int GetHashCode(){return id.GetHashCode();}
 }
 public static partial class Assets {public static GameObject GetPrefab(Tag t){var g=new GameObject{prefab=true};g.Add(new KSelectable{shown=t.Name=="HatchHard"?"Stone Hatch":t.Name});return g;}}
 public sealed class KSelectable:KMonoBehaviour {public string shown="";public bool IsSelectable=true;public StatusItemGroup group;public StatusItemGroup GetStatusItemGroup(){return group;}public List<StatusItem> shows=new List<StatusItem>();public bool HasStatusItem(StatusItem s){return shows.Contains(s);}public string GetName(){return "<link=\"X\">"+shown+"</link>";}}

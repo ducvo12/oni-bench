@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using UnityEngine;
 
 // Judges First Night after every update of the game, so also inside a long advance: have all duplicants survived who were alive at the start, and is there one Barracks with enough finished cots? The rules
 // are in research/mcp-design.md, but any colony can be a start: whoever lives in it, whatever it has been ordered to do, and also if it has what is wanted already. Nothing here changes the game, and nothing of it is told to the agent.
@@ -51,7 +52,7 @@ namespace BenchRun {
             var dead=originals.Where(Dead).ToArray();
             if(dead.Length>0){detail=String.Join(", ",dead.Select(p=>MapReader.Clean(p.GetTargetGameObject().GetComponent<KSelectable>().GetName())).ToArray());return "duplicant_death";}
             var room=Rooms().FirstOrDefault(r=>r.Length>=cots);
-            if(room!=null){detail="cots at "+String.Join(" ",room.Select(b=>{var at=Grid.CellToXY(Grid.PosToCell(b.gameObject));return at.x+","+at.y;}).ToArray());return "barracks_completed";}
+            if(room!=null){detail="cots at "+String.Join(" ",room.Select(b=>{var at=Grid.CellToXY(Grid.PosToCell(b));return at.x+","+at.y;}).ToArray());return "barracks_completed";}
             detail=null;
             return clock()>=limit-Tolerance?"simulation_deadline":null;
         }
@@ -62,10 +63,10 @@ namespace BenchRun {
             if(!who.GetComponent<MinionIdentity>() && !who.GetComponent<StoredMinionIdentity>())throw new InvalidOperationException("an original duplicant is something else");
             return who.GetComponent<KPrefabID>().HasTag(GameTags.Dead);
         }
-        // The finished cots of every Barracks
-        static IEnumerable<KPrefabID[]> Rooms(){
+        // The finished cots of every Barracks, each once. They are told apart by their objects: for ONI two KPrefabID are equal if they are of the same type, so among those all cots would be one.
+        static IEnumerable<GameObject[]> Rooms(){
             var barracks=Db.Get().RoomTypes.Barracks;
-            return Game.Instance.roomProber.rooms.Where(r=>r.roomType==barracks).Select(r=>r.buildings.Where(b=>b && Finished(b)).Distinct().ToArray());
+            return Game.Instance.roomProber.rooms.Where(r=>r.roomType==barracks).Select(r=>r.buildings.Where(b=>b && Finished(b)).Select(b=>b.gameObject).Distinct().ToArray());
         }
         static bool Finished(KPrefabID thing){
             var building=thing.GetComponent<BuildingComplete>();
