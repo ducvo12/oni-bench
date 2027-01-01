@@ -13,6 +13,7 @@ export const live = id => ({ load: mark => api(`attempts/${id}/viewer?mark=${mar
 export function viewer(source, given) {
   const state = { overlay: '', reveal: false, blueprints: true, orders: true, actions: true, follow: false, world: null, view: 'colony' }, kept = new Map();
   let data = { mark: null, points: [], maps: [], views: [], ids: {} }, at = -1, live = true, shown = null, hovered = null, busy = false, closed = false, playing = 0, wanted = 0, spoken = '';
+  let picked = null, aiming = false;            // the line of the activity that the operator has chosen, and whether the map still has to go to what it points at
 
   // ---- the parts
   const colony = map(() => { cell(); }), agent = agentView(source), about = h('div.about', { hidden: true }), key = h('div.key'), empty = h('p.empty', {}, 'No picture of the colony yet');
@@ -29,21 +30,27 @@ export function viewer(source, given) {
   const tools = h('div.tools', {}, h('span.switch', { role: 'group', 'aria-label': 'View' }, first, second), h('label', {}, 'World ', world), mapTools,
     h('span.set.last', {}, h('button', { type: 'button', 'aria-label': 'Smaller', onclick: zoom(1 / 1.3) }, '−'), h('button', { type: 'button', 'aria-label': 'Larger', onclick: zoom(1.3) }, '+'), h('button', { type: 'button', onclick: () => state.view === 'agent' ? agent.zoom(0) : colony.home() }, 'Fit'), toggle));
   const line = timeline(n => { stop(); select(n); }, () => { stop(); live = true; select(data.points.length - 1); }, play);
-  const feed = activity(source, { aim(t, look) { hovered = t; draw(); if (t && look) colony.aim(t); }, turn(n) { const i = data.points.findIndex(p => p.turn === n && p.kind === 'decided'); if (i >= 0 || data.points.some(p => p.turn === n)) { stop(); select(i >= 0 ? i : data.points.findIndex(p => p.turn === n)); } } });
+  const feed = activity(source, { aim(t) { hovered = t; draw(); }, pick(row) { const i = moment(data.points, row, feed.ordered(row)); if (i < 0) return; stop(); live = false; aiming = true; select(i, row); }, turn(n) { const i = data.points.findIndex(p => p.turn === n && p.kind === 'decided'); if (i >= 0 || data.points.some(p => p.turn === n)) { stop(); select(i >= 0 ? i : data.points.findIndex(p => p.turn === n)); } } });
   put(side, h('h2', {}, 'Activity'), feed.element);
   const element = h('section.viewer', {}, tools, given.strip || null, h('div.table', {}, h('div.middle', {}, h('div.screen', {}, colony.element, agent.element, empty), key, about), side), line.element);
 
   function cell() { const a = colony.about(); about.hidden = !a || state.view === 'agent'; fill(about, a); }
 
   // ---- the time line
-  function select(n) {
+  // row: the line of the activity whose moment this is
+  function select(n, row = null) {
+    const before = data.points[at];
     at = Math.max(0, Math.min(data.points.length - 1, n));
-    if (at !== data.points.length - 1) live = false;
+    picked = row;
+    if (data.points.length && at !== data.points.length - 1) live = false;           // without any picture it waits for the first one
     line.show(data.points, at, live, given.total);
-    feed.reach(data.points[at] ? data.points[at].seq : Infinity, live);
+    feed.pick(row);
+    feed.reach(data.points[at] ? until() : Infinity, live, !row && data.points[at] !== before);
     fetch();
-    if (given.moved) given.moved(data.points[at], live, feed.before(data.points[at]));
+    if (given.moved) given.moved(data.points[at], live, feed.before(data.points[at] && until()));
   }
+  // The last event that belongs to what is shown. For a chosen line it is its own answer, also if the picture was taken later in the turn.
+  function until() { const p = data.points[at]; return picked ? picked.end : p ? p.seq : live ? Infinity : 0; }
   function stop() { clearInterval(playing); playing = 0; line.playing(false); }
   function play(pace) {
     if (playing) return stop();
@@ -74,7 +81,10 @@ export function viewer(source, given) {
         if (!shown.worlds.some(w => w.number === state.world)) state.world = shown.worlds[0].number;
         fill(overlay, OVERLAYS.filter(([k]) => k !== 'radiation' || shown.radiation).map(([k, v]) => h('option', { value: k, selected: k === state.overlay }, v)));
       }
+      if (aiming && picked) { const t = picked.target; if (shown.worlds.some(w => w.number === t.world)) state.world = t.world; }
       draw();
+      if (aiming && picked) colony.aim(picked.target);
+      aiming = false;
     } catch (e) { if (turn === wanted && !shown) say(empty, e.message); } finally { if (turn === wanted) busy = false; }
   }
 
@@ -83,17 +93,16 @@ export function viewer(source, given) {
     first.setAttribute('aria-pressed', String(colonial)); second.setAttribute('aria-pressed', String(!colonial));
     mapTools.hidden = !colonial; world.parentElement.hidden = !colonial; key.hidden = !colonial;
     colony.element.hidden = !colonial || !shown; agent.element.hidden = colonial; empty.hidden = !colonial || Boolean(shown);
-    const until = p ? p.seq : live ? Infinity : 0;
-    if (!colonial) { about.hidden = true; return agent.show(last(data.maps, until)); }
+    if (!colonial) { about.hidden = true; return agent.show(last(data.maps, until())); }
     if (!shown) return;
-    const view = last(data.views, until);
+    const view = last(data.views, until());
     if (state.follow && view && view !== seen) { state.world = view.world; if (!seen || ['world', 'x', 'y', 'w', 'h'].some(k => seen[k] !== view[k])) queueMicrotask(() => colony.look([view.x, view.y, view.w, view.h])); seen = view; }
     world.value = state.world;
-    colony.show(shown, { ...state, ids: data.ids, view: state.follow ? view : null, outlines: [...feed.targets(p), ...(hovered ? [{ ...hovered, strong: true }] : [])] });
+    colony.show(shown, { ...state, ids: data.ids, view: state.follow ? view : null, outlines: [...feed.targets(p, until()), ...[hovered, picked && picked.target].filter(Boolean).map(t => ({ ...t, strong: true }))] });
     fill(key, colony.legend());
     cell();
   }
-  const last = (list, until) => list.reduce((found, v) => v.seq <= until ? v : found, null);
+  const last = (list, end) => list.reduce((found, v) => v.seq <= end ? v : found, null);
 
   fill(overlay, OVERLAYS.map(([k, v]) => h('option', { value: k }, v)));
   draw();
@@ -108,14 +117,23 @@ export function viewer(source, given) {
         await feed.more();
         const next = await source.load(data.mark);
         if (closed || !next.points) return;
-        const before = data.points[at];
+        const before = data.points[at], row = picked;
         data = next;
         if (live || !before) select(data.points.length - 1);
-        else select(Math.max(0, data.points.findIndex(p => p.n === before.n)));
+        else if (row) select(moment(data.points, row, feed.ordered(row)), row);                    // its own picture may have come only now
+        else { const n = data.points.findIndex(p => p.n >= before.n); select(n < 0 ? data.points.length - 1 : n); }          // one of a pause that goes on is replaced by the next
       } finally { loading = false; }
     },
     close() { closed = true; stop(); feed.close(); colony.close(); }
   };
+}
+
+// The picture for a line of the activity, or -1. No time passes within a turn, so there are only two: before the turn has changed anything, and with its orders. ordered: has the turn given an order by then?
+export function moment(points, row, ordered) {
+  if (row.event === 'outcome') return points.length - 1;
+  const own = points.map((p, n) => n).filter(n => points[n].turn === (row.turn ?? 1)), early = own.filter(n => points[n].kind === 'start' || points[n].kind === 'woke'), late = own.filter(n => !early.includes(n));
+  const found = ordered ? late[0] ?? own[own.length - 1] : early[0] ?? own[0];
+  return found ?? points.reduce((last, p, n) => p.seq <= row.seq ? n : last, points.length ? 0 : -1);
 }
 
 // ---- what the agent has seen: its own answers, in their own words
@@ -197,7 +215,9 @@ function words(e) {
   }
 }
 
-export function activity(source, { aim, turn }) {
+const ORDERS = /^(?!get_|inspect_|find$|batch$|run_script$|\w+_files?$|surrender$)/;         // calls that change the colony, or let it go on with what was ordered
+
+export function activity(source, { aim, pick, turn }) {
   const list = h('ol.activity'), calls = new Map(), rows = [], events = [];
   let after = 0, busy = false, closed = false, head = null, limit = Infinity;
 
@@ -214,7 +234,7 @@ export function activity(source, { aim, turn }) {
     if (e.turn !== null && e.turn !== undefined && (!head || head.turn !== e.turn) && e.event !== 'interval' && e.event !== 'outcome' && !e.within) begin(e);
     if (e.event === 'model_reply' && head) { head.used += total(e.tokens); say(head.tokens, `${count(head.used)} tokens`); }
     if (OFF.has(e.event)) return;
-    const row = line(source, e, aim), parent = e.within && calls.get(e.within), into = parent ? parent.inner : list;
+    const row = line(source, e, aim, pick), parent = e.within && calls.get(e.within), into = parent ? parent.inner : list;
     row.seq = e.seq;
     if (e.event === 'tool_call') calls.set(e.seq, row);
     // The same tool several times in a row is one line that can be opened. A call that failed stays in sight.
@@ -240,26 +260,27 @@ export function activity(source, { aim, turn }) {
         }
       } finally { busy = false; }
     },
-    // Whatever came after the chosen moment is pale.
-    reach(seq, live) {
+    // Whatever came after the chosen moment is pale. go: bring the moment into view
+    reach(seq, live, go) {
       limit = live ? Infinity : seq;
       for (const r of rows) r.mark(limit);
-      const next = live ? null : [...rows].reverse().find(r => r.seq <= limit && !r.element.closest('ol ol'));
+      const next = live || !go ? null : [...rows].reverse().find(r => r.seq <= limit && !r.element.closest('ol ol'));
       if (next) { const feed = list.parentElement; feed.scrollTop += next.element.getBoundingClientRect().bottom - feed.getBoundingClientRect().top - feed.clientHeight * .7; }
     },
-    targets(p) { return p ? [...calls.values()].filter(c => c.turn === p.turn && c.seq <= p.seq && (c.target.rects.length || c.target.ids.length)).map(c => c.target) : []; },
+    pick(row) { for (const r of rows) r.element.classList.toggle('picked', r === row); },
+    ordered(row) { return rows.some(r => r.turn === row.turn && r.seq <= row.end && r.tool && ORDERS.test(r.tool) && !r.element.classList.contains('failed')); },
+    targets(p, until) { return p ? [...calls.values()].filter(c => c.turn === p.turn && c.seq <= until && (c.target.rects.length || c.target.ids.length)).map(c => c.target) : []; },
     // The last thing of each kind that was known at a moment, for the budgets
-    before(p) { const out = {}; if (p) for (const e of events) if (e.seq <= p.seq) { if (e.event === 'model_reply') out.tokens = total(e.used); if (typeof e.wall_seconds === 'number') out.wall = e.wall_seconds; } return out; }
+    before(until) { const out = {}; if (until !== undefined) for (const e of events) if (e.seq <= until) { if (e.event === 'model_reply') out.tokens = total(e.used); if (typeof e.wall_seconds === 'number') out.wall = e.wall_seconds; } return out; }
   };
 }
 
-function line(source, e, aim) {
+function line(source, e, aim, pick) {
   const [name, text] = words(e), state = h('span.answer'), inner = h('ol'), whole = h('pre', { hidden: true }), target = e.event === 'tool_call' ? targets(e.tool, e.arguments) : { rects: [], ids: [], world: null };
   let answer = null;
   const toggle = async () => {
     whole.hidden = !whole.hidden;
     more.setAttribute('aria-expanded', String(!whole.hidden));
-    if (!whole.hidden) aim(target, true);
     if (whole.hidden || whole.textContent) return;
     try {
       const parts = [await source.entry(e.seq)];
@@ -268,12 +289,13 @@ function line(source, e, aim) {
     } catch (problem) { whole.textContent = ''; whole.hidden = true; }
   };
   const points = target.rects.length || target.ids.length;
-  const more = h('button.plain.line', { type: 'button', 'aria-expanded': 'false', onclick: toggle, onpointerenter: points ? () => aim(target) : null, onpointerleave: points ? () => aim(null) : null, onfocus: points ? () => aim(target) : null, onblur: points ? () => aim(null) : null },
+  const more = h('button.plain.line', { type: 'button', 'aria-expanded': 'false', title: 'Show this moment on the map', onclick: () => { pick(row); toggle(); }, onpointerenter: points ? () => aim(target) : null, onpointerleave: points ? () => aim(null) : null, onfocus: points ? () => aim(target) : null, onblur: points ? () => aim(null) : null },
     h('time', { title: 'Simulated time' }, typeof e.simulated_seconds === 'number' ? `${Math.round(e.simulated_seconds)} s` : ''), h('b', {}, name), h('span.what', {}, text), state);
   const element = h('li.e-' + e.event, {}, more, whole, inner), members = [];
-  const row = { element, inner, target, tool: e.event === 'tool_call' ? e.tool : null, turn: e.turn, lead: null,
+  const row = { element, inner, target, event: e.event, tool: e.event === 'tool_call' ? e.tool : null, turn: e.turn, end: e.seq, lead: null,
     done(r) {
       answer = r;
+      if (r.turn === e.turn) row.end = r.seq;             // that of an advance belongs to the next turn
       if (r.failed) { element.classList.add('failed'); state.textContent = 'failed: ' + brief(r.answer || ''); } else state.textContent = r.withheld ? 'the attempt ended' : '';
       if (e.tool === 'build' && !r.failed) try { const b = JSON.parse(r.answer); if (Number.isInteger(b.id)) { target.ids.push(b.id); target.built = true; } } catch (x) { /* a long answer that came cut */ }
     },

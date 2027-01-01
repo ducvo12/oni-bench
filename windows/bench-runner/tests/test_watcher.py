@@ -361,6 +361,7 @@ class PageTest(unittest.TestCase):
     def pixels(self):
         """What is on the map, as one number"""
         time.sleep(.15)
+        self.page.until('(() => { const c = document.querySelector(".map canvas"); return c.getContext("2d").getImageData(c.width / 2, c.height / 2, 1, 1).data[3]; })()')         # the first drawing can take longer
         return self.page.run('(() => { const c = document.querySelector(".map canvas"), d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) n = (n * 31 + d[i] * 65536 + d[i + 1] * 256 + d[i + 2]) % 2147483647; return n; })()')
 
     def point(self, x, y, *kinds):
@@ -460,6 +461,71 @@ class PageTest(unittest.TestCase):
         page.run('document.querySelector(".timeline [role=slider]").dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }))')
         page.until('document.querySelector(".received").innerText === "No map requested yet"')
         self.assertEqual(page.run('document.querySelector(".agent .grid").textContent'), '')
+        self.assertEqual(page.said, [])
+
+    def click(self, turn, tool):
+        """A click on the first line of a tool in a turn"""
+        self.page.run('(() => { let turn = 0; for (const e of document.querySelectorAll(".activity li")) { if (e.matches(".turn")) turn = Number(e.querySelector("b").innerText.slice(5)); '
+                      f'else if (turn === {turn} && e.querySelector(".line b").innerText === "{tool}") return e.querySelector(".line").click(); }} throw new Error("no such line"); }})()')
+
+    def test_a_line_of_the_activity_shows_its_moment(self):
+        """The colony as the agent had it then: before the first order of a turn, or with its orders"""
+        page = self.page
+        for turn, tool, file, name in ((1, 'get_status', 1, 'The start'), (1, 'dig', 2, 'Turn 1, after the decisions'), (1, 'advance', 2, 'Turn 1, after the decisions'), (2, 'run_script', 4, 'Turn 2, after the decisions'),
+                                       (2, 'inspect_cell', 4, 'Turn 2, after the decisions'), (3, 'get_map', 5, 'Turn 3, before the decisions'), (3, 'batch', 5, 'Turn 3, before the decisions'), (3, 'dig', 6, 'Turn 3, after the decisions')):
+            with self.subTest(turn=turn, tool=tool):
+                self.click(turn, tool)
+                page.until(f'document.querySelector(".timeline strong").innerText === "{name}" && document.querySelector(".map").dataset.picture === "{file}.json.gz"')
+                self.assertEqual(page.run('[...document.querySelectorAll(".picked > .line b")].map(b => b.innerText)'), [tool])
+                self.assertFalse(page.run('document.querySelector(".picked").classList.contains("later")'), 'the line itself has happened')
+        self.shot('viewer-line')
+        # The same picture, but each line has its own place on it, and it stays marked without the pointer.
+        self.click(1, 'dig')
+        page.until('document.querySelector(".map").dataset.picture === "2.json.gz"')
+        dig = self.pixels()
+        self.click(1, 'build')
+        self.assertNotEqual(self.pixels(), dig)
+        # What the agent had seen by then, and not what it had seen at the time of the picture
+        page.press('Agent View')
+        self.click(3, 'get_map')
+        page.until('document.querySelector(".received").innerText.includes("in turn 3")')
+        self.click(3, 'advance')
+        self.click(1, 'get_status')
+        page.until('document.querySelector(".received").innerText === "No map requested yet"')
+        page.press('Latest')
+        page.until('document.querySelector(".timeline strong").innerText === "The end" && !document.querySelector(".picked")')
+        self.assertEqual(page.said, [])
+
+    def test_the_newest_picture_is_followed_from_the_beginning(self):
+        """The page of an attempt is open long before there is a picture"""
+        page, folder = self.page, self.night.folder / 'snapshots'
+        lines = (folder / 'index.jsonl').read_text().splitlines()
+
+        def taken(*numbers):
+            (folder / 'index.jsonl').write_text(''.join(lines[n - 1] + '\n' for n in numbers))
+
+        def at(name, n):
+            page.until(f'document.querySelector(".timeline strong").innerText === "{name}" && document.querySelector(".map").dataset.picture === "{n}.json.gz"')
+        taken()
+        page.run('location.reload()')
+        page.until('document.querySelector(".viewer .empty") && !document.querySelector(".viewer .empty").hidden && document.querySelectorAll(".activity li.turn").length === 4')
+        self.assertEqual(page.text('.timeline strong'), 'Nothing yet')
+        taken(1)
+        at('The start', 1)
+        taken(1, 2)
+        at('Turn 1, after the decisions', 2)
+        # A picture that the operator has chosen stays. If it was one of a pause that went on, the next one of this pause takes its place.
+        (folder / 'live.json').write_text(json.dumps({**json.loads(lines[2]), 'kind': 'orders'}))
+        at('Turn 2, now', 3)
+        for key in 'ArrowLeft', 'ArrowRight':
+            page.run(f'document.querySelector(".timeline [role=slider]").dispatchEvent(new KeyboardEvent("keydown", {{ key: "{key}", bubbles: true }}))')
+        at('Turn 2, now', 3)
+        taken(1, 2, 4, 5)
+        at('Turn 2, after the decisions', 4)
+        page.press('Latest')
+        at('Turn 3, before the decisions', 5)
+        taken(*range(1, len(lines) + 1))
+        at('The end', len(lines))
         self.assertEqual(page.said, [])
 
     def test_the_activity(self):

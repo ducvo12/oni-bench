@@ -511,9 +511,11 @@ It is on the page of an attempt, while it runs and afterwards. It only shows fil
 
 - **Colony View** draws the colony with simple shapes and the colours of the game's own liquids and gases. One overlay at a time has its legend below. Blueprints, orders and the yellow lines around what the calls of a turn point at can be
   turned off one by one. Drag or use the arrow keys to move, the wheel to zoom, and click a tile, or Shift with an arrow key, for everything in it. The place and the zoom stay when anything else changes. *Follow the agent* stays with its view.
+  The newest picture is shown until you choose another moment. *Latest* goes back to that.
 - **The fog is on.** A picture has the whole world, also what the player has not revealed. *Reveal the fog* shows it to you, darker, and never to the agent. Worlds that are not discovered yet are not in the pictures.
 - **Agent View** is the last answer of `get_map` that the agent had got at the chosen moment, to the letter if you want. An answer that only a script has read, that failed or that the end withheld was not seen. It is never drawn anew.
-- **Activity** has a line for each turn with its tokens. What a script or a batch has called is under it, and the same tool several times in a row is one line. What failed stays in sight. A click on a line has the whole call and answer.
+- **Activity** has a line for each turn with its tokens. What a script or a batch has called is under it, and the same tool several times in a row is one line. What failed stays in sight. A click on a line has the whole call and answer,
+  and both views go to its moment: the colony before the first order of the turn, or with its orders. What the line points at stays marked.
 - **The time line** has two pictures for each turn, before the agent decides and after its orders are given, and one of the start and the end. While the agent decides, the picture is renewed after its orders.
 
 `game/WorldReader.cs` reads all of it while the colony is paused, with the readers behind the tools, but without numbers for the agent, its view or its alerts. `game/Watcher.cs` keeps the pictures in `snapshots` of the session, packed. Reading

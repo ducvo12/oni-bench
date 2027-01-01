@@ -207,6 +207,7 @@ main.wide { max-width: 1720px; }
 .side .turn .line .what, .side .turn .line .answer { grid-column: auto; color: var(--soft); }
 .activity li { position: relative; }
 .later { opacity: .42; }
+.picked > .line, .picked > .line:hover { background: var(--wash); box-shadow: inset 3px 0 0 var(--accent); }
 .again:not(.failed):not(.shown) { display: none; }
 .times { position: absolute; right: 10px; top: 4px; padding: 0 8px; border-radius: 9px; font-size: 12px; background: var(--wash); }
 .timeline { padding: 10px 14px 12px; border-top: 1px solid var(--line); }
