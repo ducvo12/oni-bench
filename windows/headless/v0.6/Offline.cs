@@ -267,6 +267,27 @@ class Offline {
             Ok(speed.pauseCount==1 && !dialog.active && Time.timeScale==0,"acknowledgement must leave game paused");
         }
         Phase("Paused");
+        if(test=="sharing"){
+            // Somebody reads the status without allowing that it is replaced
+            Func<string,FileStream> hold=name=>new FileStream(s.At(name),FileMode.Open,FileAccess.Read,FileShare.ReadWrite);
+            var reader=hold("status");double began=Session.Now;
+            var leave=new System.Threading.Timer(x=>reader.Dispose(),null,80,System.Threading.Timeout.Infinite);
+            Set("note","after the reader");Call("Report");
+            Ok(Session.Now-began>.05 && s.Read("status").Contains("after the reader"),"did not wait for the reader");
+            leave.Dispose();
+            s.Send("advance 5 1");reader=hold("status");
+            leave=new System.Threading.Timer(x=>reader.Dispose(),null,80,System.Threading.Timeout.Infinite);
+            Tick();Phase("Running");leave.Dispose();
+            s.Send("pause");Tick();Phase("Paused");
+            // Any other failure is not tried again
+            Directory.CreateDirectory(s.At("taken"));began=Session.Now;
+            Reject(()=>s.Publish("taken","x"));Ok(Session.Now-began<.2,"tried another failure again");Directory.Delete(s.At("taken"));
+            Ok(Application.code<0,"ended too early");
+            // And a reader that stays still ends the session, soon
+            began=Session.Now;
+            using(hold("status")){Set("lastReport",-10d);Tick();}
+            Ok(Session.Now-began>=.25 && Session.Now-began<2 && Application.code==1 && speed.IsPaused,"a file that stays in use");return;
+        }
         s.Send("advance 5 1");File.SetLastWriteTimeUtc(s.At("command"),DateTime.UtcNow.AddSeconds(-20));
         Tick();Phase("Paused");
         foreach(string bad in new[]{"advance -1 3","advance 601 3","advance 1 9","advance 1 4","advance 1 11","advance 0 1","advance 60 2 extra"}){

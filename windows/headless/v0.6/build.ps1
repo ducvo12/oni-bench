@@ -12,7 +12,7 @@ if($LASTEXITCODE){exit 1}
 . .\Verify.ps1
 & $c /nologo /target:exe /define:TEST /main:Offline /out:Offline.exe "/r:$m\0Harmony.dll" /r:System.Management.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll Runner.cs Session.cs Bridge.cs Timing.cs Offline.cs
 if($LASTEXITCODE){exit 1}
-foreach($test in "device","probe","clock","heartbeat","camera","notice","blocked","callback","rates","cancel","drift","timeout","manual","nativepause","audio",
+foreach($test in "device","probe","clock","heartbeat","camera","notice","blocked","callback","rates","cancel","drift","timeout","manual","nativepause","audio","sharing",
     "substeps","boundary","extraerror","fixed","fixedmanual","fixeddrift","fixedclock","fixedcancel","fixedtimeout","harmony"){
     & .\Offline.exe $test
     if($LASTEXITCODE){throw "Test failed $test"}

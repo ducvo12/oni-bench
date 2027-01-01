@@ -215,7 +215,8 @@ namespace BenchRun {
 
         // For a file that another program can be reading at this moment.
         static void Rewrite(Session s,string name,string text){
-            for(int i=0;;i++)try{s.Publish(name,text);return;}catch(Exception e){if(i>=100 || !(e is IOException || e is UnauthorizedAccessException))throw;Thread.Sleep(10);}
+            double until=Session.Now+1;             // Publish itself waits a little too, and the heartbeat must not stop for long
+            while(true)try{s.Publish(name,text);return;}catch(Exception e){if(Session.Now>=until || !(e is IOException || e is UnauthorizedAccessException))throw;Thread.Sleep(10);}
         }
         // The measurements of an attempt with an evaluation, once its history is complete. It can be done again by hand.
         static void Results(Session s){

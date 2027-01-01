@@ -17,7 +17,9 @@ The game (game/Evaluation.cs), the controller, the MCP server and the contestant
 
 Only success and failure say something about the contestant. game/Ending.cs writes the same file from the other side.
 """
+import _winapi
 import json
+import msvcrt
 import os
 from pathlib import Path
 import time
@@ -31,11 +33,23 @@ def there(folder):
     return (Path(folder) / NAME).exists()
 
 
+def shared(path):
+    """The file open for reading, so that another process can replace it meanwhile. open() of Python does not allow that, and then the bridge in the game cannot write its status."""
+    handle = _winapi.CreateFile(str(path), _winapi.GENERIC_READ, 1 | 2 | 4, 0, _winapi.OPEN_EXISTING, 0, 0)        # FILE_SHARE_READ, WRITE and DELETE
+    try:
+        number = msvcrt.open_osfhandle(handle, os.O_RDONLY)
+    except OSError:
+        _winapi.CloseHandle(handle)
+        raise
+    return open(number, encoding='utf-8-sig')
+
+
 def text_of(path):
     """A small file that another process can be replacing at this moment"""
     for wait in [.01] * 100 + [0]:
         try:
-            return path.read_text(encoding='utf-8-sig')
+            with shared(path) as f:
+                return f.read()
         except PermissionError:
             time.sleep(wait)
     raise OSError(f'{path.name} could not be read')

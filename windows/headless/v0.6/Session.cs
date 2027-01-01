@@ -77,11 +77,22 @@ namespace Bench {
             double age=(System.DateTime.UtcNow-File.GetLastWriteTimeUtc(At(file))).TotalSeconds;
             return age>=-1 && age<seconds;
         }
+        const int InUse=unchecked((int)0x80070020);     // ERROR_SHARING_VIOLATION
+        const double Patience=.25;
+        // A reader or a virus scanner can have either file open for a moment, and then Windows refuses. Only that is tried again, and not for long: the game waits meanwhile.
         public void Publish(string name,string value){
             string tmp=At(name+".new"),dst=At(name);
-            File.WriteAllText(tmp,value,new UTF8Encoding(false));
-            if(File.Exists(dst))File.Replace(tmp,dst,null);
-            else File.Move(tmp,dst);
+            double until=Now+Patience;
+            while(true)
+                try{
+                    File.WriteAllText(tmp,value,new UTF8Encoding(false));
+                    if(File.Exists(dst))File.Replace(tmp,dst,null);
+                    else File.Move(tmp,dst);
+                    return;
+                }catch(IOException e){
+                    if(e.HResult!=InUse || Now>=until)throw;
+                    System.Threading.Thread.Sleep(5);
+                }
         }
         public string Read(string file){
             using(var f=new FileStream(At(file),FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete))

@@ -8,7 +8,7 @@ Written for ONI U60-766861-S with Unity 6000.3.17f1. `Verify.ps1` stops the buil
 
 ## Build
 
-`powershell -ExecutionPolicy Bypass -File build.ps1` compiles both, checks 30 hook targets by reading the game's IL, and runs 25 offline tests with stand-ins for the
+`powershell -ExecutionPolicy Bypass -File build.ps1` compiles both, checks 30 hook targets by reading the game's IL, and runs 26 offline tests with stand-ins for the
 engine. It never starts ONI. `..\..\SETUP.md` covers installing the mod and the first probe.
 
 ## How it works
@@ -21,6 +21,7 @@ engine. It never starts ONI. `..\..\SETUP.md` covers installing the mod and the 
   preference writes are blocked in this process. Other mods and the engine's own writes are outside that guard.
 - A heartbeat older than five seconds, an exception or an unexpected pause owner pauses the game and ends it. A `stop` file wins over queued commands. A stalled
   engine cannot obey either, and the hand controller then offers to close only the process it started.
+- Another program can have `status` open at the moment it is replaced. Windows then refuses, and the bridge tries again for a quarter of a second. Any other failure ends the session at once.
 - `Review` means that ONI shows its notice about different mods. Read it, then acknowledge.
 
 ## Timing

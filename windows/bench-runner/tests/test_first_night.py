@@ -4,6 +4,7 @@ with a stand-in game, Codex and model. ONI, any account and the user's files are
 Whether the installed game has its rooms and duplicants as the stand-ins do is checked by game/contract.ps1. Whether a real night ends like this needs a live run.
 """
 import base64
+import ctypes
 import json
 import os
 from pathlib import Path
@@ -485,6 +486,22 @@ class DriverTest(unittest.TestCase):
         self.assertEqual(len(won), 1)
         self.assertEqual((ending.read(s.folder)['reason'], [p.name for p in s.folder.glob('ending*')]), (f'r{won[0]}', ['ending.json']))
 
+    def test_reading_never_keeps_the_game_from_writing(self):
+        swap = ctypes.WinDLL('kernel32', use_last_error=True).ReplaceFileW           # what File.Replace of the bridge calls. os.replace is another one
+        swap.argtypes = [ctypes.c_wchar_p] * 3 + [ctypes.c_uint32] + [ctypes.c_void_p] * 2
+        with tempfile.TemporaryDirectory() as t:
+            path, new = Path(t) / 'status', Path(t) / 'status.new'
+            path.write_bytes('\ufeffPaused|ü\r\n'.encode())
+            new.write_text('Running')
+            with open(path):
+                self.assertEqual((swap(str(path), str(new), None, 2, None, None), ctypes.get_last_error()), (0, 32), 'in use, as in the run that this ended')
+            with ending.shared(path) as f:
+                self.assertTrue(swap(str(path), str(new), None, 2, None, None), ctypes.get_last_error())
+                self.assertEqual(f.read(), 'Paused|ü\n')
+            self.assertEqual(ending.text_of(path), 'Running')
+            path.unlink()
+            with self.assertRaises(FileNotFoundError):
+                ending.text_of(path)
 
 
 class ResultsTest(unittest.TestCase):
